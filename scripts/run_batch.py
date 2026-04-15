@@ -3,11 +3,11 @@
 Default annotation entry point — uses Anthropic Message Batches API (50% cheaper).
 
 Usage:
-    python examples/run_batch.py CDCA3 CKAP2L RHOA           # specific genes
-    python examples/run_batch.py                              # re-annotate all in results/
-    python examples/run_batch.py --file genes.txt              # from file
-    python examples/run_batch.py --poll-s1 BATCH_ID            # resume Stage 1 polling
-    python examples/run_batch.py --poll-s2 BATCH_ID --s1 S1_ID # resume Stage 2 polling
+    python scripts/run_batch.py CDCA3 CKAP2L RHOA           # specific genes
+    python scripts/run_batch.py                              # re-annotate all in results/
+    python scripts/run_batch.py --file genes.txt              # from file
+    python scripts/run_batch.py --poll-s1 BATCH_ID            # resume Stage 1 polling
+    python scripts/run_batch.py --poll-s2 BATCH_ID --s1 S1_ID # resume Stage 2 polling
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ def main():
         genes = discover_genes()
         if not genes:
             print("No genes specified and none found in results/.")
-            print("Usage: python examples/run_batch.py CDCA3 CKAP2L")
+            print("Usage: python scripts/run_batch.py CDCA3 CKAP2L")
             sys.exit(1)
         print(f"Re-annotating {len(genes)} genes from results/")
 

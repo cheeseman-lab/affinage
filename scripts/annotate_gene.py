@@ -3,7 +3,7 @@
 Annotate a single gene (no viewer rebuild). For multi-gene + viewer, use run.py.
 
 Usage:
-    python examples/annotate_gene.py CDCA3
+    python scripts/annotate_gene.py CDCA3
 """
 
 from __future__ import annotations

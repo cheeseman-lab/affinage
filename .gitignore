@@ -14,3 +14,7 @@ results/
 .DS_Store
 .venv/
 .claude/
+CLAUDE.md
+docs/superpowers/
+docs/paperclip.md
+*_Function_Summary.md

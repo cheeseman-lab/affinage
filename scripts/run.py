@@ -5,8 +5,8 @@ Single entry point for the Affinage annotation pipeline.
 Annotates genes sequentially, then builds a timestamped viewer.
 
 Usage:
-    python examples/run.py CDCA3 CKAP2L      # annotate specific genes
-    python examples/run.py                    # re-annotate all genes in results/
+    python scripts/run.py CDCA3 CKAP2L      # annotate specific genes
+    python scripts/run.py                    # re-annotate all genes in results/
 """
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ def main():
     genes = [g.upper() for g in args.genes] if args.genes else discover_genes()
     if not genes:
         print("No genes specified and none found in results/.")
-        print("Usage: python examples/run.py CDCA3 CKAP2L")
+        print("Usage: python scripts/run.py CDCA3 CKAP2L")
         sys.exit(1)
 
     print(f"\nAnnotating {len(genes)} gene(s): {', '.join(genes)}")
