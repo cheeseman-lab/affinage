@@ -299,20 +299,27 @@ All fetched before any LLM call. Never LLM-generated. Disk-cached in `.cache/`.
 | **PubMed elink** | Citation counts per PMID | per-run | Free, no key |
 | **UniProt** (Swiss-Prot) | Accession, name, length, mass, function, localization | `.cache/genes/{GENE}.json` | Free |
 | **HGNC** | Current aliases, previous gene symbols | `.cache/genes/{GENE}.json` | Free |
-| **DepMap** (24Q2) | Dependency classification, cell line counts (N/M) | `.cache/depmap_gene_summary.csv` | Free |
+| **DepMap** (latest via portal API) | Chronos scores, dependency classification, cell line counts | `.cache/depmap_gene_summary.csv` | Free |
 | **OpenCell** (Cho 2022) | Subcellular localization (1,310 proteins), IP-MS interactors | `.cache/opencell_*.csv` | Free |
 | **HPA** (v23) | Subcellular localization (13,141 genes) | `.cache/hpa_subcellular.tsv.zip` | Free |
 | **OMIM** via NCBI | Disease entries (MIM IDs + titles) | `.cache/genes/{GENE}.json` | Free (3 req/s) |
 
 ### DepMap setup
 
-The binary essentials list downloads automatically. For richer per-gene data (cell line counts, classification), run the one-time summary builder:
+Run the one-time summary builder to download and classify genes:
 
 ```bash
-python scripts/build_depmap_summary.py  # downloads 412MB, saves ~650KB summary
+python scripts/build_depmap_summary.py                                # latest release
+python scripts/build_depmap_summary.py --release "DepMap Public 26Q1" # specific release
+python scripts/build_depmap_summary.py --skip-selective               # CE only (fast)
 ```
 
-This produces `.cache/depmap_gene_summary.csv` with columns: `gene, n_dependent, n_total, dependency_fraction, classification`. Classification: Common Essential (>90% lines dependent), Strongly Selective (≥5 lines, >1%), Not Essential.
+Downloads three files from depmap.org via the portal API (~800MB total):
+- CRISPRGeneEffect.csv (Chronos scores)
+- CRISPRGeneDependency.csv (probability of dependency)
+- CRISPRInferredCommonEssentials.csv (official common essential list)
+
+Produces `.cache/depmap_gene_summary.csv` with columns: `gene, mean_chronos, median_chronos, std_chronos, n_cell_lines, n_dependent, dependency_fraction, common_essential, strongly_selective, classification`. Common Essential uses the official DepMap list; Strongly Selective uses a skew-normal likelihood ratio test (>=100x more likely than normal).
 
 ---
 
