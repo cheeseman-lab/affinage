@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.env
+results/
+.cache/
+*.log
+.ipynb_checkpoints/
+.DS_Store
+.venv/
+.claude/

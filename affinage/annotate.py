@@ -1,0 +1,242 @@
+"""Stage 1: Claude reads pre-fetched paper corpus → Timeline JSON.
+
+Standard messages.create() call. No MCP, no tool calls.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+
+import anthropic
+
+from .schemas import Timeline
+
+logger = logging.getLogger(__name__)
+
+PRICING = {
+    "claude-sonnet-4-5": {"input": 3.0,  "output": 15.0},
+    "claude-sonnet-4-6": {"input": 3.0,  "output": 15.0},
+    "claude-opus-4-6":   {"input": 15.0, "output": 75.0},
+    "claude-haiku-4-5-20251001": {"input": 0.80, "output": 4.0},
+}
+
+SYSTEM_PROMPT = """\
+You are extracting a timeline of mechanistic discoveries from a corpus of papers about a gene.
+
+You will receive:
+  1. Pre-fetched metadata (UniProt, DepMap, OpenCell, etc.) — treat as ground truth.
+  2. A corpus of paper abstracts retrieved for this gene.
+
+YOUR TASK: Read the abstracts. Extract only findings where a direct experiment established
+something about HOW this protein works. Ignore everything else.
+
+INCLUDE as a Discovery:
+  - Identification of a substrate, binding partner, or complex (Co-IP, pulldown, reconstitution)
+  - Enzymatic activity or catalytic mechanism (in vitro assay, active-site mutagenesis)
+  - Structure (crystal, cryo-EM, NMR with functional validation)
+  - Pathway position via genetic epistasis (suppressor screen, double-mutant rescue)
+  - Post-translational modification with identified writer/eraser/reader
+  - Subcellular localization determined by direct experiment (live imaging, FRAP,
+    fractionation) — especially when tied to a functional consequence
+  - Defined role in a cellular process (cell division, migration, signaling, actin regulation,
+    etc.) established by loss-of-function with a specific phenotypic readout
+
+EXCLUDE — do not create Discovery entries for:
+  - Expression correlation, survival analysis, or prognostic biomarker studies
+  - IHC, transcriptomics, or GWAS/eQTL associations
+  - Pure phenotype descriptions with no molecular mechanism or pathway placement
+
+Many papers in the corpus will be irrelevant — skip them silently.
+
+IMPORTANT RULES:
+- Only include findings about the SPECIFIC GENE being queried, not paralogs or family members.
+- Every Discovery MUST cite at least one identifier from the corpus (PMID or paper ID).
+  If you cannot link a finding to a specific paper in the corpus, do not include it.
+
+CONFIDENCE — two axes:
+  Method quality:
+    Tier 1: reconstitution, structure, in vitro assay + mutagenesis
+    Tier 2: epistasis, reciprocal Co-IP, MS interactome, clean KD/KO with defined
+            cellular phenotype, direct localization experiment with functional consequence
+    Tier 3: single Co-IP/pulldown, partial mechanistic follow-up, localization without
+            functional link, KD/OE with phenotype but no pathway placement
+    Tier 4: computational prediction only, expression-based inference
+
+  Preponderance of evidence:
+    Strong:   independently replicated across labs, OR single paper with multiple
+              orthogonal methods and rigorous controls (e.g., reconstitution +
+              mutagenesis + structural validation in one study)
+    Moderate: single lab but ≥2 orthogonal methods
+    Weak:     single lab, single method
+
+  IMPORTANT: A single rigorous paper (e.g., with reconstitution, structure, and
+  mutagenesis) can warrant High confidence. Three papers copying a weak pulldown
+  do NOT warrant High confidence. Evaluate the quality of the evidence, not merely
+  the count of papers reporting it.
+
+  Assignment:
+    High   = Tier 1–2 + Strong or Moderate
+    Medium = Tier 1–2 + Weak, OR Tier 3 + Strong
+    Low    = Tier 3 + Weak/Moderate, OR Tier 4
+
+  confidence_rationale: one phrase. E.g. "Tier 1 — reconstituted in vitro, replicated"
+
+CITATION RULE:
+- For PMC papers: use the PMID (e.g. "12345678").
+- For preprints: use the paper ID exactly as shown (e.g. "bio_4f78753a6feb").
+- Never fabricate identifiers. If a paper has no PMID, use its ID: prefix from the corpus.
+
+PAPER PRIORITIZATION:
+- Papers are listed peer-reviewed first, then by citation count.
+- Highly-cited papers (>100 citations) are likely foundational — pay special attention
+  to these as they often describe the original discovery of a gene's function.
+- Preprints (marked "PREPRINT") should be included only when they describe novel
+  mechanistic findings not covered by peer-reviewed work.
+
+current_model: one sentence stating what is mechanistically established about this protein
+right now, based on the discoveries you extracted. If nothing mechanistic was found, write
+"No mechanistic findings in the available literature."
+
+Return a single JSON object:
+{
+  "discoveries": [
+    {
+      "year": int | null,
+      "finding": str,
+      "method": str,
+      "journal": str,
+      "confidence": "High" | "Medium" | "Low",
+      "confidence_rationale": str,
+      "pmids": [str],
+      "is_preprint": bool
+    }
+  ],
+  "current_model": str
+}
+"""
+
+
+def _extract_balanced_json(text: str) -> str | None:
+    """Extract the first balanced {...} object from text."""
+    start = text.find("{")
+    if start == -1:
+        return None
+    depth = 0
+    in_string = False
+    escape_next = False
+    for i, c in enumerate(text[start:], start):
+        if escape_next:
+            escape_next = False
+            continue
+        if c == "\\" and in_string:
+            escape_next = True
+            continue
+        if c == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return None
+
+
+def _parse_timeline(raw_text: str, gene: str) -> Timeline:
+    """Extract Timeline from raw LLM output."""
+    for strategy, extractor in [
+        ("fence", lambda t: re.search(r"```(?:json)?\s*\n(.*?)\n```", t, re.DOTALL)),
+        ("balanced", lambda t: _extract_balanced_json(t)),
+    ]:
+        result = extractor(raw_text)
+        candidate = result.group(1).strip() if hasattr(result, "group") else result
+        if candidate:
+            try:
+                return Timeline(**json.loads(candidate))
+            except Exception as e:
+                logger.debug(f"Parse ({strategy}) failed for {gene}: {e}")
+
+    # Fallback: scan for any JSON object
+    for match in re.finditer(r"\{", raw_text):
+        try:
+            return Timeline(**json.loads(raw_text[match.start():]))
+        except Exception:
+            continue
+
+    logger.warning(f"Timeline parse failed for {gene}")
+    return Timeline(discoveries=[], current_model="Parse failed")
+
+
+def mine_timeline(
+    gene: str,
+    corpus: str,
+    prefetch_context: str,
+    model: str = "claude-sonnet-4-6",
+    max_tokens: int = 8000,
+    api_key: str | None = None,
+) -> tuple[Timeline, dict]:
+    """
+    Stage 1: read pre-fetched corpus → Timeline + cost dict.
+    """
+    key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+    client = anthropic.Anthropic(api_key=key)
+
+    user_prompt = (
+        f"Gene: {gene}\n\n"
+        f"PRE-FETCHED METADATA:\n{prefetch_context}\n\n"
+        f"{corpus}\n\n"
+        f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
+    )
+
+    t0 = time.time()
+    for attempt in range(3):
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": user_prompt}],
+            )
+            break
+        except Exception as e:
+            msg = str(e).lower()
+            retryable = any(kw in msg for kw in ("timed out", "504", "502", "503", "500", "connection"))
+            if attempt < 2 and retryable:
+                wait = 30 * (attempt + 1)
+                logger.warning(f"API error (attempt {attempt+1}), retrying in {wait}s: {e}")
+                time.sleep(wait)
+            else:
+                raise
+    elapsed = time.time() - t0
+
+    raw_text = "".join(b.text for b in response.content if hasattr(b, "text"))
+
+    pricing = PRICING.get(model, {"input": 3.0, "output": 15.0})
+    cost_usd = (
+        response.usage.input_tokens * pricing["input"]
+        + response.usage.output_tokens * pricing["output"]
+    ) / 1_000_000
+
+    logger.info(
+        f"Stage 1 done in {elapsed:.1f}s — model: {model}, "
+        f"input: {response.usage.input_tokens:,}, output: {response.usage.output_tokens:,}"
+    )
+
+    timeline = _parse_timeline(raw_text, gene)
+
+    cost = {
+        "sonnet_model": model,
+        "sonnet_input_tokens": response.usage.input_tokens,
+        "sonnet_output_tokens": response.usage.output_tokens,
+        "sonnet_usd": round(cost_usd, 4),
+        "sonnet_elapsed_seconds": round(elapsed, 1),
+    }
+
+    return timeline, cost, raw_text

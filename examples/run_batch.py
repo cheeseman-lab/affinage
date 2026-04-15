@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""
+Default annotation entry point — uses Anthropic Message Batches API (50% cheaper).
+
+Usage:
+    python examples/run_batch.py CDCA3 CKAP2L RHOA           # specific genes
+    python examples/run_batch.py                              # re-annotate all in results/
+    python examples/run_batch.py --file genes.txt              # from file
+    python examples/run_batch.py --poll-s1 BATCH_ID            # resume Stage 1 polling
+    python examples/run_batch.py --poll-s2 BATCH_ID --s1 S1_ID # resume Stage 2 polling
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from datetime import datetime
+from pathlib import Path
+
+_env_file = Path(__file__).parent.parent / ".env"
+if _env_file.exists():
+    from dotenv import load_dotenv
+    load_dotenv(_env_file)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+    datefmt="%H:%M:%S",
+)
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import re
+
+from affinage.batch import (
+    assemble_records,
+    collect_stage1_results,
+    collect_stage2_results,
+    poll_batch,
+    prefetch_all,
+    retry_zero_discoveries,
+    submit_stage1_batch,
+    submit_stage2_batch,
+)
+
+RESULTS_DIR = Path(__file__).parent.parent / "results"
+
+
+def discover_genes() -> list[str]:
+    """Return sorted unique gene symbols from existing result files."""
+    genes: set[str] = set()
+    for path in RESULTS_DIR.glob("*.json"):
+        if path.name.startswith("viewer"):
+            continue
+        m = re.match(r"^([A-Z0-9]+)(?:_\d{4}-\d{2}-\d{2})?", path.stem)
+        if m:
+            genes.add(m.group(1))
+    return sorted(genes)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Affinage — batch annotation (50% cheaper)")
+    parser.add_argument("genes", nargs="*", help="Gene symbols")
+    parser.add_argument("--file", "-f", help="File with one gene per line")
+    parser.add_argument("--poll-s1", help="Resume polling an existing Stage 1 batch")
+    parser.add_argument("--poll-s2", help="Resume polling an existing Stage 2 batch")
+    parser.add_argument("--s1", help="Stage 1 batch ID (for --poll-s2)")
+    args = parser.parse_args()
+
+    # Collect genes
+    genes: list[str] = []
+    if args.genes:
+        genes.extend(g.upper() for g in args.genes)
+    if args.file:
+        with open(args.file) as f:
+            genes.extend(
+                line.strip().upper()
+                for line in f
+                if line.strip() and not line.startswith("#")
+            )
+
+    # Resume modes
+    if args.poll_s2:
+        print(f"Resuming Stage 2 polling: {args.poll_s2}")
+        poll_batch(args.poll_s2)
+        s2_results = collect_stage2_results(args.poll_s2)
+        if args.s1:
+            s1_results = collect_stage1_results(args.s1)
+            from affinage.batch import PREP_DIR
+            prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
+            records = assemble_records(s1_results, s2_results, prep_paths, args.s1, args.poll_s2)
+            _save_records(records)
+        else:
+            print(f"Stage 2 complete: {len(s2_results)} genes. Use --s1 to assemble records.")
+        return
+
+    if args.poll_s1:
+        print(f"Resuming Stage 1 polling: {args.poll_s1}")
+        poll_batch(args.poll_s1)
+        s1_results = collect_stage1_results(args.poll_s1)
+        from affinage.batch import PREP_DIR
+        prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
+        print(f"Stage 1 complete: {len(s1_results)} genes. Submitting Stage 2...")
+        s2_id = submit_stage2_batch(s1_results, prep_paths)
+        print(f"Stage 2 batch: {s2_id}. Polling...")
+        poll_batch(s2_id)
+        s2_results = collect_stage2_results(s2_id)
+        records = assemble_records(s1_results, s2_results, prep_paths, args.poll_s1, s2_id)
+        _save_records(records)
+        return
+
+    if not genes:
+        genes = discover_genes()
+        if not genes:
+            print("No genes specified and none found in results/.")
+            print("Usage: python examples/run_batch.py CDCA3 CKAP2L")
+            sys.exit(1)
+        print(f"Re-annotating {len(genes)} genes from results/")
+
+    # Full pipeline
+    print(f"\nBatch annotating {len(genes)} genes: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}")
+
+    # Phase 1: Prefetch
+    print(f"\n{'='*50}")
+    print("Phase 1 — Parallel prefetch")
+    prep_paths = prefetch_all(genes)
+    print(f"Prefetch complete: {len(prep_paths)}/{len(genes)} genes\n")
+
+    # Phase 2: Stage 1 batch
+    print(f"{'='*50}")
+    print("Phase 2 — Stage 1 batch (Sonnet)")
+    s1_id = submit_stage1_batch(prep_paths)
+    print(f"Stage 1 batch: {s1_id}")
+    print("Polling (this may take minutes)...")
+    poll_batch(s1_id)
+    s1_results = collect_stage1_results(s1_id)
+    disc_total = sum(len(t.discoveries) for t, _ in s1_results.values())
+    print(f"Stage 1 complete: {len(s1_results)} genes, {disc_total} total discoveries")
+
+    # Retry zero-discovery genes synchronously
+    retry_zero_discoveries(s1_results, prep_paths)
+    disc_total_after = sum(len(t.discoveries) for t, _ in s1_results.values())
+    if disc_total_after > disc_total:
+        print(f"After retry: {disc_total_after} total discoveries (+{disc_total_after - disc_total})")
+    print()
+
+    # Phase 3: Stage 2 batch
+    print(f"{'='*50}")
+    print("Phase 3 — Stage 2 batch (Opus)")
+    s2_id = submit_stage2_batch(s1_results, prep_paths)
+    print(f"Stage 2 batch: {s2_id}")
+    print("Polling...")
+    poll_batch(s2_id)
+    s2_results = collect_stage2_results(s2_id)
+    print(f"Stage 2 complete: {len(s2_results)} genes\n")
+
+    # Assemble + save
+    records = assemble_records(s1_results, s2_results, prep_paths, s1_id, s2_id)
+    _save_records(records)
+
+    # Build viewer
+    print("Building viewer...")
+    sys.path.insert(0, str(Path(__file__).parent))
+    from build_viewer import load_records, build_html
+    all_records = load_records()
+    html = build_html(all_records)
+    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
+    viewer_path = RESULTS_DIR / f"viewer_{ts}.html"
+    viewer_path.write_text(html, encoding="utf-8")
+    (RESULTS_DIR / "viewer.html").write_text(html, encoding="utf-8")
+    print(f"Viewer: {viewer_path}")
+    print(f"{'='*50}\n")
+
+
+def _save_records(records: list) -> None:
+    RESULTS_DIR.mkdir(exist_ok=True)
+    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
+    for record in records:
+        out_path = RESULTS_DIR / f"{record.gene}_{ts}.json"
+        with open(out_path, "w") as f:
+            json.dump(record.model_dump(), f, indent=2)
+        disc = len(record.timeline.discoveries)
+        telo = len(record.narrative.teleology) if record.narrative else 0
+        print(f"  {record.gene}: {disc} disc, {telo} telo → {out_path.name}")
+    print(f"Saved {len(records)} records")
+
+
+if __name__ == "__main__":
+    main()
