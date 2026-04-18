@@ -179,7 +179,7 @@ def mine_timeline(
     corpus: str,
     prefetch_context: str,
     model: str = "claude-sonnet-4-6",
-    max_tokens: int = 8000,
+    max_tokens: int = 16000,
     api_key: str | None = None,
 ) -> tuple[Timeline, dict]:
     """

@@ -18,6 +18,7 @@ if _env_file.exists():
     load_dotenv(_env_file)
 
 import logging
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
@@ -26,7 +27,7 @@ logging.basicConfig(
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from examples.run import annotate
+from scripts.run import annotate
 
 
 def main():

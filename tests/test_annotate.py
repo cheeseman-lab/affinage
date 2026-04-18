@@ -1,4 +1,5 @@
 import json
+
 from affinage.annotate import _parse_timeline
 
 GOOD_JSON = {

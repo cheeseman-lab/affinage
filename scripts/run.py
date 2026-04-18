@@ -184,7 +184,7 @@ def main():
 
     print("Building viewer...")
     sys.path.insert(0, str(Path(__file__).parent))
-    from build_viewer import load_records, build_html
+    from build_viewer import build_html, load_records
     all_records = load_records()
     html = build_html(all_records)
     ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")

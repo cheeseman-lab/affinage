@@ -1,24 +1,30 @@
-"""Fetch citation counts for PMIDs using PubMed E-utilities."""
+"""Fetch citation counts for PMIDs using NIH iCite.
+
+Why iCite: NCBI's elink `pubmed_pubmed_citedin` service is unstable and periodically
+returns 200 OK with an empty <ERROR> body (e.g. "address table is empty"), silently
+degrading every paper to citation_count=0. iCite is the NIH-supported citation API
+and is independent of elink. Free, no auth, batches up to ~1000 PMIDs per request.
+"""
 
 from __future__ import annotations
 
 import logging
 import time
-import xml.etree.ElementTree as ET
 
 import requests
 
 logger = logging.getLogger(__name__)
 
-ELINK_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi"
+ICITE_URL = "https://icite.od.nih.gov/api/pubs"
 BATCH_SIZE = 200
-RATE_LIMIT_SLEEP = 0.34  # 3 req/sec without API key
+MAX_RETRIES = 3
+RETRY_DELAY = 2.0
 
 
 def fetch_citation_counts(pmids: list[str]) -> dict[str, int]:
-    """Return {pmid: citation_count} using PubMed elink 'citedin' linkname.
+    """Return {pmid: citation_count} from NIH iCite.
 
-    Batches up to 200 PMIDs per request. Free, rate-limited (3 req/sec without API key).
+    Missing PMIDs default to 0. Retries on transient network errors.
     Preprints without PMIDs should not be passed — they'll be ignored.
     """
     if not pmids:
@@ -28,43 +34,34 @@ def fetch_citation_counts(pmids: list[str]) -> dict[str, int]:
 
     for i in range(0, len(pmids), BATCH_SIZE):
         batch = pmids[i : i + BATCH_SIZE]
-        try:
-            params: list[tuple[str, str]] = [
-                ("dbfrom", "pubmed"),
-                ("db", "pubmed"),
-                ("linkname", "pubmed_pubmed_citedin"),
-                ("retmode", "xml"),
-            ]
-            for pmid in batch:
-                params.append(("id", pmid))
+        params = {"pmids": ",".join(batch)}
 
-            if i > 0:
-                time.sleep(RATE_LIMIT_SLEEP)
+        last_err: Exception | None = None
+        for attempt in range(MAX_RETRIES):
+            try:
+                resp = requests.get(ICITE_URL, params=params, timeout=30)
+                resp.raise_for_status()
+                data = resp.json().get("data", [])
+                for entry in data:
+                    pmid = str(entry.get("pmid", ""))
+                    if pmid in counts:
+                        counts[pmid] = int(entry.get("citation_count") or 0)
+                last_err = None
+                break
+            except Exception as e:
+                last_err = e
+                if attempt < MAX_RETRIES - 1:
+                    logger.warning(
+                        f"iCite attempt {attempt + 1}/{MAX_RETRIES} failed "
+                        f"for batch at index {i}: {e} — retrying in {RETRY_DELAY}s"
+                    )
+                    time.sleep(RETRY_DELAY)
 
-            resp = requests.get(ELINK_URL, params=params, timeout=30)
-            resp.raise_for_status()
-
-            root = ET.fromstring(resp.text)
-            for linkset in root.findall("LinkSet"):
-                # The query PMID
-                id_list = linkset.find("IdList")
-                if id_list is None:
-                    continue
-                id_el = id_list.find("Id")
-                if id_el is None or id_el.text is None:
-                    continue
-                query_pmid = id_el.text.strip()
-
-                # Count citing PMIDs in LinkSetDb
-                linkset_db = linkset.find("LinkSetDb")
-                if linkset_db is not None:
-                    citing = linkset_db.findall("Link/Id")
-                    counts[query_pmid] = len(citing)
-                # If no LinkSetDb, the PMID has 0 citations (already defaulted)
-
-        except Exception as e:
-            logger.warning(f"Citation fetch failed for batch starting at index {i}: {e}")
-            # counts already defaulted to 0 for all PMIDs
+        if last_err is not None:
+            logger.warning(
+                f"iCite failed for batch starting at index {i} "
+                f"after {MAX_RETRIES} attempts: {last_err}"
+            )
 
     n_with_citations = sum(1 for c in counts.values() if c > 0)
     logger.info(

@@ -39,8 +39,8 @@ OC_INTERACTOME_URL = (
 )
 OC_TOTAL_PROTEINS = 1310  # proteins profiled in OpenCell
 
-# Human Protein Atlas — subcellular localization bulk download
-HPA_SUBCELL_URL = "https://v23.proteinatlas.org/download/subcellular_location.tsv.zip"
+# Human Protein Atlas — full proteinatlas TSV (subcellular + RNA tissue specificity + synonyms)
+HPA_FULL_URL = "https://www.proteinatlas.org/download/proteinatlas.tsv.zip"
 
 # NCBI E-utilities — OMIM gene lookup (free, no key required; 3 req/s limit)
 NCBI_ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
@@ -147,6 +147,31 @@ def _ensure_loaded() -> None:
         _load_hpa()
 
 
+def _resolve_symbol(gene: str, source_has: set[str] | dict) -> tuple[str, str] | tuple[None, None]:
+    """Walk HGNC aliases to find a symbol present in a given source.
+
+    Returns (resolved_symbol, status) where status is one of:
+      - "canonical" — input symbol hit directly
+      - "prev" / "alias" — a HGNC historical / alternate symbol hit
+      - (None, None) if nothing matched
+
+    `source_has` is either a set or dict whose membership we test against.
+    Case-insensitive — compares uppercase throughout.
+    """
+    gene_u = gene.upper()
+    has = set(k.upper() for k in source_has)
+    if gene_u in has:
+        return gene_u, "canonical"
+    hgnc = _fetch_hgnc_aliases(gene_u)
+    for sym in hgnc.get("prev_symbol", []):
+        if sym.upper() in has:
+            return sym.upper(), "prev"
+    for sym in hgnc.get("alias_symbol", []):
+        if sym.upper() in has:
+            return sym.upper(), "alias"
+    return None, None
+
+
 def _load_depmap() -> None:
     """Load DepMap data from pre-computed summary (scripts/build_depmap_summary.py)."""
     logger.info("Loading DepMap data...")
@@ -234,44 +259,74 @@ def _load_opencell() -> None:
 
 
 def _load_hpa() -> None:
-    """Load HPA subcellular localization TSV (zipped, ~5MB) with disk cache."""
-    logger.info("Loading HPA subcellular localization data...")
+    """Load HPA full proteinatlas.tsv.
+
+    Provides per-gene:
+      - subcellular locations (main + additional, with reliability)
+      - RNA tissue specificity category + distribution + driving tissues
+      - gene synonym list (for alias-aware lookups)
+    """
+    logger.info("Loading HPA data (subcellular + RNA tissue specificity)...")
     try:
-        raw = _download_cached_bytes(HPA_SUBCELL_URL, "hpa_subcellular.tsv.zip", timeout=60)
+        raw = _download_cached_bytes(HPA_FULL_URL, "hpa_proteinatlas.tsv.zip", timeout=120)
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             tsv_name = next(n for n in zf.namelist() if n.endswith(".tsv"))
             tsv = zf.read(tsv_name).decode("utf-8")
     except Exception as e:
-        logger.warning(f"HPA download failed: {e} — HPA localization will be unavailable")
+        logger.warning(f"HPA download failed: {e} — HPA data will be unavailable")
         _cache.hpa_loc = {}
         return
 
-    # Columns: Gene  Gene name  Reliability  Enhanced  Supported  Approved  Uncertain  ...
     hpa: dict[str, dict] = {}
-    lines = tsv.strip().splitlines()
-    header = [h.strip() for h in lines[0].split("\t")]
-    for line in lines[1:]:
-        parts = line.split("\t")
-        if len(parts) < 4:
-            continue
-        row = dict(zip(header, parts))
-        gene = row.get("Gene name", "").strip().upper()
+    reader = csv.DictReader(io.StringIO(tsv), delimiter="\t")
+    for row in reader:
+        gene = (row.get("Gene") or "").strip().upper()
         if not gene:
             continue
-        reliability = row.get("Reliability", "").strip()
-        # Collect locations from each reliability tier (highest first)
-        locations = []
-        for tier in ("Enhanced", "Supported", "Approved"):
-            val = row.get(tier, "").strip()
-            if val:
-                for loc in val.split(";"):
-                    loc = loc.strip()
-                    if loc:
-                        locations.append({"location": loc, "reliability": tier})
-        hpa[gene] = {"reliability": reliability, "locations": locations}
+
+        # Subcellular
+        main = [x.strip() for x in (row.get("Subcellular main location") or "").split(",") if x.strip()]
+        addl = [x.strip() for x in (row.get("Subcellular additional location") or "").split(",") if x.strip()]
+        reliability = (row.get("Reliability (IF)") or "").strip()
+        locations = (
+            [{"location": x, "reliability": reliability or "Approved"} for x in main]
+            + [{"location": x, "reliability": "Additional"} for x in addl]
+        )
+
+        # RNA tissue specificity
+        specificity = (row.get("RNA tissue specificity") or "").strip()
+        distribution = (row.get("RNA tissue distribution") or "").strip()
+        specific_tpm_raw = (row.get("RNA tissue specific nTPM") or "").strip()
+        driving_tissues: list[dict] = []
+        if specific_tpm_raw:
+            for entry in specific_tpm_raw.split(";"):
+                entry = entry.strip()
+                if ":" in entry:
+                    tissue, val = entry.rsplit(":", 1)
+                    try:
+                        driving_tissues.append(
+                            {"tissue": tissue.strip(), "ntpm": float(val.strip())}
+                        )
+                    except ValueError:
+                        pass
+
+        synonyms = [s.strip() for s in (row.get("Gene synonym") or "").split(",") if s.strip()]
+
+        hpa[gene] = {
+            "reliability": reliability,
+            "locations": locations,
+            "tissue_specificity": specificity,
+            "tissue_distribution": distribution,
+            "driving_tissues": driving_tissues,
+            "synonyms": synonyms,
+        }
 
     _cache.hpa_loc = hpa
-    logger.info(f"  Loaded HPA: {len(hpa)} genes with subcellular localization")
+    n_tissue = sum(1 for v in hpa.values() if v.get("tissue_specificity"))
+    logger.info(
+        f"  Loaded HPA: {len(hpa)} genes ({n_tissue} with tissue specificity, "
+        f"{sum(1 for v in hpa.values() if v['locations'])} with subcellular)"
+    )
 
 
 def _ncbi_sleep() -> None:
@@ -478,14 +533,22 @@ def _fetch_uniprot(gene: str) -> dict:
 
 
 def _hpa_structured(gene: str) -> dict:
-    """Return HPA subcellular localization as a structured dict."""
+    """Return HPA subcellular localization + RNA tissue specificity as a structured dict.
+
+    Uses HGNC alias resolution if the canonical symbol misses.
+    """
     assert _cache.hpa_loc is not None
-    entry = _cache.hpa_loc.get(gene, {})
+    resolved, status = _resolve_symbol(gene, _cache.hpa_loc)
+    entry = _cache.hpa_loc.get(resolved or "", {})
     return {
         "profiled": bool(entry),
+        "resolved_as": resolved if (resolved and status != "canonical") else "",
         "reliability": entry.get("reliability", ""),
         "locations": entry.get("locations", []),
-        "url": f"https://www.proteinatlas.org/search/{gene}",
+        "tissue_specificity": entry.get("tissue_specificity", ""),
+        "tissue_distribution": entry.get("tissue_distribution", ""),
+        "driving_tissues": entry.get("driving_tissues", []),
+        "url": f"https://www.proteinatlas.org/search/{resolved or gene}",
     }
 
 
@@ -497,22 +560,38 @@ def fetch_gene_context_structured(gene: str) -> dict:
     gene = gene.upper()
     _ensure_loaded()
     assert _cache.depmap_essentials is not None
+    assert _cache.depmap_scores is not None
     assert _cache.oc_loc is not None
     assert _cache.oc_ppi is not None
 
-    is_essential = gene in _cache.depmap_essentials
-    loc_entries = sorted(_cache.oc_loc.get(gene, []), key=lambda x: x[1], reverse=True)
-    ppi_entries = _cache.oc_ppi.get(gene, [])[:10]
+    # Alias-aware symbol resolution per source
+    dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_scores)
+    if dm_sym is None:
+        # Also check the pan-essential set in case the gene has a CE call
+        # without full Chronos scores in the summary.
+        dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_essentials)
+    oc_sym, oc_status = _resolve_symbol(gene, _cache.oc_loc)
+    ppi_sym, _ppi_status = _resolve_symbol(gene, _cache.oc_ppi)
+
+    is_essential = dm_sym is not None and dm_sym in _cache.depmap_essentials
+    loc_entries = (
+        sorted(_cache.oc_loc.get(oc_sym, []), key=lambda x: x[1], reverse=True)
+        if oc_sym else []
+    )
+    ppi_entries = _cache.oc_ppi.get(ppi_sym, [])[:10] if ppi_sym else []
     omim_entries = _fetch_omim_for_gene(gene)
 
-    # Build DepMap dict — richer if pre-computed summary available
+    # Build DepMap dict — distinguish "no data" from "not essential"
+    has_chronos = dm_sym is not None and dm_sym in _cache.depmap_scores
     depmap_dict: dict = {
         "release": "DepMap",
+        "has_data": has_chronos or (dm_sym is not None),
         "is_common_essential": is_essential,
-        "url": f"https://depmap.org/portal/gene/{gene}",
+        "resolved_as": dm_sym if (dm_sym and dm_status != "canonical") else "",
+        "url": f"https://depmap.org/portal/gene/{dm_sym or gene}",
     }
-    if _cache.depmap_scores and gene in _cache.depmap_scores:
-        scores = _cache.depmap_scores[gene]
+    if has_chronos:
+        scores = _cache.depmap_scores[dm_sym]
         depmap_dict.update({
             "classification": scores["classification"],
             "n_dependent_lines": scores["n_dependent"],
@@ -525,9 +604,10 @@ def fetch_gene_context_structured(gene: str) -> dict:
         "depmap": depmap_dict,
         "opencell": {
             "profiled": bool(loc_entries),
+            "resolved_as": oc_sym if (oc_sym and oc_status != "canonical") else "",
             "localizations": [{"compartment": c, "grade": g} for c, g in loc_entries],
             "interactors": [{"gene": p, "stoichiometry": s} for p, s in ppi_entries],
-            "url": f"https://opencell.sf.czbiohub.org/gene/{gene}",
+            "url": f"https://opencell.sf.czbiohub.org/gene/{oc_sym or gene}",
             "total_profiled": OC_TOTAL_PROTEINS,
         },
         "omim": [
@@ -565,44 +645,50 @@ def fetch_gene_context(gene: str) -> str:
     else:
         lines.append(f"[UniProt] {gene}: no reviewed Swiss-Prot entry found.")
 
-    # --- DepMap ---
+    # --- DepMap (alias-aware) ---
     assert _cache.depmap_essentials is not None
-    if _cache.depmap_scores and gene in _cache.depmap_scores:
-        scores = _cache.depmap_scores[gene]
+    assert _cache.depmap_scores is not None
+    dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_scores)
+    if dm_sym is None:
+        dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_essentials)
+    dm_display = f"{dm_sym} ({dm_status} of {gene})" if dm_sym and dm_status != "canonical" else gene
+
+    if dm_sym and dm_sym in _cache.depmap_scores:
+        scores = _cache.depmap_scores[dm_sym]
         n_dep = scores["n_dependent"]
         n_tot = scores["n_total"]
         frac_pct = round(scores["dependency_fraction"] * 100, 1)
         classification = scores["classification"]
         depmap_str = (
-            f"[DepMap] {gene}: {classification.upper()} "
+            f"[DepMap] {dm_display}: {classification.upper()} "
             f"({n_dep}/{n_tot} cell lines dependent, {frac_pct}%)."
         )
-    elif gene in _cache.depmap_essentials:
+    elif dm_sym and dm_sym in _cache.depmap_essentials:
         depmap_str = (
-            f"[DepMap] {gene}: COMMON ESSENTIAL gene "
+            f"[DepMap] {dm_display}: COMMON ESSENTIAL gene "
             f"(present in the pan-essential list across cancer cell lines)."
         )
     else:
         depmap_str = (
-            f"[DepMap] {gene}: NOT a common essential gene "
-            f"(absent from the pan-essential list; context-dependent essentiality may exist)."
+            f"[DepMap] {gene}: no dependency data available "
+            f"(not present in the DepMap Chronos summary; may be absent from CRISPR guide library)."
         )
     lines.append(depmap_str)
-    lines.append(f"  DepMap portal: https://depmap.org/portal/gene/{gene}")
+    lines.append(f"  DepMap portal: https://depmap.org/portal/gene/{dm_sym or gene}")
 
-    # --- OpenCell ---
+    # --- OpenCell (alias-aware) ---
     assert _cache.oc_loc is not None
     assert _cache.oc_ppi is not None
-    loc_entries = _cache.oc_loc.get(gene, [])
-    ppi_entries = _cache.oc_ppi.get(gene, [])
+    oc_sym, oc_status = _resolve_symbol(gene, _cache.oc_loc)
+    ppi_sym, _ = _resolve_symbol(gene, _cache.oc_ppi)
+    loc_entries = _cache.oc_loc.get(oc_sym, []) if oc_sym else []
+    ppi_entries = _cache.oc_ppi.get(ppi_sym, []) if ppi_sym else []
+    oc_display = f"{oc_sym} ({oc_status} of {gene})" if oc_sym and oc_status != "canonical" else gene
 
     if loc_entries:
-        # Sort by grade descending
         sorted_loc = sorted(loc_entries, key=lambda x: x[1], reverse=True)
-        compartments = ", ".join(
-            f"{c} (grade {g})" for c, g in sorted_loc
-        )
-        lines.append(f"[OpenCell] {gene} localization: {compartments}.")
+        compartments = ", ".join(f"{c} (grade {g})" for c, g in sorted_loc)
+        lines.append(f"[OpenCell] {oc_display} localization: {compartments}.")
     else:
         lines.append(
             f"[OpenCell] {gene}: not profiled in OpenCell "
@@ -612,25 +698,42 @@ def fetch_gene_context(gene: str) -> str:
     if ppi_entries:
         top = ppi_entries[:10]
         partners = ", ".join(f"{p} (stoich={s:.1f})" for p, s in top)
-        lines.append(f"[OpenCell] {gene} top interactors: {partners}.")
+        lines.append(f"[OpenCell] {oc_display} top interactors: {partners}.")
     elif loc_entries:
-        lines.append(f"[OpenCell] {gene}: no interaction partners detected in OpenCell IP-MS data.")
+        lines.append(f"[OpenCell] {oc_display}: no interaction partners detected in OpenCell IP-MS data.")
 
-    lines.append(f"  OpenCell entry: https://opencell.sf.czbiohub.org/gene/{gene}")
+    lines.append(f"  OpenCell entry: https://opencell.sf.czbiohub.org/gene/{oc_sym or gene}")
 
-    # --- HPA subcellular localization ---
+    # --- HPA (subcellular + RNA tissue specificity, alias-aware) ---
     assert _cache.hpa_loc is not None
-    hpa_entry = _cache.hpa_loc.get(gene, {})
+    hpa_sym, hpa_status = _resolve_symbol(gene, _cache.hpa_loc)
+    hpa_entry = _cache.hpa_loc.get(hpa_sym, {}) if hpa_sym else {}
+    hpa_display = f"{hpa_sym} ({hpa_status} of {gene})" if hpa_sym and hpa_status != "canonical" else gene
+
     if hpa_entry:
         locs = hpa_entry.get("locations", [])
         if locs:
-            loc_str = "; ".join(f'{l["location"]} ({l["reliability"]})' for l in locs[:8])
-            lines.append(f"[HPA] {gene} subcellular localization: {loc_str}.")
-        else:
-            lines.append(f"[HPA] {gene}: no subcellular localization data.")
+            loc_str = "; ".join(
+                f'{loc["location"]} ({loc["reliability"]})' for loc in locs[:8]
+            )
+            lines.append(f"[HPA] {hpa_display} subcellular localization: {loc_str}.")
+        spec = hpa_entry.get("tissue_specificity", "")
+        dist = hpa_entry.get("tissue_distribution", "")
+        driving = hpa_entry.get("driving_tissues", [])
+        if spec:
+            parts = [f"tissue specificity: {spec}"]
+            if dist:
+                parts.append(f"distribution: {dist}")
+            if driving:
+                t_str = ", ".join(f'{t["tissue"]} ({t["ntpm"]:.1f} nTPM)' for t in driving[:5])
+                parts.append(f"driving tissues: {t_str}")
+            lines.append(
+                f"[HPA] {hpa_display} RNA expression (consensus over HPA + GTEx + FANTOM5) — "
+                + "; ".join(parts) + "."
+            )
     else:
-        lines.append(f"[HPA] {gene}: not in HPA subcellular localization dataset.")
-    lines.append(f"  HPA entry: https://www.proteinatlas.org/search/{gene}")
+        lines.append(f"[HPA] {gene}: not in HPA dataset.")
+    lines.append(f"  HPA entry: https://www.proteinatlas.org/search/{hpa_sym or gene}")
 
     # --- OMIM ---
     omim_entries = _fetch_omim_for_gene(gene)

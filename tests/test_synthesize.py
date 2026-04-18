@@ -1,4 +1,5 @@
 import json
+
 from affinage.synthesize import _parse_narrative
 
 GOOD_JSON = {
