@@ -727,7 +727,10 @@ def fetch_gene_context(gene: str) -> str:
             if driving:
                 t_str = ", ".join(f'{t["tissue"]} ({t["ntpm"]:.1f} nTPM)' for t in driving[:5])
                 parts.append(f"driving tissues: {t_str}")
-            lines.append(f"[HPA] {hpa_display} RNA expression — " + "; ".join(parts) + ".")
+            lines.append(
+                f"[HPA] {hpa_display} RNA expression (consensus over HPA + GTEx + FANTOM5) — "
+                + "; ".join(parts) + "."
+            )
     else:
         lines.append(f"[HPA] {gene}: not in HPA dataset.")
     lines.append(f"  HPA entry: https://www.proteinatlas.org/search/{hpa_sym or gene}")

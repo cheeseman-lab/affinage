@@ -196,7 +196,7 @@ def _db_grid(gene: str, prefetch: dict) -> str:
       <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release","")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
       <div class="db-cell db-cell-wide"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
       <div class="db-cell"><div class="db-head">HPA<a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{hpa_locs}</div></div>
-      <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA RNA</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
+      <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA consensus (HPA+GTEx+FANTOM5)</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
       <div class="db-cell"><div class="db-head">OMIM</div><div class="db-body">{omim_html}</div></div>
     </div>"""
 
