@@ -1,6 +1,10 @@
-"""Stage 0: fetch paper corpus for a gene using the Paperclip CLI.
+"""Stage 0: fetch paper corpus for a gene.
 
-Pipeline: parallel searches (gene + aliases) → deduplicate → enrich with PMIDs.
+Two backends:
+  - paperclip: Paperclip CLI (PMC + bioRxiv, free, requires CLI install)
+  - pubmed: PubMed E-utilities + bioRxiv API (all PubMed-indexed papers, free, no CLI)
+
+Pipeline: search → deduplicate → citation ranking → formatted corpus.
 No Anthropic API calls. Relevance filtering happens in Stage 1 via the system prompt.
 """
 
@@ -62,7 +66,7 @@ def _fetch_pmid(paper_id: str) -> str | None:
     return m.group(1) if m else None
 
 
-def fetch_papers(gene: str, aliases: list[str], full_name: str = "") -> list[dict]:
+def fetch_papers_paperclip(gene: str, aliases: list[str], full_name: str = "") -> list[dict]:
     """
     Fetch papers for a gene using Paperclip.
 
@@ -117,23 +121,27 @@ def fetch_papers(gene: str, aliases: list[str], full_name: str = "") -> list[dic
 
 
 def rank_papers(papers: list[dict], gene: str) -> list[dict]:
-    """Rank papers by citation count and source type. Annotates each paper dict in-place."""
+    """Rank papers by citation count and source type. Annotates each paper dict in-place.
+
+    Short-circuits if papers already have `citation_count` set (e.g. PubMed backend
+    populates it inside fetch_papers_pubmed).
+    """
     from .citations import fetch_citation_counts
 
-    pmids = [p["pmid"] for p in papers if p.get("pmid")]
-    counts = fetch_citation_counts(pmids) if pmids else {}
-
-    for p in papers:
-        p["citation_count"] = counts.get(p.get("pmid", ""), 0)
-        # Preprint = bioRxiv/medRxiv source. PMC papers without PMIDs are still peer-reviewed.
-        source = p.get("source", "").lower()
-        pid = p.get("id", "")
-        p["is_preprint"] = source in ("biorxiv", "medrxiv") or pid.startswith("bio_") or pid.startswith("med_")
+    already_ranked = papers and all("citation_count" in p for p in papers)
+    if not already_ranked:
+        pmids = [p["pmid"] for p in papers if p.get("pmid")]
+        counts = fetch_citation_counts(pmids) if pmids else {}
+        for p in papers:
+            p["citation_count"] = counts.get(p.get("pmid", ""), 0)
+            source = p.get("source", "").lower()
+            pid = p.get("id", "")
+            p["is_preprint"] = source in ("biorxiv", "medrxiv") or pid.startswith("bio_") or pid.startswith("med_")
 
     # Sort: peer-reviewed first, then by citation count descending
     papers.sort(key=lambda p: (
-        0 if not p["is_preprint"] else 1,
-        -p["citation_count"],
+        0 if not p.get("is_preprint") else 1,
+        -p.get("citation_count", 0),
     ))
 
     return papers
@@ -145,7 +153,7 @@ def format_corpus(papers: list[dict], gene: str) -> str:
         return f"No papers retrieved for {gene}.\n"
 
     lines = [
-        f"RETRIEVED PAPERS FOR {gene} (PubMed Central + bioRxiv):",
+        f"RETRIEVED PAPERS FOR {gene}:",
         f"Total: {len(papers)} papers\n",
     ]
     for i, p in enumerate(papers, 1):
@@ -175,3 +183,50 @@ def format_corpus(papers: list[dict], gene: str) -> str:
         lines.append("")
 
     return "\n".join(lines)
+
+
+def fetch_papers(
+    gene: str,
+    aliases: list[str],
+    full_name: str = "",
+    source: str = "pubmed",
+) -> list[dict]:
+    """Unified entry point — dispatches to the selected backend.
+
+    Args:
+        source: "pubmed" (PubMed + bioRxiv API), "paperclip" (Paperclip CLI),
+                or "both" (merge + deduplicate).
+    """
+    if source == "paperclip":
+        return fetch_papers_paperclip(gene, aliases, full_name=full_name)
+    elif source == "pubmed":
+        from .pubmed import fetch_papers_pubmed
+        return fetch_papers_pubmed(gene, aliases, full_name=full_name)
+    elif source == "both":
+        from .pubmed import fetch_papers_pubmed
+        paperclip_papers = fetch_papers_paperclip(gene, aliases, full_name=full_name)
+        pubmed_papers = fetch_papers_pubmed(gene, aliases, full_name=full_name)
+        return _merge_papers(paperclip_papers, pubmed_papers)
+    else:
+        raise ValueError(f"Unknown source: {source!r}. Use 'pubmed', 'paperclip', or 'both'.")
+
+
+def _merge_papers(a: list[dict], b: list[dict]) -> list[dict]:
+    """Merge two paper lists, deduplicating by PMID and title."""
+    merged = list(a)
+    seen_pmids = {p["pmid"] for p in a if p.get("pmid")}
+    seen_titles = {p.get("title", "").lower().strip().rstrip(".") for p in a}
+
+    for p in b:
+        pmid = p.get("pmid")
+        title = p.get("title", "").lower().strip().rstrip(".")
+        if pmid and pmid in seen_pmids:
+            continue
+        if title in seen_titles:
+            continue
+        merged.append(p)
+        if pmid:
+            seen_pmids.add(pmid)
+        seen_titles.add(title)
+
+    return merged

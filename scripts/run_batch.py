@@ -64,6 +64,8 @@ def main():
     parser = argparse.ArgumentParser(description="Affinage — batch annotation (50% cheaper)")
     parser.add_argument("genes", nargs="*", help="Gene symbols")
     parser.add_argument("--file", "-f", help="File with one gene per line")
+    parser.add_argument("--source", choices=["pubmed", "paperclip", "both"],
+                        default="pubmed", help="Paper source (default: pubmed)")
     parser.add_argument("--poll-s1", help="Resume polling an existing Stage 1 batch")
     parser.add_argument("--poll-s2", help="Resume polling an existing Stage 2 batch")
     parser.add_argument("--s1", help="Stage 1 batch ID (for --poll-s2)")
@@ -92,6 +94,7 @@ def main():
             prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
             records = assemble_records(s1_results, s2_results, prep_paths, args.s1, args.poll_s2)
             _save_records(records)
+            _print_cost_summary(records)
         else:
             print(f"Stage 2 complete: {len(s2_results)} genes. Use --s1 to assemble records.")
         return
@@ -109,6 +112,7 @@ def main():
         s2_results = collect_stage2_results(s2_id)
         records = assemble_records(s1_results, s2_results, prep_paths, args.poll_s1, s2_id)
         _save_records(records)
+        _print_cost_summary(records)
         return
 
     if not genes:
@@ -125,7 +129,7 @@ def main():
     # Phase 1: Prefetch
     print(f"\n{'='*50}")
     print("Phase 1 — Parallel prefetch")
-    prep_paths = prefetch_all(genes)
+    prep_paths = prefetch_all(genes, source=args.source)
     print(f"Prefetch complete: {len(prep_paths)}/{len(genes)} genes\n")
 
     # Phase 2: Stage 1 batch
@@ -136,12 +140,12 @@ def main():
     print("Polling (this may take minutes)...")
     poll_batch(s1_id)
     s1_results = collect_stage1_results(s1_id)
-    disc_total = sum(len(t.discoveries) for t, _ in s1_results.values())
+    disc_total = sum(len(t.discoveries) for t, _, _ in s1_results.values())
     print(f"Stage 1 complete: {len(s1_results)} genes, {disc_total} total discoveries")
 
     # Retry zero-discovery genes synchronously
     retry_zero_discoveries(s1_results, prep_paths)
-    disc_total_after = sum(len(t.discoveries) for t, _ in s1_results.values())
+    disc_total_after = sum(len(t.discoveries) for t, _, _ in s1_results.values())
     if disc_total_after > disc_total:
         print(f"After retry: {disc_total_after} total discoveries (+{disc_total_after - disc_total})")
     print()
@@ -159,11 +163,12 @@ def main():
     # Assemble + save
     records = assemble_records(s1_results, s2_results, prep_paths, s1_id, s2_id)
     _save_records(records)
+    _print_cost_summary(records)
 
     # Build viewer
     print("Building viewer...")
     sys.path.insert(0, str(Path(__file__).parent))
-    from build_viewer import load_records, build_html
+    from build_viewer import build_html, load_records
     all_records = load_records()
     html = build_html(all_records)
     ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
@@ -172,6 +177,24 @@ def main():
     (RESULTS_DIR / "viewer.html").write_text(html, encoding="utf-8")
     print(f"Viewer: {viewer_path}")
     print(f"{'='*50}\n")
+
+
+def _print_cost_summary(records: list) -> None:
+    if not records:
+        return
+    s1_in = sum(r.cost.get("stage1", {}).get("input_tokens", 0) for r in records)
+    s1_out = sum(r.cost.get("stage1", {}).get("output_tokens", 0) for r in records)
+    s2_in = sum(r.cost.get("stage2", {}).get("input_tokens", 0) for r in records)
+    s2_out = sum(r.cost.get("stage2", {}).get("output_tokens", 0) for r in records)
+    s1_usd = sum(r.cost.get("stage1", {}).get("usd", 0.0) for r in records)
+    s2_usd = sum(r.cost.get("stage2", {}).get("usd", 0.0) for r in records)
+    total = s1_usd + s2_usd
+    n = len(records)
+    print(f"\n{'='*50}")
+    print("Cost summary (batch rates, 50% of standard)")
+    print(f"  Stage 1 (Sonnet): {s1_in:>9,} in / {s1_out:>6,} out → ${s1_usd:.4f}")
+    print(f"  Stage 2 (Opus):   {s2_in:>9,} in / {s2_out:>6,} out → ${s2_usd:.4f}")
+    print(f"  Total: ${total:.4f}  ({n} genes, ${total/n:.4f}/gene)")
 
 
 def _save_records(records: list) -> None:

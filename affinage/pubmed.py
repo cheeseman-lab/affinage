@@ -1,0 +1,386 @@
+"""Stage 0 (PubMed backend): fetch paper corpus via PubMed E-utilities + bioRxiv API.
+
+Search PubMed for gene in title → fetch abstracts → rank by citations.
+Optionally search bioRxiv for recent preprints. Deduplicates by DOI.
+
+All calls are free (no API key required, 3 req/s rate limit).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import xml.etree.ElementTree as ET
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+EUROPEPMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+RATE_LIMIT_SLEEP = 0.35  # 3 req/sec without API key
+EFETCH_BATCH = 200
+
+
+def _ncbi_sleep():
+    time.sleep(RATE_LIMIT_SLEEP)
+
+
+def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list[str]:
+    """Search PubMed for gene/aliases in title. Returns list of PMIDs.
+
+    Uses [Title] field for precision. Falls back to [Title/Abstract] if
+    fewer than 10 results (poorly characterized genes).
+    """
+    terms = [gene] + aliases[:5]
+    title_parts = [f"{t}[Title]" for t in terms]
+    query = f"({' OR '.join(title_parts)}) AND hasabstract"
+
+    logger.info(f"PubMed search: {query}")
+
+    resp = requests.get(
+        ESEARCH_URL,
+        params={"db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    result = resp.json()["esearchresult"]
+    pmids = result.get("idlist", [])
+    total = int(result.get("count", 0))
+
+    logger.info(f"  [Title] search: {total} total, retrieved {len(pmids)}")
+
+    # Fallback: broaden to [Title/Abstract] if too few results
+    if len(pmids) < 10:
+        _ncbi_sleep()
+        ta_parts = [f"{t}[Title/Abstract]" for t in terms]
+        query_broad = f"({' OR '.join(ta_parts)}) AND hasabstract"
+        resp2 = requests.get(
+            ESEARCH_URL,
+            params={
+                "db": "pubmed", "term": query_broad,
+                "retmax": min(100, max_results), "retmode": "json",
+                "sort": "relevance",
+            },
+            timeout=30,
+        )
+        resp2.raise_for_status()
+        broad_pmids = resp2.json()["esearchresult"].get("idlist", [])
+        # Merge, preserving order (Title hits first)
+        seen = set(pmids)
+        for p in broad_pmids:
+            if p not in seen:
+                pmids.append(p)
+                seen.add(p)
+        logger.info(f"  Broadened to [Title/Abstract]: {len(pmids)} total PMIDs")
+
+    return pmids
+
+
+def fetch_abstracts(pmids: list[str]) -> list[dict]:
+    """Fetch structured abstracts from PubMed via efetch XML.
+
+    Returns list of paper dicts matching the format expected by rank_papers/format_corpus:
+    {pmid, id, title, abstract, authors, source, date, url, doi}
+    """
+    if not pmids:
+        return []
+
+    papers: list[dict] = []
+
+    for i in range(0, len(pmids), EFETCH_BATCH):
+        batch = pmids[i:i + EFETCH_BATCH]
+        if i > 0:
+            _ncbi_sleep()
+
+        try:
+            resp = requests.get(
+                EFETCH_URL,
+                params={
+                    "db": "pubmed",
+                    "id": ",".join(batch),
+                    "rettype": "xml",
+                    "retmode": "xml",
+                },
+                timeout=60,
+            )
+            resp.raise_for_status()
+            root = ET.fromstring(resp.text)
+
+            for article in root.findall(".//PubmedArticle"):
+                paper = _parse_pubmed_article(article)
+                if paper:
+                    papers.append(paper)
+
+        except Exception as e:
+            logger.warning(f"efetch failed for batch starting at index {i}: {e}")
+
+    logger.info(f"  Fetched {len(papers)} abstracts from PubMed")
+    return papers
+
+
+def _parse_pubmed_article(article) -> dict | None:
+    """Parse a PubmedArticle XML element into a paper dict."""
+    medline = article.find("MedlineCitation")
+    if medline is None:
+        return None
+
+    pmid_el = medline.find("PMID")
+    pmid = pmid_el.text.strip() if pmid_el is not None and pmid_el.text else ""
+
+    art = medline.find("Article")
+    if art is None:
+        return None
+
+    # Title
+    title_el = art.find("ArticleTitle")
+    title = _text_content(title_el) if title_el is not None else ""
+
+    # Abstract — may have multiple AbstractText elements (structured abstract)
+    abstract_parts = []
+    abstract_el = art.find("Abstract")
+    if abstract_el is not None:
+        for at in abstract_el.findall("AbstractText"):
+            label = at.get("Label", "")
+            text = _text_content(at)
+            if text:
+                if label:
+                    abstract_parts.append(f"{label}: {text}")
+                else:
+                    abstract_parts.append(text)
+    abstract = " ".join(abstract_parts)
+
+    # Authors
+    author_list = art.find("AuthorList")
+    authors = ""
+    if author_list is not None:
+        names = []
+        for author in author_list.findall("Author"):
+            last = author.findtext("LastName", "")
+            initials = author.findtext("Initials", "")
+            if last:
+                names.append(f"{last} {initials}".strip())
+        authors = ", ".join(names)
+
+    # Journal
+    journal_el = art.find("Journal")
+    journal = ""
+    if journal_el is not None:
+        journal = journal_el.findtext("Title", "") or journal_el.findtext("ISOAbbreviation", "")
+
+    # Date — try ArticleDate first, then PubDate
+    year = ""
+    article_date = art.find("ArticleDate")
+    if article_date is not None:
+        year = article_date.findtext("Year", "")
+    if not year:
+        pub_date = art.find("Journal/JournalIssue/PubDate")
+        if pub_date is not None:
+            year = pub_date.findtext("Year", "")
+            if not year:
+                medline_date = pub_date.findtext("MedlineDate", "")
+                if medline_date:
+                    year = medline_date[:4]
+
+    # DOI
+    doi = ""
+    for eid in art.findall("ELocationID"):
+        if eid.get("EIdType") == "doi" and eid.text:
+            doi = eid.text.strip()
+            break
+    if not doi:
+        # Check ArticleIdList in PubmedData
+        pubmed_data = article.find("PubmedData")
+        if pubmed_data is not None:
+            for aid in pubmed_data.findall("ArticleIdList/ArticleId"):
+                if aid.get("IdType") == "doi" and aid.text:
+                    doi = aid.text.strip()
+                    break
+
+    return {
+        "pmid": pmid,
+        "id": f"PMC_{pmid}",  # synthetic ID for compatibility
+        "title": title,
+        "abstract": abstract,
+        "authors": authors,
+        "source": journal,
+        "date": year,
+        "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}" if pmid else "",
+        "doi": doi,
+    }
+
+
+def _text_content(el) -> str:
+    """Extract all text content from an XML element, including tail text of children."""
+    if el is None:
+        return ""
+    parts = []
+    if el.text:
+        parts.append(el.text)
+    for child in el:
+        if child.text:
+            parts.append(child.text)
+        if child.tail:
+            parts.append(child.tail)
+    return "".join(parts).strip()
+
+
+def search_biorxiv(gene: str, aliases: list[str], months_back: int = 24) -> list[dict]:
+    """Search bioRxiv/medRxiv preprints via Europe PMC.
+
+    Europe PMC indexes bioRxiv and medRxiv and offers a proper search endpoint
+    (SRC:PPR). This is ~100x faster than paginating bioRxiv's bulk /details API
+    and doesn't time out on common gene symbols.
+
+    Filters to bioRxiv (DOI prefix 10.1101) and preprints posted within months_back.
+    Returns paper dicts in the same format as fetch_abstracts().
+    """
+    from datetime import datetime, timedelta
+
+    cutoff = (datetime.now() - timedelta(days=months_back * 30)).strftime("%Y-%m-%d")
+
+    terms = [gene] + [a for a in aliases[:3] if a]
+    query = "(" + " OR ".join(f'"{t}"' for t in terms) + f") AND SRC:PPR AND FIRST_PDATE:[{cutoff} TO 3000-01-01]"
+
+    papers: list[dict] = []
+    try:
+        resp = requests.get(
+            EUROPEPMC_SEARCH,
+            params={
+                "query": query,
+                "resultType": "core",
+                "format": "json",
+                "pageSize": "50",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as e:
+        logger.warning(f"Europe PMC preprint search failed for {gene}: {e}")
+        return []
+
+    gene_terms = {t.upper() for t in terms}
+    for item in data.get("resultList", {}).get("result", []):
+        doi = item.get("doi", "") or ""
+        if not doi.startswith("10.1101/"):
+            continue  # bioRxiv/medRxiv only
+
+        title = item.get("title", "") or ""
+        # Require gene/alias in title or abstract for specificity
+        haystack = (title + " " + (item.get("abstractText", "") or "")).upper()
+        if not any(t in haystack for t in gene_terms):
+            continue
+
+        papers.append({
+            "pmid": item.get("pmid") or None,
+            "id": f"bio_{doi.replace('/', '_')}",
+            "title": title,
+            "abstract": item.get("abstractText", "") or "",
+            "authors": item.get("authorString", "") or "",
+            "source": "bioRxiv" if "biorxiv" in (item.get("source", "") + item.get("journalTitle", "")).lower() or doi.startswith("10.1101/") else "medRxiv",
+            "date": item.get("firstPublicationDate", "") or "",
+            "url": f"https://doi.org/{doi}",
+            "doi": doi,
+            "is_preprint": True,
+        })
+
+    logger.info(f"  bioRxiv/medRxiv (via Europe PMC): {len(papers)} preprints for {gene}")
+    return papers
+
+
+_NOISE_PATTERNS = [
+    "overall survival",
+    "disease-free survival",
+    "relapse-free survival",
+    "progression-free survival",
+    "poor survival",
+    "predicts poor",
+    "prognosis",
+    "prognostic",
+    "mRNA level",
+    "mRNA expression",
+    "expression level",
+    "expression profile",
+    "gene expression",
+    "transcription level",
+    "protein expression",
+    "tumor marker",
+    "tumour marker",
+    "bioinformatics analysis",
+    "bioinformatic analysis",
+    "microarray analysis",
+    "network analysis",
+    "immune infiltration",
+    "immune landscape",
+    "cancer microenvironment",
+]
+
+CORPUS_MAX = 75  # max papers passed to Stage 1
+
+
+def _is_noise_paper(paper: dict) -> bool:
+    """Return True if paper title signals a non-mechanistic prognostic/expression study."""
+    title = paper.get("title", "").lower()
+    return any(pat in title for pat in _NOISE_PATTERNS)
+
+
+def fetch_papers_pubmed(
+    gene: str,
+    aliases: list[str],
+    full_name: str = "",
+    include_biorxiv: bool = True,
+) -> list[dict]:
+    """Fetch papers via PubMed + optionally bioRxiv. Returns ranked paper list.
+
+    Drop-in replacement for the Paperclip-based fetch_papers().
+    """
+    from .citations import fetch_citation_counts
+
+    # 1. Search PubMed
+    pmids = search_pubmed(gene, aliases)
+    _ncbi_sleep()
+
+    # 2. Fetch abstracts
+    papers = fetch_abstracts(pmids)
+    _ncbi_sleep()
+
+    # 3. Citation counts + ranking
+    paper_pmids = [p["pmid"] for p in papers if p.get("pmid")]
+    counts = fetch_citation_counts(paper_pmids) if paper_pmids else {}
+
+    for p in papers:
+        p["citation_count"] = counts.get(p.get("pmid", ""), 0)
+        p["is_preprint"] = False
+
+    # 4. bioRxiv preprints
+    if include_biorxiv:
+        biorxiv_papers = search_biorxiv(gene, aliases)
+        pubmed_titles = {p.get("title", "").lower().strip().rstrip(".") for p in papers}
+        for bp in biorxiv_papers:
+            bp_title = bp.get("title", "").lower().strip().rstrip(".")
+            if bp_title not in pubmed_titles:
+                bp["citation_count"] = 0
+                papers.append(bp)
+
+    # 5. Sort: peer-reviewed first, then by citation count descending
+    papers.sort(key=lambda p: (
+        0 if not p.get("is_preprint") else 1,
+        -p.get("citation_count", 0),
+    ))
+
+    # 6. Filter noise papers (prognostic/expression studies) then cap corpus size
+    n_before = len(papers)
+    papers = [p for p in papers if not _is_noise_paper(p)]
+    n_filtered = n_before - len(papers)
+    if n_filtered:
+        logger.info(f"  Filtered {n_filtered} noise papers (prognostic/expression studies)")
+    papers = papers[:CORPUS_MAX]
+
+    n_pmids = sum(1 for p in papers if p.get("pmid"))
+    logger.info(
+        f"fetch_papers_pubmed: {len(papers)} papers for {gene} "
+        f"({n_pmids} with PMIDs)"
+    )
+    return papers

@@ -1,4 +1,4 @@
-from affinage.schemas import Discovery, Timeline, Narrative, TeleologyStep, GeneRecord
+from affinage.schemas import Discovery, GeneRecord, Narrative, TeleologyStep, Timeline
 
 
 def test_discovery_requires_finding_and_method():

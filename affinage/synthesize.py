@@ -28,20 +28,37 @@ Produce two outputs.
 
 --- OUTPUT 1: open_model ---
 2–3 sentences stating what is mechanistically established RIGHT NOW.
+Tone model: a reference-database function comment — factual, declarative, no doubt.
+
 Rules:
 - Every claim must cite the PMID(s) that establish it inline, e.g. "[PMID:12345678]".
 - Frame as: "this is what it does and this is how we know." State what IS established,
   grounded in the strongest available evidence.
-- Do NOT list weak or disputed claims in order to dismiss them. If evidence is weak,
-  simply omit it from open_model. The teleology section handles evidence grading.
+- Include mechanistic findings from the timeline broadly: molecular detail, regulatory
+  logic, binding partners, post-translational modifications, and cellular-process
+  context. Any discovery backed by direct experimental evidence is eligible —
+  Low-confidence findings are fine to include as long as you state them declaratively.
+- The filter is on LANGUAGE, not on claim inclusion. State claims as facts with a
+  PMID citation; the citation itself communicates the source. Never add epistemic
+  hedges around a claim you are making. Uncertainty, gaps, and limitations belong
+  in teleology.gaps, never in open_model.
+- EXCLUDE only: findings clearly contradicted by a later study in the timeline, or
+  findings where the timeline itself flags an unresolved direct contradiction.
+- BANNED language in open_model — do not use any phrase that expresses doubt about a
+  claim you are making, including: "though X awaits confirmation", "remains to be
+  confirmed", "requires further study", "is controversial", "has not been independently
+  replicated", "may/might/could", "suggested to", "proposed to", "reportedly",
+  "preliminary evidence", "some studies suggest". If you are tempted to write a
+  qualifier like this, delete the claim instead.
 - Include cellular processes and functional roles, not just molecular interactions.
-- If the mechanism is largely uncharacterized, say so directly and briefly.
+- If the mechanism is largely uncharacterized, say so directly and briefly — one
+  factual sentence, no speculation about what it might do.
 - Do NOT pad with associations, clinical significance, or expression patterns.
 - Do NOT restate metadata already shown elsewhere (protein size, kDa, localization,
   DepMap essentiality, interactor lists). Focus on mechanistic insight from the
   discovery timeline, not facts the reader can see in the database strip.
-- Tone: authoritative, concise, like a textbook entry written by someone who knows
-  the field. No hedging language about individual studies.
+- Tone: authoritative, concise, like a textbook or reference-database function
+  comment written by someone who knows the field. No hedging, no epistemic commentary.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.

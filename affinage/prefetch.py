@@ -51,6 +51,12 @@ NCBI_MIN_INTERVAL = 0.35  # seconds between NCBI calls
 # HGNC REST API — gene aliases and previous symbols (free, no auth)
 HGNC_FETCH_URL = "https://rest.genenames.org/fetch/symbol/{symbol}"
 
+# GTEx v8 API — tissue expression (free, no auth)
+GTEX_GENE_URL = "https://gtexportal.org/api/v2/reference/gene"
+GTEX_EXPR_URL = "https://gtexportal.org/api/v2/expression/medianGeneExpression"
+GTEX_DATASET_ID = "gtex_v8"
+GTEX_TOP_N = 5
+
 # UniProt REST API — reviewed human entries (free, no auth)
 UNIPROT_SEARCH_URL = (
     "https://rest.uniprot.org/uniprotkb/search"
@@ -477,6 +483,84 @@ def _fetch_uniprot(gene: str) -> dict:
     return result
 
 
+def _fetch_gtex(gene: str) -> dict:
+    """
+    Fetch top-N tissues by median TPM from GTEx v8.
+
+    Two-step lookup: gene symbol → Ensembl ID → medianGeneExpression.
+    Returns {"tissues": [{"tissue": ..., "median_tpm": ...}, ...], "ensembl_id": "...", "url": "..."}.
+    Empty dict if not found. Cached to disk per gene.
+    """
+    gene = gene.upper()
+    cached = _load_gene_cache(gene)
+    if cached and "gtex" in cached:
+        return cached["gtex"]
+
+    result: dict = {"tissues": [], "ensembl_id": "", "url": f"https://gtexportal.org/home/gene/{gene}"}
+
+    # Step 1: symbol → Ensembl gencodeId
+    try:
+        resp = requests.get(
+            GTEX_GENE_URL,
+            params={"geneId": gene},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data", [])
+    except Exception as e:
+        logger.warning(f"GTEx gene lookup failed for {gene}: {e}")
+        return result
+
+    gencode_id = ""
+    for entry in data:
+        symbol = (entry.get("geneSymbol") or "").upper()
+        if symbol == gene:
+            gencode_id = entry.get("gencodeId") or ""
+            if gencode_id:
+                break
+    if not gencode_id and data:
+        gencode_id = data[0].get("gencodeId") or ""
+
+    if not gencode_id:
+        existing = _load_gene_cache(gene) or {}
+        existing["gtex"] = result
+        _save_gene_cache(gene, existing)
+        return result
+
+    result["ensembl_id"] = gencode_id
+
+    # Step 2: gencodeId → median expression per tissue
+    try:
+        resp = requests.get(
+            GTEX_EXPR_URL,
+            params={"gencodeId": gencode_id, "datasetId": GTEX_DATASET_ID},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        expr = resp.json().get("data", [])
+    except Exception as e:
+        logger.warning(f"GTEx expression lookup failed for {gene}: {e}")
+        existing = _load_gene_cache(gene) or {}
+        existing["gtex"] = result
+        _save_gene_cache(gene, existing)
+        return result
+
+    tissues = []
+    for row in expr:
+        tissue = row.get("tissueSiteDetailId") or row.get("tissueSiteDetail") or ""
+        median = row.get("median")
+        if tissue and median is not None:
+            tissues.append({"tissue": tissue, "median_tpm": float(median)})
+
+    tissues.sort(key=lambda x: x["median_tpm"], reverse=True)
+    result["tissues"] = tissues[:GTEX_TOP_N]
+
+    existing = _load_gene_cache(gene) or {}
+    existing["gtex"] = result
+    _save_gene_cache(gene, existing)
+    return result
+
+
 def _hpa_structured(gene: str) -> dict:
     """Return HPA subcellular localization as a structured dict."""
     assert _cache.hpa_loc is not None
@@ -536,6 +620,7 @@ def fetch_gene_context_structured(gene: str) -> dict:
         ],
         "hpa": _hpa_structured(gene),
         "hgnc": _fetch_hgnc_aliases(gene),
+        "gtex": _fetch_gtex(gene),
     }
 
 
@@ -624,7 +709,9 @@ def fetch_gene_context(gene: str) -> str:
     if hpa_entry:
         locs = hpa_entry.get("locations", [])
         if locs:
-            loc_str = "; ".join(f'{l["location"]} ({l["reliability"]})' for l in locs[:8])
+            loc_str = "; ".join(
+                f'{loc["location"]} ({loc["reliability"]})' for loc in locs[:8]
+            )
             lines.append(f"[HPA] {gene} subcellular localization: {loc_str}.")
         else:
             lines.append(f"[HPA] {gene}: no subcellular localization data.")
@@ -643,6 +730,18 @@ def fetch_gene_context(gene: str) -> str:
             f"Note: absence from OMIM does NOT rule out disease relevance — "
             f"reason from biology and assign a disease_confidence level."
         )
+
+    # --- GTEx tissue expression ---
+    gtex = _fetch_gtex(gene)
+    tissues = gtex.get("tissues", [])
+    if tissues:
+        tissue_str = ", ".join(
+            f"{t['tissue']} ({t['median_tpm']:.1f} TPM)" for t in tissues
+        )
+        lines.append(f"[GTEx] {gene} top tissues by median expression: {tissue_str}.")
+        lines.append(f"  GTEx entry: {gtex.get('url')}")
+    else:
+        lines.append(f"[GTEx] {gene}: no tissue expression data found.")
 
     # --- HGNC aliases ---
     hgnc = _fetch_hgnc_aliases(gene)

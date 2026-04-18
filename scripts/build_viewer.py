@@ -7,42 +7,8 @@ import sys
 from html import escape
 from pathlib import Path
 
-import requests
-
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 OUT_FILE = RESULTS_DIR / "viewer.html"
-
-_uniprot_cache: dict[str, str] = {}
-
-
-def fetch_uniprot_function(gene: str) -> str:
-    """Fetch the UniProt function annotation for a human gene."""
-    gene = gene.upper()
-    if gene in _uniprot_cache:
-        return _uniprot_cache[gene]
-    try:
-        resp = requests.get(
-            "https://rest.uniprot.org/uniprotkb/search",
-            params={
-                "query": f"gene_exact:{gene} AND organism_id:9606 AND reviewed:true",
-                "fields": "cc_function",
-                "format": "json",
-                "size": "1",
-            },
-            timeout=10,
-        )
-        resp.raise_for_status()
-        results = resp.json().get("results", [])
-        if results:
-            for comment in results[0].get("comments", []):
-                if comment.get("commentType") == "FUNCTION":
-                    text = comment.get("texts", [{}])[0].get("value", "")
-                    _uniprot_cache[gene] = text
-                    return text
-    except Exception as e:
-        print(f"  UniProt fetch failed for {gene}: {e}", file=sys.stderr)
-    _uniprot_cache[gene] = ""
-    return ""
 
 
 def load_records() -> list[dict]:
@@ -200,10 +166,24 @@ def _db_grid(gene: str, prefetch: dict) -> str:
     else:
         omim_html = '<span class="db-muted">None</span>'
 
+    gtex = prefetch.get("gtex", {}) or {}
+    gtex_url = gtex.get("url", f"https://gtexportal.org/home/gene/{gene}")
+    gtex_tissues = gtex.get("tissues", [])
+    if gtex_tissues:
+        gtex_html = "".join(
+            f'<span class="tissue-tag" title="{t["median_tpm"]:.1f} TPM">'
+            f'{escape(t["tissue"].replace("_", " "))}'
+            f'<span class="tpm">{t["median_tpm"]:.0f}</span></span>'
+            for t in gtex_tissues[:3]
+        )
+    else:
+        gtex_html = '<span class="db-muted">No data</span>'
+
     return f"""<div class="db-grid">
       <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release","")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
       <div class="db-cell db-cell-wide"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
       <div class="db-cell"><div class="db-head">HPA<a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{hpa_locs}</div></div>
+      <div class="db-cell"><div class="db-head">GTEx<a href="{gtex_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{gtex_html}</div></div>
       <div class="db-cell"><div class="db-head">OMIM</div><div class="db-body">{omim_html}</div></div>
     </div>"""
 
@@ -303,7 +283,7 @@ def _corpus_block(corpus_meta: list[dict]) -> str:
         rows += f'<tr><td class="ev-year">{date}</td><td>{title}{pre_tag}</td><td class="ev-cite"><span class="cite-num">{cites}</span></td><td class="ev-refs">{ref}</td></tr>'
 
     return f"""<details class="hood-section">
-      <summary class="hood-head">Retrieved Papers <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints via Paperclip</span></summary>
+      <summary class="hood-head">Retrieved Papers <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints</span></summary>
       <table class="ev-table">
         <thead><tr><th class="th-year">Year</th><th>Title</th><th class="th-cite">Cited</th><th>Ref</th></tr></thead>
         <tbody>{rows}</tbody>
@@ -344,8 +324,9 @@ def build_html(records: list[dict]) -> str:
         tl = r.get("timeline", {})
         narr = r.get("narrative") or {}
         prefetch = r.get("prefetch_data", {})
-        cost = r.get("cost", {})
         corpus_meta = r.get("corpus_meta", [])
+        cost = r.get("cost", {}) or {}
+        total_usd = cost.get("total_usd", 0.0)
 
         up = prefetch.get("uniprot", {})
         hgnc = prefetch.get("hgnc", {})
@@ -358,12 +339,12 @@ def build_html(records: list[dict]) -> str:
         uniprot_id = up.get("accession") or ""
         discoveries = tl.get("discoveries", [])
         teleology = narr.get("teleology", [])
-        total_usd = cost.get("total_usd", cost.get("sonnet_usd", 0))
 
         up_link = f'<a href="https://www.uniprot.org/uniprot/{uniprot_id}" target="_blank" class="head-link">{uniprot_id}</a>' if uniprot_id else ""
+        cost_badge = f'<span class="cost-pip" title="Stage 1 + Stage 2 batch cost">${total_usd:.3f}</span>' if total_usd else ""
 
-        # UniProt function text
-        up_fn = fetch_uniprot_function(gene)
+        # UniProt function text (from prefetch cache — already fetched in pipeline)
+        up_fn = up.get("function", "")
         up_block = f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>' if up_fn else ""
 
         # Build lookups from corpus
@@ -384,7 +365,7 @@ def build_html(records: list[dict]) -> str:
           <h2 class="g-sym">{gene}</h2>
           <p class="g-name">{full_name}</p>
         </div>
-        <div class="top-right">{up_link}</div>
+        <div class="top-right">{cost_badge}{up_link}</div>
       </header>
       <div class="card-meta">{' &ensp;|&ensp; '.join(meta_bits)}</div>
 
@@ -489,12 +470,17 @@ def build_html(records: list[dict]) -> str:
       font-family: var(--serif); font-size: 0.9rem; font-style: italic;
       color: var(--ink2); margin-top: 0.05rem;
     }}
-    .top-right {{ padding-top: 0.25rem; }}
+    .top-right {{ padding-top: 0.25rem; display: flex; align-items: center; gap: 0.5rem; }}
     .head-link {{
       color: var(--accent); text-decoration: none; font-family: var(--mono);
       font-size: 0.72rem; font-weight: 500;
     }}
     .head-link:hover {{ text-decoration: underline; }}
+    .cost-pip {{
+      font-family: var(--mono); font-size: 0.64rem; font-weight: 500;
+      color: var(--ink3); background: #F3F2EE;
+      padding: 0.1rem 0.4rem; border-radius: 3px;
+    }}
     .card-meta {{
       padding: 0 1.4rem 0.85rem; font-size: 0.75rem; color: var(--ink3);
       border-bottom: 1px solid var(--border);
@@ -506,7 +492,7 @@ def build_html(records: list[dict]) -> str:
 
     /* DB grid */
     .db-grid {{
-      display: grid; grid-template-columns: repeat(4, 1fr);
+      display: grid; grid-template-columns: repeat(5, 1fr);
       border-bottom: 1px solid var(--border);
     }}
     .db-cell {{
@@ -541,6 +527,17 @@ def build_html(records: list[dict]) -> str:
     .loc-tag.rel-supported {{ background: #E3F2FD; color: #1565C0; }}
     .loc-tag.rel-approved {{ background: #FFF8E1; color: #F57F17; }}
     .loc-tag.rel-uncertain {{ background: var(--lo-bg); color: var(--lo); }}
+
+    .tissue-tag {{
+      display: inline-flex; align-items: center; gap: 0.2rem;
+      padding: 0.08rem 0.35rem; border-radius: 3px;
+      font-size: 0.62rem; font-weight: 500; margin: 0.05rem;
+      background: #FBF4E8; color: #8D6E12;
+    }}
+    .tissue-tag .tpm {{
+      font-family: var(--mono); font-size: 0.58rem; font-weight: 600;
+      color: #C9A82C; opacity: 0.9;
+    }}
 
     .omim-link {{
       color: var(--accent); text-decoration: none; font-family: var(--mono); font-size: 0.66rem;
@@ -779,7 +776,6 @@ def main():
         print("No JSON files found in results/.")
         sys.exit(1)
     print(f"Found {len(records)} record(s): {[r.get('gene', '?') for r in records]}")
-    print("Fetching UniProt annotations...")
     html = build_html(records)
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")

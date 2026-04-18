@@ -1,22 +1,33 @@
 # Affinage — Prompt Reference
 
-Two-stage LLM pipeline for mechanistic gene annotation. Papers are pre-fetched by Paperclip (free) and ranked by citation count; Claude reads and synthesizes.
+Two-stage LLM pipeline for mechanistic gene annotation. Papers are pre-fetched via one of two backends (PubMed or Paperclip) and ranked by citation count; Claude reads and synthesizes.
 
 ## Pipeline Overview
 
 ```
-Stage 0: Paperclip + Citations + Prefetch (free, ~10s/gene)
-  ├── paperclip search "{gene}" → papers per search term
-  ├── paperclip search "{alias}" → parallel for each alias
-  ├── (short genes ≤4 chars: also search "{gene} protein" + UniProt full name)
-  ├── PubMed elink → citation counts for all PMIDs
-  ├── Rank: peer-reviewed first, then by citation count descending
-  ├── UniProt REST → accession, name, length, mass, function, localization
-  ├── HGNC REST → gene aliases and previous symbols
-  ├── DepMap 24Q2 → dependency classification + cell line counts
-  ├── OpenCell → localization + top interactors (IP-MS)
-  ├── HPA → subcellular localization
-  └── OMIM via NCBI → disease entries
+Stage 0: Paper fetch + Citations + Prefetch (free)
+  Paper source (one of):
+    pubmed (default):
+      ├── PubMed esearch: (GENE[Title] OR ALIAS[Title] OR ...) AND hasabstract
+      ├── (fallback: broaden to [Title/Abstract] if <10 hits)
+      ├── PubMed efetch → structured abstracts (title, authors, journal, year, DOI)
+      └── bioRxiv API → recent preprints (<24 months), dedup by title
+    paperclip (optional):
+      ├── paperclip search "{gene}" + parallel searches per alias
+      ├── (short genes ≤4 chars: also search "{gene} protein" + UniProt full name)
+      └── Deduplicates by paper ID, enriches PMC papers with PMIDs
+    both:
+      └── Merge union of both, dedup by PMID/title
+
+  Ranking + metadata (shared):
+    ├── PubMed elink → citation counts for all PMIDs
+    ├── Rank: peer-reviewed first, then by citation count descending
+    ├── UniProt REST → accession, name, length, mass, function, localization
+    ├── HGNC REST → gene aliases and previous symbols
+    ├── DepMap (latest via portal API) → Chronos + dependency classification
+    ├── OpenCell → localization + top interactors (IP-MS)
+    ├── HPA → subcellular localization
+    └── OMIM via NCBI → disease entries
   All external data disk-cached in .cache/ — download once, reuse.
 
 Stage 1: Sonnet 4.6 reads corpus → Timeline ($0.04/gene)
@@ -35,9 +46,31 @@ Stage 2: Opus 4.6 synthesizes → Narrative ($0.12-0.26/gene)
 
 No LLM calls. Pure data fetching. Runs before any Claude API call.
 
-### Search strategy
+### Paper source selection (`--source` flag)
 
-For each gene, we run parallel `paperclip search` calls — one per search term:
+| Source | When to use | Coverage | Precision |
+|--------|-------------|----------|-----------|
+| `pubmed` (default) | Normal runs | All PubMed-indexed papers (including paywalled journals) | Exact `[Title]` match — no fuzzy contamination |
+| `paperclip` | When PMC full-text body search matters | PMC + bioRxiv only | BM25 + vector (fuzzy — can return unrelated genes) |
+| `both` | Comparison / validation | Union of both | Mixed |
+
+### PubMed backend (default)
+
+```
+Query: (GENE[Title] OR ALIAS1[Title] OR ALIAS2[Title] OR ...) AND hasabstract
+
+Example for CDCA3:
+  (CDCA3[Title] OR TOME-1[Title] OR GRCC8[Title]) AND hasabstract
+
+Example for PML (short name, ambiguous):
+  (PML[Title] OR MYL[Title] OR TRIM19[Title] OR RNF71[Title]) AND hasabstract
+```
+
+- `[Title]` field: paper must be *about* the gene, not merely mention it. Eliminates the biomarker/expression noise that floods `[Title/Abstract]` results.
+- **Fallback**: If `[Title]` returns fewer than 10 papers (poorly characterized genes), broaden to `[Title/Abstract]` with a cap of 100 by relevance.
+- **bioRxiv complement**: Recent (<24 months) preprints fetched via bioRxiv content API, deduplicated by title against PubMed.
+
+### Paperclip backend (optional)
 
 ```
 Terms: [GENE_SYMBOL] + [up to 3 HGNC aliases]
@@ -47,18 +80,20 @@ Example for CDCA3:
   paperclip search "CDCA3" -n 25 --source biorxiv,pmc
   paperclip search "TOME-1" -n 25 --source biorxiv,pmc
   paperclip search "GRCC8"  -n 25 --source biorxiv,pmc
-
-Example for PML (short name, ambiguous):
-  paperclip search "PML" -n 25 --source biorxiv,pmc
-  paperclip search "PML protein" -n 25 --source biorxiv,pmc
-  paperclip search "Promyelocytic leukemia protein" -n 25 --source biorxiv,pmc
 ```
 
-Results are deduplicated by paper ID across all search terms.
+- Searches PMC full-text body + bioRxiv (excludes medRxiv)
+- Results deduplicated by paper ID
+- PMIDs enriched via `paperclip cat /papers/{PMC_ID}/meta.json`
 
-**Source filter:** `--source biorxiv,pmc` excludes medRxiv (clinical trials, epidemiology) to reduce noise.
+**Why aliases matter (both backends)**: Genes are frequently renamed. CDCA3 was originally published as TOME-1 (2003). Without alias search, founding mechanistic papers would be missed.
 
-**Why aliases?** Genes are frequently renamed. CDCA3 was originally published as TOME-1 (2003). Without alias search, founding mechanistic papers would be missed.
+### Why PubMed is the default
+
+Empirical comparison found three Paperclip failure modes:
+1. **Missing paywalled papers**: HJURP's founding Cell 2009 papers (413 + 388 citations) are absent from PMC and therefore from Paperclip. PubMed has them.
+2. **Fuzzy-match contamination**: CDC20 corpus from Paperclip included Cdc42, p120-catenin, and ponticulin papers due to BM25/vector similarity. PubMed `[Title]` returns 0 such false matches.
+3. **Preprint/publication mismatch**: Paperclip had the 2021 bioRxiv preprint of Tsang & Cheeseman but not the 2023 Nature publication (different title, 35 citations). PubMed has the published version.
 
 ### Citation count ranking
 
@@ -222,17 +257,36 @@ Produce two outputs.
 
 --- OUTPUT 1: open_model ---
 2–3 sentences stating what is mechanistically established RIGHT NOW.
+Tone model: a reference-database function comment — factual, declarative, no doubt.
+
 Rules:
 - Every claim must cite the PMID(s) that establish it inline, e.g. "[PMID:12345678]".
 - Frame as: "this is what it does and this is how we know." State what IS established,
   grounded in the strongest available evidence.
-- Do NOT list weak or disputed claims in order to dismiss them. If evidence is weak,
-  simply omit it from open_model. The teleology section handles evidence grading.
+- Include mechanistic findings from the timeline broadly: molecular detail, regulatory
+  logic, binding partners, post-translational modifications, and cellular-process
+  context. Any discovery backed by direct experimental evidence is eligible —
+  Low-confidence findings are fine to include as long as you state them declaratively.
+- The filter is on LANGUAGE, not on claim inclusion. State claims as facts with a
+  PMID citation; the citation itself communicates the source. Never add epistemic
+  hedges around a claim you are making. Uncertainty, gaps, and limitations belong
+  in teleology.gaps, never in open_model.
+- EXCLUDE only: findings clearly contradicted by a later study in the timeline, or
+  findings where the timeline itself flags an unresolved direct contradiction.
+- BANNED language in open_model — do not use any phrase that expresses doubt about a
+  claim you are making, including: "though X awaits confirmation", "remains to be
+  confirmed", "requires further study", "is controversial", "has not been independently
+  replicated", "may/might/could", "suggested to", "proposed to", "reportedly",
+  "preliminary evidence", "some studies suggest". If you are tempted to write a
+  qualifier like this, delete the claim instead.
 - Include cellular processes and functional roles, not just molecular interactions.
-- If the mechanism is largely uncharacterized, say so directly and briefly.
+- If the mechanism is largely uncharacterized, say so directly and briefly — one
+  factual sentence, no speculation about what it might do.
 - Do NOT pad with associations, clinical significance, or expression patterns.
-- Tone: authoritative, concise, like a textbook entry written by someone who knows
-  the field. No hedging language about individual studies.
+- Do NOT restate metadata already shown elsewhere (protein size, kDa, localization,
+  DepMap essentiality, interactor lists).
+- Tone: authoritative, concise, like a textbook or reference-database function
+  comment written by someone who knows the field. No hedging, no epistemic commentary.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.
@@ -295,7 +349,9 @@ All fetched before any LLM call. Never LLM-generated. Disk-cached in `.cache/`.
 
 | Source | Data | Cache | Auth |
 |--------|------|-------|------|
-| **Paperclip** | Paper abstracts from PMC + bioRxiv (8M+ papers) | per-run | Free, OAuth |
+| **PubMed E-utilities** (default) | esearch + efetch for abstracts, all PubMed-indexed papers | per-run | Free, no auth |
+| **bioRxiv API** (default, complementary) | Recent preprints by title keyword | per-run | Free, no auth |
+| **Paperclip** (optional) | PMC + bioRxiv with full-text search (8M+ papers) | per-run | Free, OAuth |
 | **PubMed elink** | Citation counts per PMID | per-run | Free, no key |
 | **UniProt** (Swiss-Prot) | Accession, name, length, mass, function, localization | `.cache/genes/{GENE}.json` | Free |
 | **HGNC** | Current aliases, previous gene symbols | `.cache/genes/{GENE}.json` | Free |
@@ -325,8 +381,11 @@ Produces `.cache/depmap_gene_summary.csv` with columns: `gene, mean_chronos, med
 
 ## Design Decisions
 
-**Why Paperclip instead of PubMed MCP?**
-The original pipeline used Anthropic's MCP proxy to call PubMed from within the Claude API call. This was unreliable (504 errors above ~15 tool calls) and expensive ($1+/gene due to tool call token overhead). Paperclip fetches papers for free outside the API call, then Claude reads the pre-fetched corpus — no tool calls, no 504s, $0.04/gene.
+**Why external fetch instead of PubMed MCP?**
+The original pipeline used Anthropic's MCP proxy to call PubMed from within the Claude API call. This was unreliable (504 errors above ~15 tool calls) and expensive ($1+/gene due to tool call token overhead). Both backends (PubMed E-utilities and Paperclip) fetch papers for free outside the API call, then Claude reads the pre-fetched corpus — no tool calls, no 504s, $0.04/gene for Stage 1.
+
+**Why PubMed E-utilities replaced Paperclip as the default?**
+Paperclip indexes only PMC + bioRxiv, which misses the most important papers for many genes (founding Cell/Nature papers are often paywalled). Its BM25 + vector ranking also pulls in fuzzy matches (Cdc42 when searching CDC20). PubMed E-utilities with `[Title]` field search gives exact matching across all PubMed-indexed journals. Paperclip remains available for cases where full-text body search matters.
 
 **Why citation ranking?**
 Paperclip's keyword search returns papers by relevance (BM25 + vector), which biases toward recent work. Citation counts from PubMed elink surface foundational papers (often 100+ citations) that would otherwise be buried. Peer-reviewed papers sort before preprints.
@@ -350,11 +409,11 @@ The original pipeline re-downloaded DepMap, OpenCell, and HPA data on every run.
 
 ## Known Limitations
 
-1. **Paperclip PMC coverage:** Paperclip indexes 8M+ papers from PMC + bioRxiv, but coverage is incomplete for some older papers. Some pre-2010 papers are indexed, others are not (e.g., HJURP founding papers from 2009 are missing despite being in PMC). Citation ranking helps surface older papers that are present, but cannot find papers absent from the index.
+1. **Abstract-only coverage (PubMed default):** PubMed E-utilities returns abstracts, not full text. Some mechanistic details only appear in results/methods sections and are missed. The `--source paperclip` or `--source both` options can provide PMC full-text body matches when this matters.
 
-2. **Paperclip export cap:** `paperclip results --save` exports a maximum of 20 papers per search, regardless of the `-n` parameter. With 4 search terms, this yields up to ~80 deduplicated papers. Paperclip SQL (`paperclip export`) can retrieve up to 1,000 rows but is not yet integrated into the pipeline.
+2. **PubMed cap at 200 papers:** For very well-studied genes (e.g. CDC20 has 404 `[Title]` hits), we cap at 200 results by relevance. Foundational papers generally appear at the top. Raise the cap in `affinage/pubmed.py::search_pubmed` if needed.
 
-3. **Abstract-only extraction:** Stage 1 reads abstracts, not full text. Some mechanistic details are only in results/methods sections.
+3. **Paperclip limitations (when used):** Indexes only PMC + bioRxiv — misses paywalled journal papers. BM25/vector ranking can return fuzzy matches (e.g., Cdc42 papers when searching CDC20). `paperclip results --save` exports a maximum of 20 papers per search, capping total corpus at ~80 papers across 4 search terms.
 
 4. **Well-studied genes:** Genes like RHOA (16 discoveries) and CDC20 (14) produce long timelines. Stage 2 consolidates >10 discoveries into fewer teleology steps.
 
@@ -366,7 +425,7 @@ The original pipeline re-downloaded DepMap, OpenCell, and HPA data on every run.
 
 | Stage | Model | Typical cost/gene |
 |-------|-------|------------------|
-| 0 (Paperclip + citations + prefetch) | — | Free |
+| 0 (Paper fetch + citations + prefetch) | — | Free |
 | 1 (Sonnet 4.6) | claude-sonnet-4-6 | $0.02–0.08 |
 | 2 (Opus 4.6) | claude-opus-4-6 | $0.08–0.29 |
 | **Total** | — | **$0.12–0.35/gene** |
