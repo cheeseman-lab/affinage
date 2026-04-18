@@ -2,6 +2,19 @@
 
 Pending items awaiting PI review before implementation.
 
+**Completed in PR #1** (post-original drafting of this list):
+- ~~HGNC alias-aware resolution before external lookups~~ — implemented
+  (`_resolve_symbol` applied to DepMap, OpenCell, HPA; provenance surfaced
+  in viewer via `resolved_as`; DepMap "no data" distinct from "not essential").
+- ~~HPA RNA tissue specificity categories~~ — replaced raw-TPM GTEx fetch
+  with HPA consensus classification (Tissue enriched / Group enriched /
+  Tissue enhanced / Low tissue specificity / Not detected) + driving tissues.
+- ~~GTEx v10 migration~~ — obsoleted by HPA swap.
+- Added `scripts/refresh_prefetch.py` to re-run prefetch on existing result
+  JSONs without calling Claude.
+
+Remaining:
+
 ---
 
 ## 1. Incremental reruns — corpus-delta cost cap
@@ -56,7 +69,7 @@ for full-text search.
 - `GET /cost/summary?since=YYYY-MM-DD` → spend tracking from `gene_record.cost`
 
 ### MCP server (thin wrapper over the API, mirrors `functional-genomics-mcp` pattern)
-- `get_gene_summary(symbol)` → open_model + top 5 discoveries + GTEx + DepMap
+- `get_gene_summary(symbol)` → open_model + top 5 discoveries + HPA tissue specificity + DepMap
 - `search_genes_by_process(query)` → FTS
 - `find_novel_role_genes(process)` → genes with novel-role findings in a process
 - `get_gene_history(symbol)` → all runs with diff
@@ -67,22 +80,3 @@ for full-text search.
 2. Rewrite `batch.py` and `build_viewer.py` to read from SQLite (half day).
 3. FastAPI layer (half day).
 4. MCP wrapper on top of FastAPI (half day).
-
----
-
-## 3. GTEx v10 migration (minor)
-
-Currently hardcoded to `datasetId=gtex_v8` in `affinage/prefetch.py` because v10
-returned empty data on every gene tested in 2026-04.
-
-**Action:** Periodically retest v10 (portal GUI already uses it). When the API
-stops returning empty `data: []` for known genes (e.g. HJURP, GAPDH), swap the
-constant `GTEX_DATASET_ID`. Also verify tissue names haven't been restructured
-— v10 uses finer-grained sub-tissue categories in some cases.
-
-**Test to run:**
-```python
-curl 'https://gtexportal.org/api/v2/expression/medianGeneExpression?gencodeId=ENSG00000123485.11&datasetId=gtex_v10'
-```
-If `data` is non-empty, the migration is one constant change plus tissue-name
-spot-checks in the viewer rendering.

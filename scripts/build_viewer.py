@@ -114,7 +114,10 @@ def _db_grid(gene: str, prefetch: dict) -> str:
     dm = prefetch.get("depmap", {})
     dm_url = dm.get("url", f"https://depmap.org/portal/gene/{gene}")
     classification = dm.get("classification", "")
-    if classification:
+    has_data = dm.get("has_data", True)  # default True for back-compat with old records
+    if not has_data and classification == "" and not dm.get("is_common_essential"):
+        dm_html = '<span class="dep-badge dep-nodata">No data</span>'
+    elif classification:
         n_dep = dm.get("n_dependent_lines", 0)
         n_tot = dm.get("n_total_lines", 0)
         frac = round(n_dep / n_tot * 100, 1) if n_tot else 0
@@ -166,24 +169,34 @@ def _db_grid(gene: str, prefetch: dict) -> str:
     else:
         omim_html = '<span class="db-muted">None</span>'
 
-    gtex = prefetch.get("gtex", {}) or {}
-    gtex_url = gtex.get("url", f"https://gtexportal.org/home/gene/{gene}")
-    gtex_tissues = gtex.get("tissues", [])
-    if gtex_tissues:
-        gtex_html = "".join(
-            f'<span class="tissue-tag" title="{t["median_tpm"]:.1f} TPM">'
-            f'{escape(t["tissue"].replace("_", " "))}'
-            f'<span class="tpm">{t["median_tpm"]:.0f}</span></span>'
-            for t in gtex_tissues[:3]
-        )
+    # Expression cell: HPA RNA tissue specificity (GTEx/HPA/FANTOM5 consensus)
+    spec = hpa.get("tissue_specificity", "")
+    dist = hpa.get("tissue_distribution", "")
+    driving = hpa.get("driving_tissues", [])
+    if spec:
+        spec_cls = {
+            "Tissue enriched": "enriched",
+            "Group enriched": "groupenriched",
+            "Tissue enhanced": "enhanced",
+            "Low tissue specificity": "low",
+            "Not detected": "none",
+        }.get(spec, "low")
+        chip = f'<span class="spec-tag spec-{spec_cls}" title="{escape(dist)}">{escape(spec)}</span>'
+        if driving:
+            top = ", ".join(f'{escape(t["tissue"])} ({t["ntpm"]:.0f})' for t in driving[:3])
+            expr_body = f'{chip}<div class="spec-sub">{top}</div>'
+        elif dist:
+            expr_body = f'{chip}<div class="spec-sub">{escape(dist)}</div>'
+        else:
+            expr_body = chip
     else:
-        gtex_html = '<span class="db-muted">No data</span>'
+        expr_body = '<span class="db-muted">No data</span>'
 
     return f"""<div class="db-grid">
       <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release","")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
       <div class="db-cell db-cell-wide"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
       <div class="db-cell"><div class="db-head">HPA<a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{hpa_locs}</div></div>
-      <div class="db-cell"><div class="db-head">GTEx<a href="{gtex_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{gtex_html}</div></div>
+      <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA RNA</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
       <div class="db-cell"><div class="db-head">OMIM</div><div class="db-body">{omim_html}</div></div>
     </div>"""
 
@@ -516,6 +529,7 @@ def build_html(records: list[dict]) -> str:
     .dep-essential {{ background: var(--ess-bg); color: var(--ess); }}
     .dep-selective {{ background: var(--sel-bg); color: var(--sel); }}
     .dep-nonessential {{ background: var(--noness-bg); color: var(--noness); }}
+    .dep-nodata {{ background: #EEEDE8; color: var(--ink3); font-style: italic; }}
     .dep-stat {{ display: block; font-size: 0.64rem; color: var(--ink3); margin-top: 0.1rem; }}
 
     .loc-tag {{
@@ -528,15 +542,18 @@ def build_html(records: list[dict]) -> str:
     .loc-tag.rel-approved {{ background: #FFF8E1; color: #F57F17; }}
     .loc-tag.rel-uncertain {{ background: var(--lo-bg); color: var(--lo); }}
 
-    .tissue-tag {{
-      display: inline-flex; align-items: center; gap: 0.2rem;
-      padding: 0.08rem 0.35rem; border-radius: 3px;
-      font-size: 0.62rem; font-weight: 500; margin: 0.05rem;
-      background: #FBF4E8; color: #8D6E12;
+    .spec-tag {{
+      display: inline-block; padding: 0.12rem 0.45rem; border-radius: 3px;
+      font-size: 0.66rem; font-weight: 600;
     }}
-    .tissue-tag .tpm {{
-      font-family: var(--mono); font-size: 0.58rem; font-weight: 600;
-      color: #C9A82C; opacity: 0.9;
+    .spec-enriched      {{ background: #FDECEA; color: #B71C1C; }}
+    .spec-groupenriched {{ background: #FFE8D6; color: #B4520E; }}
+    .spec-enhanced      {{ background: #FFF3E0; color: #E65100; }}
+    .spec-low           {{ background: #E8F5E9; color: #2E7D32; }}
+    .spec-none          {{ background: #EEEDE8; color: var(--ink3); font-style: italic; }}
+    .spec-sub {{
+      font-size: 0.64rem; color: var(--ink3); margin-top: 0.15rem;
+      line-height: 1.35;
     }}
 
     .omim-link {{
