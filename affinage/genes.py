@@ -13,7 +13,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 HGNC_TSV_URL = (
-    "https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/hgnc_complete_set.txt"
+    "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt"
 )
 GENES_CACHE_PATH = Path(".cache/hgnc_protein_coding_genes.json")
 CACHE_TTL_DAYS = 30
