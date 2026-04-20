@@ -44,6 +44,7 @@ from affinage.batch import (
     submit_stage1_batch,
     submit_stage2_batch,
 )
+from affinage.diff import RunDecision, compute_diff, copy_forward
 
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
@@ -69,6 +70,10 @@ def main():
     parser.add_argument("--poll-s1", help="Resume polling an existing Stage 1 batch")
     parser.add_argument("--poll-s2", help="Resume polling an existing Stage 2 batch")
     parser.add_argument("--s1", help="Stage 1 batch ID (for --poll-s2)")
+    parser.add_argument(
+        "--incremental", action="store_true",
+        help="Skip genes with no new papers since last run; copy forward existing results",
+    )
     args = parser.parse_args()
 
     # Collect genes
@@ -123,14 +128,43 @@ def main():
             sys.exit(1)
         print(f"Re-annotating {len(genes)} genes from results/")
 
-    # Full pipeline
-    print(f"\nBatch annotating {len(genes)} genes: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}")
+    mode = "incremental" if args.incremental else "full"
+    print(f"\nBatch annotating {len(genes)} genes [{mode}]: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}")
 
-    # Phase 1: Prefetch
+    # Phase 1: Prefetch (all genes — needed to compute diff even for skipped genes)
     print(f"\n{'='*50}")
-    print("Phase 1 — Parallel prefetch")
+    print("Phase 1 — Prefetch")
     prep_paths = prefetch_all(genes, source=args.source)
     print(f"Prefetch complete: {len(prep_paths)}/{len(genes)} genes\n")
+
+    # Incremental diff: decide which genes to run vs skip
+    skipped_records = []
+    genes_to_run = list(prep_paths.keys())
+
+    if args.incremental:
+        print(f"{'='*50}")
+        print("Incremental diff — checking for new papers...")
+        to_run = []
+        for gene, prep_path in sorted(prep_paths.items()):
+            import json as _json
+            prep = _json.loads(prep_path.read_text())
+            diff = compute_diff(gene, prep.get("corpus_meta", []), RESULTS_DIR)
+            if diff.decision == RunDecision.SKIP:
+                print(f"  SKIP  {gene}: {diff.reason}")
+                skipped_records.append(copy_forward(diff.prior_record))
+            else:
+                print(f"  RUN   {gene}: {diff.reason}")
+                to_run.append(gene)
+        genes_to_run = to_run
+        skipped_prep = {g: p for g, p in prep_paths.items() if g not in genes_to_run}
+        prep_paths = {g: prep_paths[g] for g in genes_to_run}
+        print(f"\nSkipping {len(skipped_records)} genes, running {len(genes_to_run)} genes\n")
+
+        if not genes_to_run:
+            print("All genes are up to date. Nothing to run.")
+            _save_records(skipped_records)
+            _build_viewer()
+            return
 
     # Phase 2: Stage 1 batch
     print(f"{'='*50}")
@@ -160,12 +194,16 @@ def main():
     s2_results = collect_stage2_results(s2_id)
     print(f"Stage 2 complete: {len(s2_results)} genes\n")
 
-    # Assemble + save
-    records = assemble_records(s1_results, s2_results, prep_paths, s1_id, s2_id)
-    _save_records(records)
-    _print_cost_summary(records)
+    # Assemble new records + merge with skipped
+    new_records = assemble_records(s1_results, s2_results, prep_paths, s1_id, s2_id)
+    all_records_to_save = new_records + skipped_records
+    _save_records(all_records_to_save)
+    _print_cost_summary(new_records)  # cost only for genes that actually ran
 
-    # Build viewer
+    _build_viewer()
+
+
+def _build_viewer() -> None:
     print("Building viewer...")
     sys.path.insert(0, str(Path(__file__).parent))
     from build_viewer import build_html, load_records
