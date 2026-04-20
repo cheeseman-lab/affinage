@@ -83,9 +83,9 @@ def main():
     if args.file:
         with open(args.file) as f:
             genes.extend(
-                line.strip().upper()
+                line.split("#")[0].strip().upper()
                 for line in f
-                if line.strip() and not line.startswith("#")
+                if line.split("#")[0].strip()
             )
 
     # Resume modes
