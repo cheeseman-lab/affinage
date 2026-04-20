@@ -41,7 +41,8 @@ def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list
 
     resp = requests.get(
         ESEARCH_URL,
-        params={"db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"},
+        params={"db": "pubmed", "term": query, "retmax": max_results, "retmode": "json",
+                "sort": "relevance"},
         timeout=30,
     )
     resp.raise_for_status()
