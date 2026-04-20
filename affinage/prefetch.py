@@ -502,8 +502,7 @@ def _fetch_uniprot(gene: str) -> dict:
     for comment in entry.get("comments", []):
         if comment.get("commentType") == "FUNCTION":
             texts = comment.get("texts", [])
-            if texts:
-                function_text = texts[0].get("value", "")
+            function_text = " ".join(t.get("value", "") for t in texts if t.get("value"))
         elif comment.get("commentType") == "SUBCELLULAR LOCATION":
             locs = comment.get("subcellularLocations", [])
             subcellular = "; ".join(

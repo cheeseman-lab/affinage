@@ -18,7 +18,7 @@ def load_records() -> list[dict]:
         if path.name == "viewer.html":
             continue
         stem = path.stem
-        m = re.match(r"^([A-Z0-9]+)_(\d{4}-\d{2}-\d{2})", stem)
+        m = re.match(r"^([A-Z0-9][A-Z0-9-]*)_(\d{4}-\d{2}-\d{2})", stem)
         gene_key = m.group(1) if m else stem
         if gene_key not in by_gene or path.name > by_gene[gene_key].name:
             by_gene[gene_key] = path
@@ -358,7 +358,11 @@ def build_html(records: list[dict]) -> str:
 
         # UniProt function text (from prefetch cache — already fetched in pipeline)
         up_fn = up.get("function", "")
-        up_block = f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>' if up_fn else ""
+        up_block = (
+            f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>'
+            if up_fn else
+            '<div class="up-fn up-fn-missing"><span class="fn-tag">UniProt</span> <em>No functional annotation in UniProt.</em></div>'
+        )
 
         # Build lookups from corpus
         cite_lookup = _build_citation_lookup(corpus_meta)
@@ -597,6 +601,9 @@ def build_html(records: list[dict]) -> str:
       background: #F5F9F5; border-left: 3px solid #A5D6A7;
       border-radius: 0 var(--r) var(--r) 0;
       font-size: 0.8rem; color: var(--ink2); line-height: 1.5;
+    }}
+    .up-fn-missing {{
+      background: #FAFAFA; border-left-color: #CCC; color: var(--ink3);
     }}
     .fn-tag {{
       font-size: 0.56rem; font-weight: 700; text-transform: uppercase;

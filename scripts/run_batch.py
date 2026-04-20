@@ -55,7 +55,7 @@ def discover_genes() -> list[str]:
     for path in RESULTS_DIR.glob("*.json"):
         if path.name.startswith("viewer"):
             continue
-        m = re.match(r"^([A-Z0-9]+)(?:_\d{4}-\d{2}-\d{2})?", path.stem)
+        m = re.match(r"^([A-Z0-9][A-Z0-9-]*)(?:_\d{4}-\d{2}-\d{2})?", path.stem)
         if m:
             genes.add(m.group(1))
     return sorted(genes)
