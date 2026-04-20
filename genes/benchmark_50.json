@@ -1,0 +1,52 @@
+{
+  "baseline": [
+    "C18ORF21", "CBX1", "CDC20", "CDCA3", "CENPT", "CKAP2L",
+    "ECT2", "EIF1", "GPATCH8", "HJURP", "KCTD10", "MARS1",
+    "PML", "PRR12", "RHOA", "TRIM11", "TRIP12", "UBE2M"
+  ],
+  "well_characterized": [
+    {"gene": "SIRT1",    "uniprot_fn_chars": 15442},
+    {"gene": "HMGB1",    "uniprot_fn_chars": 10816},
+    {"gene": "HLA-DRB1", "uniprot_fn_chars": 9816},
+    {"gene": "PLK1",     "uniprot_fn_chars": 9244},
+    {"gene": "MTOR",     "uniprot_fn_chars": 8881},
+    {"gene": "DDX3X",    "uniprot_fn_chars": 8574},
+    {"gene": "HLA-B",    "uniprot_fn_chars": 8402},
+    {"gene": "HLA-A",    "uniprot_fn_chars": 8398},
+    {"gene": "NPPA",     "uniprot_fn_chars": 8290},
+    {"gene": "FMR1",     "uniprot_fn_chars": 8179},
+    {"gene": "AKT1",     "uniprot_fn_chars": 8059}
+  ],
+  "poorly_characterized": [
+    {"gene": "POTEB3",   "uniprot_fn_chars": 0},
+    {"gene": "TMEM72",   "uniprot_fn_chars": 0},
+    {"gene": "SLC22A23", "uniprot_fn_chars": 0},
+    {"gene": "FSD2",     "uniprot_fn_chars": 0},
+    {"gene": "FAM221A",  "uniprot_fn_chars": 0},
+    {"gene": "POTEF",    "uniprot_fn_chars": 0},
+    {"gene": "FAM221B",  "uniprot_fn_chars": 0},
+    {"gene": "GOLGA6L9", "uniprot_fn_chars": 0},
+    {"gene": "NCKAP5",   "uniprot_fn_chars": 0},
+    {"gene": "CDX4",     "uniprot_fn_chars": 0},
+    {"gene": "PDZD2",    "uniprot_fn_chars": 0},
+    {"gene": "MAK16",    "uniprot_fn_chars": 23},
+    {"gene": "NIFK",     "uniprot_fn_chars": 22},
+    {"gene": "PRELID3B", "uniprot_fn_chars": 21},
+    {"gene": "NOC4L",    "uniprot_fn_chars": 21},
+    {"gene": "URB1",     "uniprot_fn_chars": 21},
+    {"gene": "U2AF1L5",  "uniprot_fn_chars": 21},
+    {"gene": "NOP16",    "uniprot_fn_chars": 20},
+    {"gene": "RPL7L1",   "uniprot_fn_chars": 19},
+    {"gene": "NOL10",    "uniprot_fn_chars": 18},
+    {"gene": "RRP15",    "uniprot_fn_chars": 17}
+  ],
+  "all_genes": [
+    "AKT1", "C18ORF21", "CBX1", "CDC20", "CDCA3", "CDX4", "CENPT",
+    "CKAP2L", "DDX3X", "ECT2", "EIF1", "FAM221A", "FAM221B", "FMR1",
+    "FSD2", "GOLGA6L9", "GPATCH8", "HJURP", "HLA-A", "HLA-B", "HLA-DRB1",
+    "HMGB1", "KCTD10", "MAK16", "MARS1", "MTOR", "NCKAP5", "NIFK",
+    "NOC4L", "NOL10", "NOP16", "NPPA", "PDZD2", "PLK1", "PML", "POTEB3",
+    "POTEF", "PRELID3B", "PRR12", "RHOA", "RPL7L1", "RRP15", "SIRT1",
+    "SLC22A23", "TMEM72", "TRIM11", "TRIP12", "U2AF1L5", "UBE2M", "URB1"
+  ]
+}
