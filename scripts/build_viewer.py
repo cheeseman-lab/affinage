@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build static HTML viewer from GeneRecord JSONs in results/."""
 
-import json
 import re
 import sys
 from html import escape
@@ -12,26 +11,14 @@ OUT_FILE = RESULTS_DIR / "viewer.html"
 
 
 def load_records() -> list[dict]:
-    """Load the latest GeneRecord per gene from timestamped JSON files."""
-    by_gene: dict[str, Path] = {}
-    for path in sorted(RESULTS_DIR.glob("*.json")):
-        if path.name == "viewer.html":
-            continue
-        stem = path.stem
-        m = re.match(r"^([A-Z0-9][A-Z0-9-]*)_(\d{4}-\d{2}-\d{2})", stem)
-        gene_key = m.group(1) if m else stem
-        if gene_key not in by_gene or path.name > by_gene[gene_key].name:
-            by_gene[gene_key] = path
-
-    records = []
-    for gene_key, path in sorted(by_gene.items()):
-        try:
-            with open(path) as f:
-                records.append(json.load(f))
-            print(f"  Loaded {path.name}")
-        except Exception as e:
-            print(f"  Skipping {path.name}: {e}", file=sys.stderr)
-    return records
+    """Load all GeneRecords from the SQLite database."""
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from affinage.db import get_all_records, init_db
+    db_path = RESULTS_DIR / "affinage.db"
+    init_db(db_path)
+    records = get_all_records(db_path)
+    print(f"  Loaded {len(records)} records from {db_path}")
+    return [r.model_dump() for r in records]
 
 
 def _make_ref_link(ref_id: str, url_lookup: dict[str, str] | None = None) -> str:

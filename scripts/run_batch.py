@@ -13,7 +13,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from datetime import datetime
@@ -32,8 +31,6 @@ logging.basicConfig(
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import re
-
 from affinage.batch import (
     assemble_records,
     collect_stage1_results,
@@ -50,15 +47,10 @@ RESULTS_DIR = Path(__file__).parent.parent / "results"
 
 
 def discover_genes() -> list[str]:
-    """Return sorted unique gene symbols from existing result files."""
-    genes: set[str] = set()
-    for path in RESULTS_DIR.glob("*.json"):
-        if path.name.startswith("viewer"):
-            continue
-        m = re.match(r"^([A-Z0-9][A-Z0-9-]*)(?:_\d{4}-\d{2}-\d{2})?", path.stem)
-        if m:
-            genes.add(m.group(1))
-    return sorted(genes)
+    """Return sorted unique gene symbols from the database."""
+    from affinage.db import get_all_records, init_db
+    init_db()
+    return [r.gene for r in get_all_records()]
 
 
 def main():
@@ -148,7 +140,7 @@ def main():
         for gene, prep_path in sorted(prep_paths.items()):
             import json as _json
             prep = _json.loads(prep_path.read_text())
-            diff = compute_diff(gene, prep.get("corpus_meta", []), RESULTS_DIR)
+            diff = compute_diff(gene, prep.get("corpus_meta", []))
             if diff.decision == RunDecision.SKIP:
                 print(f"  SKIP  {gene}: {diff.reason}")
                 skipped_records.append(copy_forward(diff.prior_record))
@@ -236,15 +228,14 @@ def _print_cost_summary(records: list) -> None:
 
 
 def _save_records(records: list) -> None:
+    from affinage.db import init_db, upsert_record
     RESULTS_DIR.mkdir(exist_ok=True)
-    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
+    init_db()
     for record in records:
-        out_path = RESULTS_DIR / f"{record.gene}_{ts}.json"
-        with open(out_path, "w") as f:
-            json.dump(record.model_dump(), f, indent=2)
+        upsert_record(record)
         disc = len(record.timeline.discoveries)
         telo = len(record.narrative.teleology) if record.narrative else 0
-        print(f"  {record.gene}: {disc} disc, {telo} telo → {out_path.name}")
+        print(f"  {record.gene}: {disc} disc, {telo} telo")
     print(f"Saved {len(records)} records")
 
 

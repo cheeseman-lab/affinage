@@ -12,9 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
-import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -121,25 +119,19 @@ def annotate(
         stage1_raw=raw1, stage2_raw=raw2,
     )
 
+    from affinage.db import init_db, upsert_record
     RESULTS_DIR.mkdir(exist_ok=True)
-    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
-    out_path = RESULTS_DIR / f"{gene}_{ts}.json"
-    with open(out_path, "w") as f:
-        json.dump(record.model_dump(), f, indent=2)
-    print(f"  Saved: {out_path}")
+    init_db()
+    upsert_record(record)
+    print(f"  Saved: {gene} → results/affinage.db")
     return record
 
 
 def discover_genes() -> list[str]:
-    """Return sorted unique gene symbols from existing result files."""
-    genes: set[str] = set()
-    for path in RESULTS_DIR.glob("*.json"):
-        if path.name.startswith("viewer"):
-            continue
-        m = re.match(r"^([A-Z0-9]+)(?:_\d{4}-\d{2}-\d{2})?", path.stem)
-        if m:
-            genes.add(m.group(1))
-    return sorted(genes)
+    """Return sorted unique gene symbols from the database."""
+    from affinage.db import get_all_records, init_db
+    init_db()
+    return [r.gene for r in get_all_records()]
 
 
 def main():

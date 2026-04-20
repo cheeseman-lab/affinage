@@ -7,18 +7,16 @@ Three outcomes per gene:
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from .db import DB_PATH, get_record
 from .schemas import GeneRecord
 
 logger = logging.getLogger(__name__)
-
-RESULTS_DIR = Path("results")
 
 
 class RunDecision(Enum):
@@ -36,19 +34,9 @@ class DiffResult:
     reason: str
 
 
-def get_latest_result(gene: str, results_dir: Path = RESULTS_DIR) -> GeneRecord | None:
-    """Return the most recently saved GeneRecord for a gene, or None."""
-    gene = gene.upper()
-    candidates = sorted(results_dir.glob(f"{gene}_*.json"))
-    if not candidates:
-        return None
-    path = candidates[-1]
-    try:
-        data = json.loads(path.read_text())
-        return GeneRecord.model_validate(data)
-    except Exception as e:
-        logger.warning(f"Could not load {path}: {e}")
-        return None
+def get_latest_result(gene: str, db_path: Path = DB_PATH) -> GeneRecord | None:
+    """Return the saved GeneRecord for a gene from the database, or None."""
+    return get_record(gene.upper(), db_path)
 
 
 def _known_pmids(record: GeneRecord) -> set[str]:
@@ -60,7 +48,7 @@ def _known_pmids(record: GeneRecord) -> set[str]:
     }
 
 
-def compute_diff(gene: str, today_papers: list[dict], results_dir: Path = RESULTS_DIR) -> DiffResult:
+def compute_diff(gene: str, today_papers: list[dict], db_path: Path = DB_PATH) -> DiffResult:
     """Compare today's fetched papers against the last saved run.
 
     today_papers: list of paper dicts with a 'pmid' key (from fetch.py).
@@ -69,7 +57,7 @@ def compute_diff(gene: str, today_papers: list[dict], results_dir: Path = RESULT
     gene = gene.upper()
     today_pmids = {str(p["pmid"]) for p in today_papers if p.get("pmid")}
 
-    prior = get_latest_result(gene, results_dir)
+    prior = get_latest_result(gene, db_path)
     if prior is None:
         return DiffResult(
             gene=gene,
