@@ -221,7 +221,7 @@ def _evidence_table(discoveries: list[dict], cite_lookup: dict[str, int], url_lo
         cites = max((cite_lookup.get(p, 0) for p in pmids), default=0) if pmids else 0
         cite_cell = f'<span class="cite-num">{cites}</span>' if cites > 0 else '<span class="cite-num zero">0</span>'
 
-        pmid_links = " ".join(_make_ref_link(p, url_lookup) for p in pmids[:2])
+        pmid_links = " ".join(_make_ref_link(p, url_lookup) for p in pmids)
         if not pmid_links and is_pre:
             pmid_links = '<span class="ref-link pre-ref">bioRxiv</span>'
         pre_tag = ' <span class="pre-tag">preprint</span>' if is_pre else ""
@@ -247,8 +247,13 @@ def _evidence_table(discoveries: list[dict], cite_lookup: dict[str, int], url_lo
 def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = None) -> str:
     if not teleology:
         return ""
+
+    # Separate paper-backed steps from database-derived gap summaries (no year, no PMIDs)
+    evidence_steps = [s for s in teleology if s.get("pmids") or s.get("year")]
+    gap_steps = [s for s in teleology if not s.get("pmids") and not s.get("year")]
+
     steps = ""
-    for step in teleology:
+    for step in evidence_steps:
         year = step.get("year")
         claim = escape(step.get("claim", ""))
         evidence = escape(step.get("evidence", ""))
@@ -256,7 +261,7 @@ def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = 
         pmids = step.get("pmids", [])
         gaps = step.get("gaps", [])
         yr = f'<span class="t-year">{year}</span>' if year else '<span class="t-year open">?</span>'
-        refs = " ".join(_make_ref_link(p, url_lookup) for p in pmids[:3])
+        refs = " ".join(_make_ref_link(p, url_lookup) for p in pmids)
         gap_items = "".join(f'<li>{escape(g)}</li>' for g in gaps)
         gaps_block = f'<ul class="t-gaps">{gap_items}</ul>' if gap_items else ""
         steps += f"""<div class="t-step c-{conf.lower()}">
@@ -267,16 +272,31 @@ def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = 
             {gaps_block}
           </div>
         </div>"""
+
+    # Database-derived gap summaries rendered separately
+    gaps_html = ""
+    for step in gap_steps:
+        all_gaps = ([step.get("claim", "")] if step.get("claim") else []) + step.get("gaps", [])
+        gap_items = "".join(f'<li>{escape(g)}</li>' for g in all_gaps if g)
+        if gap_items:
+            gaps_html += f'<ul class="open-questions">{gap_items}</ul>'
+
+    gaps_section = (
+        f'<details class="hood-section">'
+        f'<summary class="hood-head">Open Questions <span class="hood-note">Derived from database context, not from papers</span></summary>'
+        f'{gaps_html}</details>'
+    ) if gaps_html else ""
+
     return f"""<details class="hood-section">
       <summary class="hood-head">AI Synthesis <span class="hood-note">Causal reasoning trace from Opus</span></summary>
       <div class="teleology">{steps}</div>
-    </details>"""
+    </details>{gaps_section}"""
 
 
 def _corpus_block(corpus_meta: list[dict]) -> str:
     if not corpus_meta:
         return ""
-    top = sorted(corpus_meta, key=lambda p: -p.get("citation_count", 0))[:15]
+    top = sorted(corpus_meta, key=lambda p: -p.get("citation_count", 0))
     n_total = len(corpus_meta)
     n_preprint = sum(1 for p in corpus_meta if p.get("is_preprint"))
     n_peer = n_total - n_preprint
@@ -296,7 +316,7 @@ def _corpus_block(corpus_meta: list[dict]) -> str:
         rows += f'<tr><td class="ev-year">{date}</td><td>{title}{pre_tag}</td><td class="ev-cite"><span class="cite-num">{cites}</span></td><td class="ev-refs">{ref}</td></tr>'
 
     return f"""<details class="hood-section">
-      <summary class="hood-head">Retrieved Papers <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints</span></summary>
+      <summary class="hood-head">Retrieved Papers <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints — top {len(top)} by citations shown</span></summary>
       <table class="ev-table">
         <thead><tr><th class="th-year">Year</th><th>Title</th><th class="th-cite">Cited</th><th>Ref</th></tr></thead>
         <tbody>{rows}</tbody>
@@ -730,6 +750,8 @@ def build_html(records: list[dict]) -> str:
     .t-content {{ flex: 1; min-width: 0; }}
     .t-claim {{ font-size: 0.84rem; color: var(--ink); line-height: 1.4; font-weight: 500; }}
     .t-evidence {{ font-size: 0.74rem; color: var(--ink3); font-style: italic; margin-top: 0.1rem; }}
+    .open-questions {{ margin: 0.4rem 1.4rem; padding: 0 0 0 1.2rem; color: var(--ink2); font-size: 0.8rem; }}
+    .open-questions li {{ margin-bottom: 0.25rem; }}
     .t-gaps {{ margin: 0.25rem 0 0; padding: 0; list-style: none; }}
     .t-gaps li {{
       font-size: 0.72rem; color: #8D6E12; padding-left: 1rem;
