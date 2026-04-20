@@ -155,8 +155,14 @@ def submit_stage2_batch(
     client = anthropic.Anthropic(api_key=key)
 
     requests_list = []
+    skipped_no_evidence = []
     for gene, (timeline, _raw, _usage) in sorted(stage1_results.items()):
         prep = json.loads(prep_paths[gene].read_text())
+
+        if len(timeline.discoveries) == 0:
+            skipped_no_evidence.append(gene)
+            continue
+
         timeline_json = timeline.model_dump_json(indent=2)
         prefetch_summary = json.dumps(prep["prefetch_data"], indent=2)
 
@@ -175,6 +181,9 @@ def submit_stage2_batch(
                 messages=[{"role": "user", "content": user_prompt}],
             ),
         ))
+
+    if skipped_no_evidence:
+        logger.info(f"Stage 2 skipped {len(skipped_no_evidence)} genes with 0 discoveries: {skipped_no_evidence}")
 
     logger.info(f"Submitting Stage 2 batch: {len(requests_list)} genes, model={model}")
     batch = client.messages.batches.create(requests=requests_list)
@@ -350,9 +359,14 @@ def assemble_records(
     records = []
     for gene in sorted(stage1_results.keys()):
         timeline, raw1, s1_usage = stage1_results[gene]
-        narrative, raw2, s2_usage = stage2_results.get(
-            gene, (Narrative(open_model="Stage 2 failed", teleology=[]), "", empty_usage)
-        )
+        if timeline.discoveries:
+            narrative, raw2, s2_usage = stage2_results.get(
+                gene, (Narrative(open_model="Stage 2 failed", teleology=[]), "", empty_usage)
+            )
+        else:
+            narrative = Narrative(open_model="No mechanistic discoveries found in literature.", teleology=[])
+            raw2 = ""
+            s2_usage = empty_usage
         prep = json.loads(prep_paths[gene].read_text())
 
         total_usd = round(s1_usage.get("usd", 0.0) + s2_usage.get("usd", 0.0), 6)
