@@ -10,11 +10,11 @@ RESULTS_DIR = Path(__file__).parent.parent / "results"
 OUT_FILE = RESULTS_DIR / "viewer.html"
 
 
-def load_records() -> list[dict]:
+def load_records(db_path: Path | None = None) -> list[dict]:
     """Load all GeneRecords from the SQLite database."""
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from affinage.db import get_all_records, init_db
-    db_path = RESULTS_DIR / "affinage.db"
+    db_path = db_path or (RESULTS_DIR / "affinage.db")
     init_db(db_path)
     records = get_all_records(db_path)
     print(f"  Loaded {len(records)} records from {db_path}")
@@ -149,10 +149,24 @@ def _db_grid(gene: str, prefetch: dict) -> str:
 
     omim_entries = prefetch.get("omim", [])
     if omim_entries:
-        omim_html = " ".join(
-            f'<a href="{e["url"]}" target="_blank" class="omim-link">MIM:{e["mim_id"]}</a>'
-            for e in omim_entries[:3]
-        )
+        # Render MIM:id · disease-title — up to 3 entries. Title is truncated to
+        # keep the cell compact; full title lives in the tooltip.
+        items = []
+        for e in omim_entries[:3]:
+            mim = e.get("mim_id", "")
+            title_full = e.get("title", "") or ""
+            title_short = title_full.split(";")[0].strip()
+            if len(title_short) > 48:
+                title_short = title_short[:46].rstrip() + "…"
+            title_html = (
+                f' <span class="omim-title" title="{escape(title_full)}">{escape(title_short)}</span>'
+                if title_short else ""
+            )
+            items.append(
+                f'<div class="omim-row"><a href="{e["url"]}" target="_blank" '
+                f'class="omim-link">MIM:{mim}</a>{title_html}</div>'
+            )
+        omim_html = "".join(items)
     else:
         omim_html = '<span class="db-muted">None</span>'
 
@@ -179,13 +193,73 @@ def _db_grid(gene: str, prefetch: dict) -> str:
     else:
         expr_body = '<span class="db-muted">No data</span>'
 
+    # AlphaFold structural domains
+    af = prefetch.get("alphafold", {}) or {}
+    af_domains = af.get("domains", []) or []
+    af_viewer = af.get("viewer_url", "")
+    plddt_mean = af.get("plddt_mean")
+    if af_domains:
+        dom_tags = ""
+        for d in af_domains[:6]:
+            cath = escape(d.get("cath_id", "") or "domain")
+            chopping = d.get("chopping") or f'{d.get("start","")}-{d.get("end","")}'
+            consensus = escape(d.get("consensus_level", ""))
+            plddt = d.get("plddt", "?")
+            tip = f'CATH {cath} — residues {escape(chopping)} (consensus {consensus}, pLDDT {plddt})'
+            dom_tags += f'<span class="loc-tag" title="{tip}">{cath}</span>'
+        af_body_main = dom_tags
+    elif af_viewer:
+        af_body_main = '<span class="db-muted">No CATH domains annotated</span>'
+    else:
+        af_body_main = '<span class="db-muted">No model</span>'
+    if plddt_mean is not None:
+        af_sub = f'<div class="spec-sub">pLDDT {float(plddt_mean):.0f}</div>'
+        af_body = af_body_main + af_sub
+    else:
+        af_body = af_body_main
+    af_ext = f'<a href="{af_viewer}" target="_blank" class="db-ext">&#x2197;</a>' if af_viewer else ""
+
     return f"""<div class="db-grid">
       <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release","")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
-      <div class="db-cell db-cell-wide"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
+      <div class="db-cell"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
       <div class="db-cell"><div class="db-head">HPA<a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{hpa_locs}</div></div>
-      <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA consensus (HPA+GTEx+FANTOM5)</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
+      <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA consensus</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
       <div class="db-cell"><div class="db-head">OMIM</div><div class="db-body">{omim_html}</div></div>
+      <div class="db-cell"><div class="db-head">AlphaFold <span class="db-sub">CATH domains</span>{af_ext}</div><div class="db-body">{af_body}</div></div>
     </div>"""
+
+
+def _link_strip(gene: str, prefetch: dict) -> str:
+    """Compact external-link row shown above the data grid.
+
+    These are pure navigation shortcuts — no data lives here, they just point
+    to external resources. Keeps the data grid focused on measurements.
+    """
+    up = prefetch.get("uniprot", {}) or {}
+    acc = up.get("accession", "")
+    af = prefetch.get("alphafold", {}) or {}
+    af_url = af.get("viewer_url") or (f"https://alphafold.ebi.ac.uk/entry/{acc}" if acc else "")
+    seq = prefetch.get("sequence", {}) or {}
+    fasta = seq.get("fasta_url", "")
+    mm = prefetch.get("mouse_models", {}) or {}
+    mgi = mm.get("mgi_url", "")
+    jax = mm.get("jax_strain_url", "")
+
+    links: list[str] = []
+    if acc:
+        links.append(f'<a href="https://www.uniprot.org/uniprotkb/{acc}/entry" target="_blank" class="link-pill">UniProt <span class="pill-arrow">&#x2197;</span></a>')
+    if af_url:
+        links.append(f'<a href="{af_url}" target="_blank" class="link-pill">AlphaFold <span class="pill-arrow">&#x2197;</span></a>')
+    if fasta:
+        links.append(f'<a href="{fasta}" target="_blank" class="link-pill">FASTA <span class="pill-arrow">&#x2197;</span></a>')
+    if mgi:
+        links.append(f'<a href="{mgi}" target="_blank" class="link-pill">MGI <span class="pill-arrow">&#x2197;</span></a>')
+    if jax:
+        links.append(f'<a href="{jax}" target="_blank" class="link-pill">JAX strains <span class="pill-arrow">&#x2197;</span></a>')
+
+    if not links:
+        return ""
+    return f'<div class="link-strip">{" ".join(links)}</div>'
 
 
 def _evidence_table(discoveries: list[dict], cite_lookup: dict[str, int], url_lookup: dict[str, str] | None = None) -> str:
@@ -274,8 +348,9 @@ def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = 
         f'{gaps_html}</details>'
     ) if gaps_html else ""
 
+    n_steps = len(evidence_steps)
     return f"""<details class="hood-section">
-      <summary class="hood-head">AI Synthesis <span class="hood-note">Causal reasoning trace from Opus</span></summary>
+      <summary class="hood-head">Mechanistic Timeline <span class="hood-note">{n_steps} steps — literature review extracts discoveries, literature synthesis orders them causally</span></summary>
       <div class="teleology">{steps}</div>
     </details>{gaps_section}"""
 
@@ -303,7 +378,7 @@ def _corpus_block(corpus_meta: list[dict]) -> str:
         rows += f'<tr><td class="ev-year">{date}</td><td>{title}{pre_tag}</td><td class="ev-cite"><span class="cite-num">{cites}</span></td><td class="ev-refs">{ref}</td></tr>'
 
     return f"""<details class="hood-section">
-      <summary class="hood-head">Retrieved Papers <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints — top {len(top)} by citations shown</span></summary>
+      <summary class="hood-head">Retrieved Literature <span class="hood-note">{n_peer} peer-reviewed + {n_preprint} preprints — top {len(top)} by citation count, reviewed for mechanistic findings</span></summary>
       <table class="ev-table">
         <thead><tr><th class="th-year">Year</th><th>Title</th><th class="th-cite">Cited</th><th>Ref</th></tr></thead>
         <tbody>{rows}</tbody>
@@ -317,11 +392,11 @@ def _raw_output_block(stage1_raw: str, stage2_raw: str) -> str:
     s1 = escape(stage1_raw[:3000]) if stage1_raw else "(none)"
     s2 = escape(stage2_raw[:3000]) if stage2_raw else "(none)"
     return f"""<details class="hood-section">
-      <summary class="hood-head">Raw LLM Output <span class="hood-note">Sonnet + Opus JSON responses</span></summary>
+      <summary class="hood-head">Raw Output <span class="hood-note">Literature review + synthesis JSON responses</span></summary>
       <div class="raw-output">
-        <div class="raw-label">Stage 1 — Sonnet (extraction)</div>
+        <div class="raw-label">Literature Review (extraction)</div>
         <pre class="raw-pre">{s1}</pre>
-        <div class="raw-label">Stage 2 — Opus (synthesis)</div>
+        <div class="raw-label">Literature Synthesis</div>
         <pre class="raw-pre">{s2}</pre>
       </div>
     </details>"""
@@ -365,11 +440,25 @@ def build_html(records: list[dict]) -> str:
 
         # UniProt function text (from prefetch cache — already fetched in pipeline)
         up_fn = up.get("function", "")
-        up_block = (
-            f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>'
-            if up_fn else
-            '<div class="up-fn up-fn-missing"><span class="fn-tag">UniProt</span> <em>No functional annotation in UniProt.</em></div>'
-        )
+        _UP_TRUNCATE = 400
+        if up_fn and len(up_fn) > _UP_TRUNCATE:
+            short = escape(up_fn[:_UP_TRUNCATE].rsplit(" ", 1)[0])
+            full = escape(up_fn)
+            up_block = (
+                f'<div class="up-fn">'
+                f'<span class="fn-tag">UniProt</span> '
+                f'<span class="up-fn-short">{short}&hellip; '
+                f'<button class="up-expand-btn" onclick="this.closest(\'.up-fn\').classList.toggle(\'up-expanded\')">show more</button>'
+                f'</span>'
+                f'<span class="up-fn-full">{full} '
+                f'<button class="up-expand-btn" onclick="this.closest(\'.up-fn\').classList.toggle(\'up-expanded\')">show less</button>'
+                f'</span>'
+                f'</div>'
+            )
+        elif up_fn:
+            up_block = f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>'
+        else:
+            up_block = '<div class="up-fn up-fn-missing"><span class="fn-tag">UniProt</span> <em>No functional annotation in UniProt.</em></div>'
 
         # Build lookups from corpus
         cite_lookup = _build_citation_lookup(corpus_meta)
@@ -393,6 +482,7 @@ def build_html(records: list[dict]) -> str:
       </header>
       <div class="card-meta">{' &ensp;|&ensp; '.join(meta_bits)}</div>
 
+      {_link_strip(gene, prefetch)}
       {_db_grid(gene, prefetch)}
 
       <div class="consensus">
@@ -516,14 +606,18 @@ def build_html(records: list[dict]) -> str:
 
     /* DB grid */
     .db-grid {{
-      display: grid; grid-template-columns: repeat(5, 1fr);
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
     }}
     .db-cell {{
       padding: 0.55rem 0.75rem; border-right: 1px solid var(--border);
+      border-top: 1px solid var(--border);
+      margin-top: -1px;
       font-size: 0.73rem;
     }}
-    .db-cell:last-child {{ border-right: none; }}
+    /* remove trailing borders that don't touch the grid edge */
+    .db-cell:nth-child(3n) {{ border-right: none; }}
     .db-head {{
       font-size: 0.58rem; font-weight: 700; text-transform: uppercase;
       letter-spacing: 0.07em; color: var(--ink3); margin-bottom: 0.25rem;
@@ -571,6 +665,33 @@ def build_html(records: list[dict]) -> str:
       color: var(--accent); text-decoration: none; font-family: var(--mono); font-size: 0.66rem;
     }}
     .omim-link:hover {{ text-decoration: underline; }}
+    .omim-row {{
+      display: flex; align-items: baseline; gap: 0.3rem;
+      margin-top: 0.1rem; line-height: 1.3;
+    }}
+    .omim-row:first-child {{ margin-top: 0; }}
+    .omim-title {{
+      font-size: 0.66rem; color: var(--ink2);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      flex: 1; min-width: 0;
+    }}
+
+    .link-strip {{
+      display: flex; flex-wrap: wrap; gap: 0.3rem;
+      padding: 0.35rem 0.9rem 0.55rem;
+      font-size: 0.66rem;
+    }}
+    .link-pill {{
+      display: inline-flex; align-items: center; gap: 0.15rem;
+      padding: 0.12rem 0.5rem; border-radius: 999px;
+      background: var(--accent-bg); color: var(--accent);
+      text-decoration: none; font-weight: 500;
+      border: 1px solid transparent; transition: all 0.15s;
+    }}
+    .link-pill:hover {{
+      background: #fff; border-color: var(--accent); text-decoration: none;
+    }}
+    .pill-arrow {{ font-size: 0.6rem; opacity: 0.6; }}
 
     .db-cell-wide {{ grid-column: span 1; }}
     .ppi-row {{
@@ -617,6 +738,13 @@ def build_html(records: list[dict]) -> str:
       letter-spacing: 0.07em; color: var(--hi);
       background: #C8E6C9; padding: 0.08rem 0.3rem; border-radius: 2px;
       margin-right: 0.35rem; vertical-align: 1px;
+    }}
+    .up-fn-full {{ display: none; }}
+    .up-expanded .up-fn-short {{ display: none; }}
+    .up-expanded .up-fn-full {{ display: inline; }}
+    .up-expand-btn {{
+      background: none; border: none; color: var(--accent); cursor: pointer;
+      font-size: 0.75rem; padding: 0; text-decoration: underline;
     }}
 
     /* Evidence section */
@@ -768,6 +896,8 @@ def build_html(records: list[dict]) -> str:
       .sb {{ display: none; }}
       .main {{ padding: 1rem; }}
       .db-grid {{ grid-template-columns: repeat(2, 1fr); }}
+      .db-cell:nth-child(3n) {{ border-right: 1px solid var(--border); }}
+      .db-cell:nth-child(2n) {{ border-right: none; }}
     }}
   </style>
 </head>
@@ -775,10 +905,31 @@ def build_html(records: list[dict]) -> str:
 <div class="layout">
   <nav class="sb">
     <div class="sb-brand">Affinage</div>
+    <a href="#about" class="sb-gene sb-about"><span class="sb-sym">About</span></a>
     <div class="sb-label">{len(records)} genes</div>
     {sidebar_items}
   </nav>
   <div class="main">
+    <article class="card" id="about">
+      <header class="card-top"><div><h2 class="g-sym">About</h2><p class="g-name">How Affinage works</p></div></header>
+      <div style="padding: 0 1.4rem 1.4rem; font-size: 0.85rem; line-height: 1.7; color: var(--ink2);">
+        <p style="margin-bottom: 0.75rem;"><strong>Affinage</strong> is an automated gene annotation system that synthesizes mechanistic knowledge from the primary literature and curated databases into structured, evidence-grounded summaries.</p>
+        <h3 style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink3); margin: 1rem 0 0.4rem;">Pipeline</h3>
+        <ol style="padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.5rem;">
+          <li><strong>Paper retrieval</strong> — PubMed is searched by gene symbol and known aliases (title match for precision). Papers are ranked by citation count, and the top 100 are selected. bioRxiv/medRxiv preprints are added via Europe PMC. A biological context filter removes non-biological results.</li>
+          <li><strong>Database context</strong> — Pre-fetched metadata from UniProt (protein function, localization), DepMap (essentiality), OpenCell (protein interactions), HPA (subcellular localization, tissue expression), OMIM (disease associations), and HGNC (canonical symbol, aliases) is assembled for each gene.</li>
+          <li><strong>Literature review</strong> — An AI model reads all retrieved abstracts plus database context and extracts direct experimental findings: what was shown, by what method, in what system, and with what confidence. Only findings backed by direct experimental evidence are captured.</li>
+          <li><strong>Literature synthesis</strong> — A second AI model reads the extracted findings and synthesizes a functional summary and a causally-ordered mechanistic timeline, grouping related discoveries and identifying open questions.</li>
+        </ol>
+        <h3 style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink3); margin: 1rem 0 0.4rem;">Reading the Cards</h3>
+        <ul style="padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.4rem;">
+          <li><strong>Functional summary</strong> — A synthesized statement of what the gene does, grounded in experimental evidence. PMIDs are cited inline.</li>
+          <li><strong>Database strip</strong> — DepMap essentiality, subcellular localization (OpenCell + HPA), tissue expression (HPA), and disease links (OMIM).</li>
+          <li><strong>Mechanistic timeline</strong> — Each step represents a moment when a specific mechanistic question was answered. Confidence (H/M/L) reflects method quality and evidence preponderance. Gaps note what each finding does <em>not</em> settle.</li>
+          <li><strong>Retrieved literature</strong> — The papers reviewed, sorted by citation count. Papers used to support specific timeline steps are linked inline.</li>
+        </ul>
+      </div>
+    </article>
     {cards or '<p class="empty-note">No records found.</p>'}
     <footer>Generated by Affinage &middot; LLM-extracted mechanistic annotations</footer>
   </div>
@@ -802,20 +953,37 @@ cards.forEach(c => obs.observe(c));
 
 
 def main():
+    import argparse
     from datetime import datetime
+    parser = argparse.ArgumentParser(description="Build static HTML viewer from affinage DB")
+    parser.add_argument("--db", type=Path, default=RESULTS_DIR / "affinage.db",
+                        help="Path to affinage.db (default: results/affinage.db)")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="Output HTML path (default: results/viewer.html, also writes a timestamped copy)")
+    parser.add_argument("--title", default=None,
+                        help="Override document <title> (useful for A/B compares)")
+    args = parser.parse_args()
+
     print("Loading gene records...")
-    records = load_records()
+    records = load_records(args.db)
     if not records:
-        print("No JSON files found in results/.")
+        print(f"No records found in {args.db}.")
         sys.exit(1)
     print(f"Found {len(records)} record(s): {[r.get('gene', '?') for r in records]}")
     html = build_html(records)
+    if args.title:
+        # Swap the <title> tag so browser tabs are distinguishable in A/B viewing
+        html = re.sub(r'<title>[^<]*</title>', f'<title>{escape(args.title)}</title>', html, count=1)
     RESULTS_DIR.mkdir(exist_ok=True)
-    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
-    timestamped = RESULTS_DIR / f"viewer_{ts}.html"
-    timestamped.write_text(html, encoding="utf-8")
-    OUT_FILE.write_text(html, encoding="utf-8")
-    print(f"Viewer saved: {timestamped} (also -> viewer.html)")
+    out = args.out or (RESULTS_DIR / "viewer.html")
+    out.write_text(html, encoding="utf-8")
+    # Timestamp copy only when using the default output path
+    if args.out is None:
+        ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
+        (RESULTS_DIR / f"viewer_{ts}.html").write_text(html, encoding="utf-8")
+        print(f"Viewer saved: {out} (+ timestamped copy)")
+    else:
+        print(f"Viewer saved: {out}")
 
 
 if __name__ == "__main__":

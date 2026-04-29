@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from affinage.annotate import mine_timeline
 from affinage.fetch import fetch_papers, format_corpus, rank_papers
-from affinage.prefetch import fetch_gene_context, fetch_gene_context_structured
+from affinage.prefetch import fetch_viewer_bundle
 from affinage.schemas import GeneRecord
 from affinage.synthesize import synthesize_narrative
 
@@ -49,10 +49,9 @@ def annotate(
     """Annotate a single gene: fetch → extract → synthesize → save."""
     gene = gene.upper()
 
-    # Stage 0: fetch papers + structured metadata
+    # Stage 0: fetch papers + viewer bundle (viewer bundle is NEVER shown to LLMs)
     print(f"\nStage 0 — Fetching papers for {gene}...")
-    prefetch_data = fetch_gene_context_structured(gene)
-    prefetch_context = fetch_gene_context(gene)
+    prefetch_data = fetch_viewer_bundle(gene)
 
     aliases = (
         prefetch_data.get("hgnc", {}).get("alias_symbol", []) +
@@ -67,7 +66,7 @@ def annotate(
     # Stage 1: read corpus → Timeline
     print(f"Stage 1 — Extracting mechanistic findings for {gene}...")
     timeline, cost1, raw1 = mine_timeline(
-        gene=gene, corpus=corpus, prefetch_context=prefetch_context,
+        gene=gene, corpus=corpus,
         model=sonnet_model, max_tokens=sonnet_max_tokens,
     )
     print(f"  {len(timeline.discoveries)} discoveries | ${cost1['sonnet_usd']:.4f}")
@@ -81,7 +80,7 @@ def annotate(
             "consequence of loss-of-function, include them even if mechanistic detail is limited."
         )
         timeline, cost1_retry, raw1 = mine_timeline(
-            gene=gene, corpus=relaxed_corpus, prefetch_context=prefetch_context,
+            gene=gene, corpus=relaxed_corpus,
             model=sonnet_model, max_tokens=sonnet_max_tokens,
         )
         cost1["sonnet_usd"] = round(cost1["sonnet_usd"] + cost1_retry["sonnet_usd"], 4)
@@ -92,7 +91,7 @@ def annotate(
     # Stage 2: Timeline → Narrative
     print(f"Stage 2 — Synthesizing narrative for {gene}...")
     narrative, cost2, raw2 = synthesize_narrative(
-        gene=gene, timeline=timeline, prefetch_data=prefetch_data,
+        gene=gene, timeline=timeline,
         model=opus_model, max_tokens=opus_max_tokens,
     )
     print(f"  {len(narrative.teleology)} teleology steps | ${cost2['opus_usd']:.4f}")

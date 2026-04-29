@@ -27,9 +27,9 @@ PRICING = {
 SYSTEM_PROMPT = """\
 You are extracting a timeline of mechanistic discoveries from a corpus of papers about a gene.
 
-You will receive:
-  1. Pre-fetched metadata (UniProt, DepMap, OpenCell, etc.) — treat as ground truth.
-  2. A corpus of paper abstracts retrieved for this gene.
+You will receive a corpus of paper abstracts retrieved for this gene. This is your ONLY source.
+No external database summaries are provided — do not reference UniProt, OMIM, or other databases;
+ground every claim in an abstract from the corpus.
 
 YOUR TASK: Read the abstracts. Extract only findings where a direct experiment established
 something about HOW this protein works. Ignore everything else.
@@ -53,6 +53,22 @@ EXCLUDE — do not create Discovery entries for:
 Many papers in the corpus will be irrelevant — skip them silently.
 
 IMPORTANT RULES:
+- The query is ALWAYS a human (or mammalian-model) gene. Gene symbols collide
+  across kingdoms, so the corpus may contain unrelated genes that happen to share
+  the symbol. Distinguish two cases:
+    • ORTHOLOG in a model organism (budding/fission yeast, Drosophila, C. elegans,
+      Xenopus, zebrafish, mouse, rat, chicken) → INCLUDE if the paper's described
+      protein function, domain architecture, and cellular context are consistent
+      with the mammalian gene. These are often the foundational mechanism papers
+      (e.g. yeast Cdc20/APC/C, Drosophila polo kinase, Xenopus Plx1).
+    • SYMBOL COLLISION — a paper describes a gene in another organism (commonly
+      plants: Arabidopsis, rice, maize; or unrelated microbial genes) whose
+      function, domains, or cellular context is fundamentally incompatible with
+      the mammalian gene the corpus is largely about → SKIP it silently. Do not
+      extract discoveries from it.
+  Use the preponderance of the corpus as ground truth for what the mammalian
+  gene does; outliers that describe a completely different protein are almost
+  always collisions, not orthologs.
 - Only include findings about the SPECIFIC GENE being queried, not paralogs or family members.
 - Every Discovery MUST cite at least one identifier from the corpus (PMID or paper ID).
   If you cannot link a finding to a specific paper in the corpus, do not include it.
@@ -177,20 +193,20 @@ def _parse_timeline(raw_text: str, gene: str) -> Timeline:
 def mine_timeline(
     gene: str,
     corpus: str,
-    prefetch_context: str,
     model: str = "claude-sonnet-4-6",
     max_tokens: int = 16000,
     api_key: str | None = None,
 ) -> tuple[Timeline, dict]:
     """
-    Stage 1: read pre-fetched corpus → Timeline + cost dict.
+    Stage 1: read paper corpus → Timeline + cost dict.
+
+    The LLM sees ONLY the paper corpus — no prefetch / database context.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
 
     user_prompt = (
         f"Gene: {gene}\n\n"
-        f"PRE-FETCHED METADATA:\n{prefetch_context}\n\n"
         f"{corpus}\n\n"
         f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
     )

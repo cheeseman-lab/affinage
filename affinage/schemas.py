@@ -32,16 +32,32 @@ class TeleologyStep(BaseModel):
     gaps: list[str] = []                  # what this does NOT establish
 
 
+class ControlledTerm(BaseModel):
+    term_id: str                          # e.g. "GO:0005634", "R-HSA-1640170"
+    term_label: str = ""                  # resolved post-hoc from cached vocab; Opus omits
+    supporting_discovery_ids: list[int] = []  # indices into Timeline.discoveries
+
+
+class MechanismProfile(BaseModel):
+    molecular_activity: list[ControlledTerm] = []  # GO MF slim
+    localization: list[ControlledTerm] = []        # GO CC slim
+    pathway: list[ControlledTerm] = []             # Reactome Level 1
+    complexes: list[str] = []             # free text (post-hoc CORUM match)
+    partners: list[str] = []              # free text gene symbols (HGNC-normalized)
+    other_free_text: list[str] = []       # vocab-gap signal
+
+
 class Narrative(BaseModel):
     open_model: str                       # 2-3 sentence consensus with inline PMIDs
     teleology: list[TeleologyStep]        # causally-ordered mechanistic history
+    mechanism_profile: Optional[MechanismProfile] = None  # discrete slots for map substrate
 
 
 class GeneRecord(BaseModel):
     gene: str
     timeline: Timeline                    # from Stage 1 — LLM-extracted discoveries
     narrative: Optional[Narrative] = None # from Stage 2 — LLM synthesis
-    prefetch_data: dict = {}              # UniProt, DepMap, OpenCell, HPA, OMIM, HGNC — never LLM-generated
+    prefetch_data: dict = {}              # Viewer bundle — UniProt, DepMap, OpenCell, HPA, OMIM, HGNC, AlphaFold, mouse models, sequence. NEVER seen by LLM stages; freely mutable via scripts/refresh_viewer_bundle.py
     corpus_meta: list[dict] = []          # paper metadata with citation counts (for viewer)
     cost: dict = {}
     run_date: str = ""

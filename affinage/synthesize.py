@@ -10,55 +10,122 @@ import time
 
 import anthropic
 
-from .schemas import Narrative, Timeline
+from .schemas import ControlledTerm, MechanismProfile, Narrative, Timeline
 
 logger = logging.getLogger(__name__)
 
 OPUS_MODEL = "claude-opus-4-6"
 OPUS_PRICING = {"input": 15.0, "output": 75.0}
 
+_VOCAB_DIR = os.path.join(os.path.dirname(__file__), os.pardir, ".cache", "vocabularies")
+
+
+def _load_vocab(name: str) -> list[dict]:
+    path = os.path.join(_VOCAB_DIR, f"{name}.json")
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception as e:
+        logger.warning(f"Failed to load vocab {name}: {e}")
+        return []
+
+
+def _format_vocab_block(terms: list[dict]) -> str:
+    return "\n".join(f"  {t['term_id']}  {t['term_label']}" for t in terms)
+
+
+GO_CC_SLIM = _load_vocab("go_cc_slim")
+GO_MF_SLIM = _load_vocab("go_mf_slim")
+REACTOME_L1 = _load_vocab("reactome_l1")
+
+_VOCAB_INDEX = {t["term_id"]: t["term_label"] for t in GO_CC_SLIM + GO_MF_SLIM + REACTOME_L1}
+
+MECHANISM_PROFILE_BLOCK = ""
+if GO_CC_SLIM and GO_MF_SLIM and REACTOME_L1:
+    MECHANISM_PROFILE_BLOCK = f"""
+--- OUTPUT 3: mechanism_profile ---
+A discrete, slot-filled summary for building a gene × feature matrix. Draw ONLY
+from the Timeline. Be TERSE — this is data, not prose.
+
+Output shape for controlled slots (molecular_activity, localization, pathway):
+Each entry is: {{"term_id": "<id>", "supporting_discovery_ids": [<int>, ...]}}
+Do NOT include term_label — the caller resolves labels from term_id.
+
+Grounding rules (non-negotiable):
+- Every controlled term MUST carry 1+ supporting_discovery_ids (0-based indices
+  into Timeline.discoveries). Never cite an index that does not exist.
+- Populate a slot only if backed by High-confidence evidence OR ≥2 independent
+  Medium-confidence discoveries.
+- Prefer empty slots over speculative slots. A gene with 0 discoveries MUST
+  have empty slots. Under-filling is correct; hallucination is not.
+- Use term_id values EXACTLY as listed below. Do not invent IDs.
+
+Free-text caps (strict):
+- complexes: up to 4 named complexes the gene is a STABLE SUBUNIT of
+  (e.g. "APC/C", "RNase MRP", "kinetochore"). NOT a list of things it acts on.
+- partners: up to 8 gene symbols of DIRECT PHYSICAL partners named in findings.
+  Prefer partners that appear in ≥2 discoveries. Substrates, downstream targets,
+  and transcriptional targets do NOT belong here — they are documented in
+  open_model.
+- other_free_text: LEAVE EMPTY unless a first-order mechanism fact truly fits
+  nowhere (axes, complexes, partners, narrative). Do not use as extra narrative.
+
+Allowed term_ids — localization (GO Cellular Component slim):
+{_format_vocab_block(GO_CC_SLIM)}
+
+Allowed term_ids — molecular_activity (GO Molecular Function slim):
+{_format_vocab_block(GO_MF_SLIM)}
+
+Allowed term_ids — pathway (Reactome Level 1 for human):
+{_format_vocab_block(REACTOME_L1)}
+"""
+
 SYSTEM_PROMPT = """\
 You are a molecular biology reviewer synthesizing a mechanistic narrative for a gene.
 
-You will receive:
-  1. A discovery timeline (already filtered to direct experimental evidence).
-  2. Pre-fetched database context (UniProt, DepMap, OpenCell, HPA, OMIM).
+You will receive a discovery timeline (already filtered to direct experimental evidence
+and extracted from the primary literature). This is your ONLY input. No UniProt, OMIM,
+HPA, DepMap, or OpenCell summaries are provided — do not invoke them as if you had them.
+Ground every claim in the timeline.
 
 Produce two outputs.
 
 --- OUTPUT 1: open_model ---
-2–3 sentences stating what is mechanistically established RIGHT NOW.
-Tone model: a reference-database function comment — factual, declarative, no doubt.
+A synthesized functional summary answering: what does this gene do?
+Tone: authoritative, declarative — like a UniProt function comment or textbook entry.
 
 Rules:
-- Every claim must cite the PMID(s) that establish it inline, e.g. "[PMID:12345678]".
-- Frame as: "this is what it does and this is how we know." State what IS established,
-  grounded in the strongest available evidence.
-- Include mechanistic findings from the timeline broadly: molecular detail, regulatory
-  logic, binding partners, post-translational modifications, and cellular-process
-  context. Any discovery backed by direct experimental evidence is eligible —
-  Low-confidence findings are fine to include as long as you state them declaratively.
-- The filter is on LANGUAGE, not on claim inclusion. State claims as facts with a
-  PMID citation; the citation itself communicates the source. Never add epistemic
-  hedges around a claim you are making. Uncertainty, gaps, and limitations belong
-  in teleology.gaps, never in open_model.
-- EXCLUDE only: findings clearly contradicted by a later study in the timeline, or
-  findings where the timeline itself flags an unresolved direct contradiction.
-- BANNED language in open_model — do not use any phrase that expresses doubt about a
-  claim you are making, including: "though X awaits confirmation", "remains to be
-  confirmed", "requires further study", "is controversial", "has not been independently
+- SYNTHESIZE across the timeline. Do not list findings one by one. Draw on multiple
+  discoveries to build a unified functional picture of what the gene does, how it
+  works, and in what cellular context.
+- For genes with ≥10 discoveries in the timeline: open with ONE sentence establishing
+  the gene's broad biological role at the process level. This sentence synthesizes
+  across the evidence and does not require a PMID citation. Then follow with 2–3
+  mechanistic sentences. Hard cap: 4 sentences total.
+- For genes with <10 discoveries: 2–3 mechanistic sentences. Hard cap: 3 sentences.
+- Do not expand beyond the sentence cap regardless of literature size.
+- Cite PMIDs grouped at the end of synthesized claims: "[PMID:111, PMID:222]".
+  Every factual mechanistic claim needs at least one PMID. One well-chosen citation
+  is better than listing every supporting PMID.
+- The filter is on LANGUAGE, not on claim inclusion. State claims as facts; the
+  citation communicates the source. Never add epistemic hedges.
+- BANNED language: "though X awaits confirmation", "remains to be confirmed",
+  "requires further study", "is controversial", "has not been independently
   replicated", "may/might/could", "suggested to", "proposed to", "reportedly",
-  "preliminary evidence", "some studies suggest". If you are tempted to write a
-  qualifier like this, delete the claim instead.
+  "preliminary evidence", "some studies suggest". Delete the claim instead.
 - Include cellular processes and functional roles, not just molecular interactions.
 - If the mechanism is largely uncharacterized, say so directly and briefly — one
-  factual sentence, no speculation about what it might do.
-- Do NOT pad with associations, clinical significance, or expression patterns.
-- Do NOT restate metadata already shown elsewhere (protein size, kDa, localization,
-  DepMap essentiality, interactor lists). Focus on mechanistic insight from the
-  discovery timeline, not facts the reader can see in the database strip.
-- Tone: authoritative, concise, like a textbook or reference-database function
-  comment written by someone who knows the field. No hedging, no epistemic commentary.
+  factual sentence.
+- Exception: if the timeline itself contains a discovery linking the gene to a named
+  Mendelian disease via direct evidence (causative mutation, rescue, family study),
+  include ONE declarative sentence stating the disease connection. This counts toward
+  the sentence cap. Do not add prognosis, prevalence, or treatment. Do NOT invent
+  disease links from prior knowledge — require a timeline entry.
+- Do NOT restate metadata already shown elsewhere in the viewer (protein size, kDa,
+  localization, DepMap essentiality, interactor lists). These appear in separate
+  viewer panels sourced from databases, not from this narrative.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.
@@ -92,10 +159,12 @@ Group findings that address the same mechanistic question.
 Order chronologically. If a major question remains open, add a final step with
 year=null stating what is still unknown.
 
-Cross-reference the prefetch data:
-- DepMap: if essential but mechanism unclear, note in gaps
-- OpenCell: if an interactor is absent from the timeline, flag in gaps
-- OMIM: if a disease variant implicates a domain, note in gaps
+teleology.gaps must describe what the MECHANISM LITERATURE has not established
+(e.g. "no substrate identified", "no structural model", "mechanism of recruitment
+unknown", "single Co-IP without reciprocal validation"). Do NOT reference what
+external databases show or do not show — you do not have access to them. Gaps are
+strictly about unresolved questions in the primary literature captured in the
+timeline.
 
 Return a single JSON object:
 {
@@ -109,9 +178,30 @@ Return a single JSON object:
       "confidence": "High" | "Medium" | "Low",
       "gaps": [str]
     }
-  ]
+  ],
+  "mechanism_profile": {
+    "molecular_activity": [{"term_id": str, "supporting_discovery_ids": [int]}],
+    "localization":       [{"term_id": str, "supporting_discovery_ids": [int]}],
+    "pathway":            [{"term_id": str, "supporting_discovery_ids": [int]}],
+    "complexes":       [str],
+    "partners":        [str],
+    "other_free_text": [str]
+  }
 }
-"""
+""" + MECHANISM_PROFILE_BLOCK
+
+
+def format_timeline_for_synthesis(timeline: Timeline) -> str:
+    """Serialize Timeline with explicit 0-based `idx` on each discovery so Opus can
+    cite supporting_discovery_ids into mechanism_profile.
+    """
+    payload = {
+        "current_model": timeline.current_model,
+        "discoveries": [
+            {"idx": i, **d.model_dump()} for i, d in enumerate(timeline.discoveries)
+        ],
+    }
+    return json.dumps(payload, indent=2)
 
 
 def _extract_balanced_json(text: str) -> str | None:
@@ -143,52 +233,123 @@ def _extract_balanced_json(text: str) -> str | None:
     return None
 
 
-def _parse_narrative(raw_text: str, gene: str) -> Narrative:
-    """Extract Narrative from raw Opus output."""
+def validate_mechanism_profile(
+    profile: MechanismProfile | None,
+    timeline: Timeline,
+    gene: str = "",
+) -> MechanismProfile | None:
+    """Drop controlled terms not in the cached vocabularies, drop terms with
+    out-of-range supporting_discovery_ids, dedupe complexes/partners.
+
+    Returns the cleaned profile, or None if input was None.
+    """
+    if profile is None:
+        return None
+    n_disc = len(timeline.discoveries)
+
+    def _clean_slot(terms: list[ControlledTerm], axis: str) -> list[ControlledTerm]:
+        cleaned: list[ControlledTerm] = []
+        for t in terms:
+            if t.term_id not in _VOCAB_INDEX:
+                logger.debug(f"[{gene}] {axis}: drop unknown term_id {t.term_id}")
+                continue
+            canonical_label = _VOCAB_INDEX[t.term_id]
+            valid_ids = [i for i in t.supporting_discovery_ids if 0 <= i < n_disc]
+            if not valid_ids:
+                logger.debug(
+                    f"[{gene}] {axis}: drop {t.term_id} (no valid supporting_discovery_ids; "
+                    f"got {t.supporting_discovery_ids}, n_discoveries={n_disc})"
+                )
+                continue
+            cleaned.append(ControlledTerm(
+                term_id=t.term_id,
+                term_label=canonical_label,
+                supporting_discovery_ids=valid_ids,
+            ))
+        return cleaned
+
+    def _dedupe(items: list[str]) -> list[str]:
+        seen = set()
+        out = []
+        for x in items:
+            x = x.strip()
+            if not x:
+                continue
+            key = x.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(x)
+        return out
+
+    return MechanismProfile(
+        molecular_activity=_clean_slot(profile.molecular_activity, "molecular_activity"),
+        localization=_clean_slot(profile.localization, "localization"),
+        pathway=_clean_slot(profile.pathway, "pathway"),
+        complexes=_dedupe(profile.complexes),
+        partners=_dedupe([p.upper() for p in profile.partners]),
+        other_free_text=_dedupe(profile.other_free_text),
+    )
+
+
+def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None) -> Narrative:
+    """Extract Narrative from raw Opus output and validate mechanism_profile."""
+    narrative: Narrative | None = None
     fence = re.search(r"```(?:json)?\s*\n(.*?)\n```", raw_text, re.DOTALL)
     if fence:
         try:
-            return Narrative(**json.loads(fence.group(1).strip()))
+            narrative = Narrative(**json.loads(fence.group(1).strip()))
         except Exception as e:
             logger.debug(f"Fence parse failed for {gene}: {e}")
 
-    candidate = _extract_balanced_json(raw_text)
-    if candidate:
-        try:
-            return Narrative(**json.loads(candidate))
-        except Exception as e:
-            logger.debug(f"Balanced parse failed for {gene}: {e}")
+    if narrative is None:
+        candidate = _extract_balanced_json(raw_text)
+        if candidate:
+            try:
+                narrative = Narrative(**json.loads(candidate))
+            except Exception as e:
+                logger.debug(f"Balanced parse failed for {gene}: {e}")
 
-    for match in re.finditer(r"\{", raw_text):
-        try:
-            return Narrative(**json.loads(raw_text[match.start():]))
-        except Exception:
-            continue
+    if narrative is None:
+        for match in re.finditer(r"\{", raw_text):
+            try:
+                narrative = Narrative(**json.loads(raw_text[match.start():]))
+                break
+            except Exception:
+                continue
 
-    logger.warning(f"Narrative parse failed for {gene} — using fallback")
-    return Narrative(open_model="Parse failed — see logs", teleology=[])
+    if narrative is None:
+        logger.warning(f"Narrative parse failed for {gene} — using fallback")
+        return Narrative(open_model="Parse failed — see logs", teleology=[])
+
+    if timeline is not None:
+        narrative.mechanism_profile = validate_mechanism_profile(
+            narrative.mechanism_profile, timeline, gene=gene
+        )
+    return narrative
 
 
 def synthesize_narrative(
     gene: str,
     timeline: Timeline,
-    prefetch_data: dict,
     model: str = OPUS_MODEL,
     max_tokens: int = 8000,
     api_key: str | None = None,
 ) -> tuple[Narrative, dict]:
-    """Stage 2: Timeline + prefetch → Narrative + cost dict."""
+    """Stage 2: Timeline → Narrative + cost dict.
+
+    The LLM sees ONLY the Timeline — no prefetch / database context.
+    """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
 
-    timeline_json = timeline.model_dump_json(indent=2)
-    prefetch_summary = json.dumps(prefetch_data, indent=2)
+    timeline_json = format_timeline_for_synthesis(timeline)
 
     user_prompt = (
         f"Gene: {gene}\n\n"
-        f"DISCOVERY TIMELINE:\n{timeline_json}\n\n"
-        f"DATABASE CONTEXT:\n{prefetch_summary}\n\n"
-        f"Produce the open_model and teleology. Return JSON only."
+        f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
+        f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
+        f"Produce the open_model, teleology, and mechanism_profile. Return JSON only."
     )
 
     t0 = time.time()
@@ -224,7 +385,7 @@ def synthesize_narrative(
         f"input: {response.usage.input_tokens:,}, output: {response.usage.output_tokens:,}"
     )
 
-    narrative = _parse_narrative(raw_text, gene)
+    narrative = _parse_narrative(raw_text, gene, timeline=timeline)
 
     cost = {
         "opus_model": model,
