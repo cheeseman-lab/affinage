@@ -1,4 +1,6 @@
 %%%%%%%% ICML 2026 — Generative and Agentic AI for Biology workshop %%%%%%%%
+%%%%%%%% Short paper: <=4 pages of body, references and appendices excluded.
+
 \documentclass{article}
 
 \usepackage{microtype}
@@ -10,8 +12,9 @@
 
 \newcommand{\theHalgorithm}{\arabic{algorithm}}
 
+% NOTE: For double-blind submission, use \usepackage{icml2026}.
+% Switch to \usepackage[accepted]{icml2026} for camera-ready (reveals authors).
 \usepackage{icml2026}
-% Switch to \usepackage[accepted]{icml2026} for camera-ready.
 
 \usepackage{amsmath}
 \usepackage{amssymb}
@@ -31,15 +34,16 @@
 \twocolumn[
   \icmltitle{Affinage: A Genome-Scale, Mechanism-Grounded Gene Annotator}
 
-  \icmlsetsymbol{equal}{*}
-
   \begin{icmlauthorlist}
-    \icmlauthor{Anonymous Authors}{anon}
+    \icmlauthor{Matteo Di Bernardo}{wi,mit}
+    \icmlauthor{Iain M. Cheeseman}{wi,mit}
   \end{icmlauthorlist}
 
-  \icmlaffiliation{anon}{Anonymous Institution}
+  \icmlaffiliation{wi}{Whitehead Institute for Biomedical Research, Cambridge, MA, USA}
+  \icmlaffiliation{mit}{Department of Biology, Massachusetts Institute of Technology, Cambridge, MA, USA}
 
-  \icmlcorrespondingauthor{Anonymous Authors}{anon@example.com}
+  \icmlcorrespondingauthor{Matteo Di Bernardo}{matteo.dibernardo@gmail.com}
+  \icmlcorrespondingauthor{Iain M. Cheeseman}{icheese@wi.mit.edu}
 
   \icmlkeywords{LLM, gene annotation, mechanism, UniProt, PubMed,
     biomedical NLP, agentic biology}
@@ -73,64 +77,61 @@
 
 Genome-scale interpretation of functional-genomics screens, GWAS loci, and
 drug-target candidates depends on a current, mechanism-rich account of
-every gene. UniProt remains the field-standard reference but is constrained
-by manual curation: well-studied proteins receive multi-year review cycles,
-while recently deorphaned genes and proteins whose mechanisms have been
-overturned by recent structural or loss-of-function studies often retain
-stale or minimal entries. The same limitation applies to OMIM, where
-disease links accumulate faster than mechanism descriptions are updated,
-and to GO, whose abstraction layer cannot capture the substrate,
-structural, or post-translational detail needed to reason about a
-particular gene.
+every gene. UniProt \citep{uniprot2023} remains the field-standard
+reference but is constrained by manual curation: well-studied proteins
+receive multi-year review cycles, while recently deorphaned genes and
+proteins whose mechanisms have been overturned by recent structural or
+loss-of-function studies often retain stale or minimal entries. The same
+limitation applies to OMIM \citep{amberger2019omim}, where disease links
+accumulate faster than mechanism descriptions are updated, and to the
+Gene Ontology \citep{ashburner2000go,go2023}, whose abstraction layer
+cannot capture the substrate, structural, or post-translational detail
+needed to reason about a particular gene.
 
 Large language models offer a path to bridge this gap, provided two
 problems are addressed: hallucination and provenance. Affinage is designed
-around both. The system reads only literature surfaced from PubMed and
-bioRxiv, extracts mechanism in a PMID-anchored discovery schema, and only
-then synthesizes a narrative that consumes the timeline and nothing else
---- never UniProt, OMIM, or any external function description. The
-resulting \texttt{open\_model} is a pure function of the published
-literature, with citations preserved per clause, and a parallel
-\texttt{teleology} layer makes the \emph{why} of each finding and the
-unresolved questions at the time of publication explicit.
+around both. The system reads only literature surfaced from PubMed
+\citep{sayers2022eutils} and Europe PMC \citep{europepmc2015}, extracts
+mechanism in a PMID-anchored discovery schema, and only then synthesizes a
+narrative that consumes the timeline and nothing else --- never UniProt,
+OMIM, or any external function description. The resulting
+\texttt{open\_model} is a pure function of the published literature, with
+citations preserved per clause, and a parallel \texttt{teleology} layer
+makes the \emph{why} of each finding and the unresolved questions at the
+time of publication explicit.
 
 %==============================================================
 \section{Methods}
 %==============================================================
 
 For each gene, Affinage runs a four-step pipeline. \emph{Stage~0 (corpus
-assembly)} uses PubMed E-utilities title-restricted search across the
-canonical symbol plus HGNC aliases (previous and current), augmented with
-bioRxiv/medRxiv preprints via Europe PMC; abstracts are ranked
-peer-reviewed-first and then by NIH iCite citation count.
-\emph{Stage~1 (extraction)} feeds the ranked corpus to the first
-language-model call, which emits a strictly typed JSON timeline of
-discoveries --- each with year, finding, method, journal, two-axis
-confidence (method tier $\times$ evidence preponderance), and supporting
-PMIDs. Genes returning zero discoveries from a non-empty corpus are
-re-run synchronously with a relaxed prompt that admits loss-of-function
-phenotypes alongside biochemical proof. \emph{Stage~2 (synthesis)}
-feeds the timeline \emph{alone} to a second, larger language-model
-call, which emits three artifacts: a declarative \texttt{open\_model}
+assembly)} uses PubMed E-utilities \citep{sayers2022eutils}
+title-restricted search across the canonical symbol plus HGNC aliases
+\citep{seal2023hgnc} (previous and current), augmented with
+bioRxiv/medRxiv preprints via Europe PMC \citep{europepmc2015}; abstracts
+are ranked peer-reviewed-first and then by NIH iCite citation count
+\citep{hutchins2016rcr}. \emph{Stage~1 (extraction)} feeds the ranked
+corpus to a smaller language model (Claude Sonnet~4.5 in the run reported
+here; \citealt{anthropic2025claude}), which emits a strictly typed JSON
+timeline of discoveries --- each with year, finding, method, journal,
+two-axis confidence (method tier $\times$ evidence preponderance), and
+supporting PMIDs. Genes returning zero discoveries from a non-empty corpus
+are re-run synchronously with a relaxed prompt that admits
+loss-of-function phenotypes alongside biochemical proof.
+\emph{Stage~2 (synthesis)} feeds the timeline \emph{alone} to a larger
+model (Claude Opus~4.5), which emits a declarative \texttt{open\_model}
 paragraph, a per-decision \texttt{teleology} block with explicit gaps,
 and a structured \texttt{mechanism\_profile} mapping the gene onto
 controlled vocabularies for molecular activity, localization, pathway,
 named complexes, and named partners. Stage~2's input is intentionally
 restricted to Stage~1's output, so the synthesis cannot draw on any
-literature beyond what the extraction stage admitted. A separate \texttt{prefetch\_data} bundle
-(UniProt, DepMap, OpenCell, HPA tissue specificity, HGNC, AlphaFold) is
+literature beyond what the extraction stage admitted. A separate
+\texttt{prefetch\_data} bundle (UniProt \citep{uniprot2023}, DepMap,
+OpenCell, HPA tissue specificity, HGNC \citep{seal2023hgnc}, AlphaFold) is
 attached to each record for the viewer but is \emph{never} shown to the
-LLM, so the narrative cannot paraphrase upstream databases.
-
-For genome-scale execution we chunk the HGNC universe into batches of
-$\le 2{,}000$ genes; Anthropic's batch payload limit at $\sim$256~MB
-constrains chunk size at the observed mean of $\sim$80~KB/gene of
-formatted prompt. Chunks run sequentially through prefetch $\rightarrow$
-Stage~1 batch $\rightarrow$ sync retry $\rightarrow$ Stage~2 batch
-$\rightarrow$ SQLite upsert. Prefetched corpora are disk-cached so partial
-reruns do not re-hit PubMed. Failures (NCBI 5xx, Stage~2 parse error) are
-logged per gene and the run continues. Costs reported here are at
-Anthropic's batch rate (50\% of on-demand).
+LLM, so the narrative cannot paraphrase upstream databases. Genome-scale
+execution, batch chunking, cost accounting, and incremental rerun
+mechanics are detailed in \cref{app:methods,app:cost}.
 
 %==============================================================
 \section{Results}
@@ -144,7 +145,7 @@ Anthropic's batch rate (50\% of on-demand).
     function-field length and Affinage \texttt{open\_model} length, one
     observation per gene; both axes log-scaled. (B) Per-gene comparison;
     each point is one of 19{,}291 annotated genes (subsampled for clarity),
-    dashed line is $y = x$. The shaded sand region (5{,}255 genes, 27\% of
+    dashed line is $y = x$. The shaded tan region (5{,}255 genes, 27\% of
     the genome) marks the coverage gap where UniProt has fewer than 200
     characters of curated function and Affinage produces $\ge$500
     characters of synthesized narrative. The red horizontal cluster
@@ -155,15 +156,12 @@ Anthropic's batch rate (50\% of on-demand).
 
 Affinage processed 19{,}291 of 19{,}296 HGNC protein-coding genes
 (99.97\%) on 2026-04-28/29 in $\sim$19~h wall time at \$0.2015 per gene
-mean (median \$0.186, p95 \$0.41). Five genes failed: three protocadherin
-cluster sentinels (\texttt{PCDHA@}, \texttt{PCDHB@}, \texttt{PCDHG@})
-violating Anthropic's \texttt{custom\_id} regex, and two transient NCBI
-5xx prefetch errors. The output database contains 259{,}165 mechanism
-discoveries (median 10 per gene, mean 13.4, max 67), 173{,}901 teleology
-statements, and 17{,}320 mechanism profiles (89.8\% of annotated genes).
-Of all discoveries, 79{,}212 (31\%) cite literature from 2020 or later
-(\cref{fig:recency}), indicating that the system is surfacing --- not just
-rehashing --- recent biology.
+mean (median \$0.186, p95 \$0.41). The output database contains 259{,}165
+mechanism discoveries (median 10 per gene, mean 13.4, max 67), 173{,}901
+teleology statements, and 17{,}320 mechanism profiles (89.8\% of
+annotated genes). Of all discoveries, 79{,}212 (31\%) cite literature
+from 2020 or later (\cref{app:fig:recency}), indicating that the system
+is surfacing --- not just rehashing --- recent biology.
 
 Of the annotated genes, 2{,}631 (13.6\%) have an empty UniProt function
 field and 5{,}047 (26.2\%) have fewer than 200 characters; for 5{,}255
@@ -178,119 +176,39 @@ $\sim$47~ch (\cref{fig:length}B, red) corresponds to 1{,}944 genes
 (10.1\%) for which Stage~1 returned zero discoveries: a literal
 placeholder string is written rather than synthesized text.
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig2_recency.png}
-  \caption{\textbf{Discovery year distribution.} All 259{,}165 mechanism
-    discoveries by publication year. Bars from 2020 onward (red) account
-    for 31\% of the timeline.}
-  \label{fig:recency}
-\end{figure}
-
 %==============================================================
-\section{Case studies}
+\section{Case study: INF2}
 %==============================================================
 
-\paragraph{INF2 (UniProt brevity vs.\ mechanistic depth).} UniProt's
-reviewed function for INF2 is 80 characters: \emph{``Severs actin filaments
-and accelerates their polymerization and depolymerization.''} The Affinage
-\texttt{open\_model} is 1{,}479 characters and synthesizes 41
-PMID-anchored discoveries spanning 2009--2026. The narrative resolves INF2
-as a multi-functional formin with two isoforms --- an ER-anchored CAAX
-form that drives Drp1-dependent mitochondrial fission at ER--mitochondria
-contact sites, and a non-CAAX form required for Golgi integrity ---
-activated by Ca$^{2+}$/calmodulin binding to its N-terminal helix and held
-autoinhibited by both monomeric-actin buffering through profilin/thymosin
-and a CAP/lysine-acetylated-actin complex engaging the DID. INF2
-cross-inhibits the mDia formins through direct DID--DAD contact, coupling
-its activation state to MRTF--SRF transcription, and stabilizes
+UniProt's reviewed function for INF2 is 80 characters: \emph{``Severs
+actin filaments and accelerates their polymerization and
+depolymerization''} --- a faithful summary of the original biochemical
+characterization \citep{chhabra2006inf2}. The Affinage \texttt{open\_model}
+is 1{,}479 characters and synthesizes 41 PMID-anchored discoveries
+spanning 2009--2026. The narrative resolves INF2 as a multi-functional
+formin with two isoforms --- an ER-anchored CAAX form that drives
+Drp1-dependent mitochondrial fission at ER--mitochondria contact sites
+\citep{korobova2013inf2}, and a non-CAAX form required for Golgi integrity
+--- activated by Ca$^{2+}$/calmodulin binding to its N-terminal helix and
+held autoinhibited by both monomeric-actin buffering through
+profilin/thymosin and a CAP/lysine-acetylated-actin complex engaging the
+DID. INF2 cross-inhibits the mDia formins through direct DID--DAD contact,
+coupling its activation state to MRTF--SRF transcription, and stabilizes
 detyrosinated microtubules via IQGAP1 scaffolding. The autosomal-dominant
-FSGS and Charcot-Marie-Tooth mutations clustered in the DID act through
-gain-of-function: they release autoinhibition, producing uncontrolled
-actin polymerization, MRTF-SRF reprogramming, and nephrin mistrafficking.
-None of this layered mechanism is present in the UniProt entry. The
-\texttt{teleology} layer flags the question each historical step was meant
-to answer and the questions that remained open --- the 2009 FSGS-linkage
-discovery, for example, is annotated with the gap \emph{``Functional proof
-that DID mutations cause gain-of-function (vs.\ loss-of-function) was not
-yet provided''} --- a gap that subsequent 2024--2025 entries explicitly
-resolve.
-
-\paragraph{VIRMA / KIAA1429 (recently deorphaned scaffold).} Of VIRMA's
-46 Affinage discoveries, 41 cite papers from 2020 or later, reflecting the
-post-2020 expansion of m6A-mRNA biology. UniProt's 682-character function
-entry correctly identifies VIRMA as a WMM complex component that recruits
-METTL3/METTL14 and biases m6A deposition to 3$'$UTRs near stop codons, but
-stops there. The Affinage \texttt{open\_model} adds the coupling between
-VIRMA-directed m6A deposition and alternative polyadenylation through
-direct association with CPSF5/CPSF6, the reader-interpretation layer in
-which YTHDF1/2, YTHDC1, IGF2BP2/3, HuR, and HNRNPC each impose distinct
-downstream fates on VIRMA-installed marks, a catalytic-independent
-RNA-stabilization activity of VIRMA itself, and three regulatory PTMs ---
-BRAF-mediated phosphorylation triggering cytoplasmic relocalization,
-TIP60-mediated acetylation, and AARS2-mediated lactylation at K1713 ---
-none of which are mentioned in the current UniProt entry. The recurring
-pattern is that \textbf{UniProt captures the validated core function as of
-its last curation}, while Affinage layers on the regulatory,
-substrate-specificity, partner, and PTM detail accumulated in mechanism
-papers since.
-
-\paragraph{Population view across deorphaning patterns.} The discovery
-timeline, journal annotation, and citation counts that Affinage assembles
-per gene make it possible to surface deorphan stories at scale. Two
-patterns recur: a recent \emph{Cell}/\emph{Nature}/\emph{Science} paper
-that names a previously placeholder-symbol gene as the molecular driver of
-a major pathway, and (harder to surface from any single ranking) an older
-or lower-impact-journal paper whose citation trajectory makes it
-foundational despite the venue. Because Affinage prioritizes by NIH iCite
-citation count rather than by journal name, both patterns appear in the
-discovery layer of the same database. The Nature 2019 paper that
-deorphaned \emph{AMID} (now \emph{AIFM2}) as a CoQ oxidoreductase and the
-parallel-to-GPX4 ferroptosis suppressor accumulated 2{,}919 iCite
-citations and ranks first in AIFM2's discovery corpus; the Nature 2018
-papers describing the shieldin complex co-deorphaned \emph{C20orf196}
-(now \emph{SHLD1}) and \emph{FAM35A} (now \emph{SHLD2}) as the
-53BP1-downstream end-protection complex that drives non-homologous
-end-joining over homologous recombination; and the Nature 2020 paper on
-the OMA1--DELE1--HRI pathway renamed \emph{KIAA0141} to \emph{DELE1} and
-assigned it the role of mitochondrial-stress relay activating the
-cytosolic integrated stress response. For the second pattern, the
-foundational paper for \emph{DGCR8} (formerly \emph{C22orf12}) is in
-\emph{Genes \& Development} 2004 (1{,}645 citations) --- not a journal
-that a journal-name filter would surface, but landmark for microRNA
-biogenesis.
-
-%==============================================================
-\section{Three readable layers}
-%==============================================================
-
-Each gene record exposes three layers a reader can navigate. The
-\texttt{open\_model} paragraph is the dense, declarative synthesis
-described above --- the closest analog to a UniProt function field, but
-with per-clause PMIDs and the recent biology integrated. The
-\texttt{teleology} block is a per-decision record of what each discovery
-established and what remained unresolved (\texttt{gaps}); in effect it is
-a structured study guide for each gene --- a sequence of resolved and
-open questions with the papers attached --- and we expect it to be useful
-both for graduate training and for prioritization of mechanistic
-experiments. The \texttt{mechanism\_profile} (\cref{fig:activity}) places
-each gene on controlled vocabularies: 17{,}320 of 19{,}291 genes (89.8\%)
-carry at least one molecular-activity term; the median gene has five
-named partners and at least one localization term. The vocabulary is
-GO-derived where appropriate but admits free-text where GO is too coarse,
-e.g. for specific kinase or E3-ligase activities. Genome-scale
-exploration of this layer --- clustering deorphans by partner-set
-overlap, asking which mechanism terms are over-represented in a
-screen-hit set --- is the natural next analysis.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig3_activities.png}
-  \caption{\textbf{Top molecular-activity assignments.} Counts of genes
-    receiving each top-12 GO-derived term across the 17{,}320 genes with
-    a structured mechanism profile.}
-  \label{fig:activity}
-\end{figure}
+FSGS and Charcot-Marie-Tooth mutations clustered in the DID
+\citep{brown2010inf2} act through gain-of-function: they release
+autoinhibition, producing uncontrolled actin polymerization, MRTF-SRF
+reprogramming, and nephrin mistrafficking. None of this layered mechanism
+is present in the UniProt entry. The \texttt{teleology} layer additionally
+flags the question each historical step was meant to answer and the
+questions that remained open: the 2009 FSGS-linkage discovery, for
+example, is annotated with the gap \emph{``Functional proof that DID
+mutations cause gain-of-function (vs.\ loss-of-function) was not yet
+provided''} --- a gap that subsequent 2024--2025 entries explicitly
+resolve. A second case study (VIRMA / KIAA1429), a population view across
+recently deorphaned genes, and a description of the
+\texttt{mechanism\_profile} layer are given in
+\cref{app:virma,app:population,app:layers}.
 
 %==============================================================
 \section{Concordance with UniProt}
@@ -304,67 +222,33 @@ screen-hit set --- is the natural next analysis.
     Green border marks the ``pure Affinage win'' cell (UniProt empty,
     Affinage produced a narrative). Red border marks the ``Affinage
     no-discovery despite UniProt rich'' cell --- 247 genes, 1.3\% of the
-    genome --- examined in the limitations. The middle column shows the
-    27 genes (0.14\%) for which Stage~2 emitted JSON that failed schema
-    validation; in those cases Stage~1's discovery timeline and the
-    structured mechanism profile are still saved, only the synthesized
-    narrative is replaced with a placeholder marker.}
+    genome --- examined in the limitations.}
   \label{fig:concordance}
 \end{figure}
 
 A direct cross-tabulation of the 19{,}291 annotated genes against
-UniProt's curated function field (\cref{fig:concordance}) bounds the
-resource's behavior against the field-standard reference. Joint coverage
---- both resources describe the gene --- accounts for 11{,}347 genes
-(58.8\%). Pure Affinage wins, where UniProt has nothing and Affinage
-produces a narrative, account for 1{,}666 genes (8.6\%). Affinage upgrades
-over a sparse UniProt entry add another 4{,}305 (22.3\%). Concordant
-orphans, where both agree the literature is thin, account for 961 genes
-(5.0\%). The cell that warrants direct examination is UniProt-rich and
-Affinage no-discovery: 247 genes, 1.3\% of the genome.
-
-We examined those 247 misses by inspecting Stage~1's raw output and the
-corresponding UniProt evidence basis. The dominant failure mode is
-upstream of the LLM: gene-symbol collision in PubMed title-search. CASP4
-carries the alias \texttt{TX} and its 100-paper corpus filled with
-``TX-TL E.~coli toolbox'' papers; ATP5IF1 carries the alias \texttt{IF1}
-and pulled in IP-10/IF receptor papers; ACOT8's previous symbol
-\texttt{PTE1} cross-talks with NAP-1 chemokine and C-Nap1 centrosomal
-literature. In each case Stage~1's raw output explicitly states
-\emph{``none of the 100 retrieved papers are about [gene]''} and
-correctly returns no discoveries --- Affinage's discipline is intact, but
-Stage~0 retrieval handed it a wrong corpus. At least 15\% of the 247
-misses are textually self-confirmed corpus-collision cases; 22\% carry an
-alias of four characters or fewer that is collision-susceptible. Of the
-remainder, 25 (10\%) correspond to UniProt entries flagged ``By
-similarity'' only --- the UniProt claim is itself an orthology prediction
-with no human evidence, and Affinage's silence is consistent with that.
-Eight more (3\%) are flagged ``Probable'' or ``May'' speculation. The
-defensible hard-miss floor --- UniProt cites PubMed mechanism evidence
-and Affinage failed to capture it --- is 44 genes (0.23\% of the genome).
-The fix in Stage~0 for v2 is straightforward: drop aliases shorter than
-five characters from the \texttt{[Title]} query, or post-filter retrieved
-papers by checking that the canonical symbol appears in the abstract.
-
-%==============================================================
-\section{Operating cost and incremental maintenance}
-%==============================================================
-
-The 2026-04-29 run used a smaller model for Stage~1 extraction (Claude
-Sonnet~4.6: 1.4~B input plus 195~M output tokens, \$1{,}146) and a
-larger model for Stage~2 synthesis (Claude Opus~4.6: 1.0~B input plus
-123~M output tokens, \$2{,}741), both at Anthropic batch rates (50\% of
-on-demand). The synthesis stage dominates spend ($\sim$70\%); per-gene
-cost scales with corpus richness, with the p95 gene at \$0.41.
-
-For ongoing maintenance, the pipeline supports an \texttt{--incremental}
-mode. On a rerun, a per-gene diff reads the prior record's PMID set,
-re-fetches the current PubMed corpus, and decides per gene whether to
-re-run: if no new PMIDs have appeared, the prior annotation is
-copied forward at zero LLM cost; if new PMIDs are present, the gene
-re-enters Stage~1 and Stage~2 with the full updated corpus. The expected
-steady-state cost of a quarterly rerun is therefore dominated by the
-small fraction of genes with genuinely new mechanism literature.
+UniProt's curated function field \citep{uniprot2023}
+(\cref{fig:concordance}) bounds the resource's behavior against the
+field-standard reference. Joint coverage --- both resources describe the
+gene --- accounts for 11{,}347 genes (58.8\%). Pure Affinage wins, where
+UniProt has nothing and Affinage produces a narrative, account for
+1{,}666 genes (8.6\%). Affinage upgrades over a sparse UniProt entry add
+another 4{,}305 (22.3\%). Concordant orphans, where both agree the
+literature is thin, account for 961 genes (5.0\%). The cell that warrants
+direct examination is UniProt-rich and Affinage no-discovery: 247 genes,
+1.3\% of the genome. We examined those 247 misses by inspecting Stage~1's
+raw output and the corresponding UniProt evidence basis. The dominant
+failure mode is upstream of the LLM: gene-symbol collision in PubMed
+title-search, in which short HGNC aliases (e.g.\ \texttt{TX} for CASP4,
+\texttt{IF1} for ATP5IF1, \texttt{PTE1} for ACOT8) match unrelated papers
+and crowd out the gene's own mechanism literature. Stage~1's raw output
+in those cases explicitly states that none of the retrieved papers are
+about the gene and correctly returns no discoveries --- Affinage's
+discipline is intact, but Stage~0 retrieval handed it a wrong corpus.
+After subtracting alias-collision cases and UniProt entries flagged as
+orthology-only or speculative, the defensible hard-miss floor is 44 genes
+(0.23\% of the genome). \cref{app:misses} gives the full breakdown and
+the Stage~0 fixes planned for v2.
 
 %==============================================================
 \section{Limitations}
@@ -376,19 +260,206 @@ methods, results, or supplement of a paper --- biochemical constants,
 specific mutant constructs, structural-model parameters --- is not
 directly visible to Stage~1, and Stage~2 cannot synthesize what Stage~1
 did not extract. Adding a full-text path through PMC OAI-PMH or a
-paywalled-text service is the most impactful direction for v2.
-\cref{tab:limits} quantifies the system's known failure modes on the
-2026-04-29 run.
+paywalled-text service is the most impactful direction for v2. We do not
+yet have a formal recall/precision evaluation against an expert-curated
+mechanism set; \cref{app:failures} quantifies the system's known failure
+modes on the 2026-04-29 run.
 
-\begin{table*}[t]
+%==============================================================
+\section*{Data and code availability}
+%==============================================================
+
+All 19{,}291 gene records are available as a SQLite store; a single-file
+HTML viewer renders the full database. Source code, the genome-scale
+orchestrator, and reproducible chunk lists are released with the paper.
+The run executed 2026-04-28/29 against the HGNC 2026-04 protein-coding
+snapshot and is reproducible with the released code under the same gene
+list and model identifiers (Sonnet 4.5, Opus 4.5).
+
+\bibliography{affinage}
+\bibliographystyle{icml2026}
+
+
+\appendix
+\onecolumn
+
+%==============================================================
+\section{Detailed pipeline mechanics}\label{app:methods}
+%==============================================================
+
+For genome-scale execution we chunk the HGNC universe \citep{seal2023hgnc}
+into batches of $\le 2{,}000$ genes; Anthropic's batch payload limit at
+$\sim$256~MB constrains chunk size at the observed mean of $\sim$80~KB/gene
+of formatted prompt. Chunks run sequentially through prefetch
+$\rightarrow$ Stage~1 batch $\rightarrow$ sync retry $\rightarrow$ Stage~2
+batch $\rightarrow$ SQLite upsert. Prefetched corpora are disk-cached so
+partial reruns do not re-hit PubMed \citep{sayers2022eutils}. Failures
+(NCBI 5xx, Stage~2 parse error) are logged per gene and the run continues.
+Costs reported here are at Anthropic's batch rate (50\% of on-demand;
+\citealt{anthropic2025claude}).
+
+Five genes failed in the 2026-04-28/29 run: three protocadherin cluster
+sentinels (\texttt{PCDHA@}, \texttt{PCDHB@}, \texttt{PCDHG@}) violating
+Anthropic's \texttt{custom\_id} regex, and two transient NCBI 5xx prefetch
+errors.
+
+%==============================================================
+\section{Discovery-year distribution}\label{app:recency}
+%==============================================================
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.6\linewidth]{../fig2_recency.png}
+  \caption{\textbf{Discovery year distribution.} All 259{,}165 mechanism
+    discoveries by publication year. Bars from 2020 onward (red) account
+    for 31\% of the timeline.}
+  \label{app:fig:recency}
+\end{figure}
+
+%==============================================================
+\section{Case study: VIRMA / KIAA1429}\label{app:virma}
+%==============================================================
+
+VIRMA / KIAA1429 is a textbook recently deorphaned scaffold. Of VIRMA's
+46 Affinage discoveries, 41 cite papers from 2020 or later, reflecting
+the post-2020 expansion of m6A-mRNA biology. UniProt's 682-character
+function entry correctly identifies VIRMA as a WMM complex component
+that recruits METTL3/METTL14 and biases m6A deposition to 3$'$UTRs near
+stop codons, but stops there. The Affinage \texttt{open\_model} adds
+the coupling between VIRMA-directed m6A deposition and alternative
+polyadenylation through direct association with CPSF5/CPSF6, the
+reader-interpretation layer in which YTHDF1/2, YTHDC1, IGF2BP2/3, HuR,
+and HNRNPC each impose distinct downstream fates on VIRMA-installed
+marks, a catalytic-independent RNA-stabilization activity of VIRMA
+itself, and three regulatory PTMs --- BRAF-mediated phosphorylation
+triggering cytoplasmic relocalization, TIP60-mediated acetylation, and
+AARS2-mediated lactylation at K1713 --- none of which are mentioned in
+the current UniProt entry. The recurring pattern is that
+\textbf{UniProt captures the validated core function as of its last
+curation}, while Affinage layers on the regulatory, substrate-specificity,
+partner, and PTM detail accumulated in mechanism papers since.
+
+%==============================================================
+\section{Population view across deorphaning patterns}\label{app:population}
+%==============================================================
+
+The discovery timeline, journal annotation, and citation counts that
+Affinage assembles per gene make it possible to surface deorphan stories
+at scale. Two patterns recur: a recent \emph{Cell}/\emph{Nature}/%
+\emph{Science} paper that names a previously placeholder-symbol gene as
+the molecular driver of a major pathway, and (harder to surface from any
+single ranking) an older or lower-impact-journal paper whose citation
+trajectory makes it foundational despite the venue. Because Affinage
+prioritizes by NIH iCite citation count \citep{hutchins2016rcr} rather
+than by journal name, both patterns appear in the discovery layer of the
+same database.
+
+The Nature 2019 paper that deorphaned \emph{AMID} (now \emph{AIFM2}) as a
+CoQ oxidoreductase and the parallel-to-GPX4 ferroptosis suppressor
+accumulated 2{,}919 iCite citations and ranks first in AIFM2's discovery
+corpus; the Nature 2018 papers describing the shieldin complex
+co-deorphaned \emph{C20orf196} (now \emph{SHLD1}) and \emph{FAM35A} (now
+\emph{SHLD2}) as the 53BP1-downstream end-protection complex that drives
+non-homologous end-joining over homologous recombination; and the
+Nature 2020 paper on the OMA1--DELE1--HRI pathway renamed
+\emph{KIAA0141} to \emph{DELE1} and assigned it the role of
+mitochondrial-stress relay activating the cytosolic integrated stress
+response. For the second pattern, the foundational paper for
+\emph{DGCR8} (formerly \emph{C22orf12}) is in \emph{Genes \& Development}
+2004 (1{,}645 citations) --- not a journal that a journal-name filter
+would surface, but landmark for microRNA biogenesis.
+
+%==============================================================
+\section{Three readable layers and the mechanism profile}\label{app:layers}
+%==============================================================
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.6\linewidth]{../fig3_activities.png}
+  \caption{\textbf{Top molecular-activity assignments.} Counts of genes
+    receiving each top-12 GO-derived term \citep{go2023} across the
+    17{,}320 genes with a structured mechanism profile.}
+  \label{app:fig:activity}
+\end{figure}
+
+Each gene record exposes three layers a reader can navigate. The
+\texttt{open\_model} paragraph is the dense, declarative synthesis
+described in the body --- the closest analog to a UniProt function field
+\citep{uniprot2023}, but with per-clause PMIDs and the recent biology
+integrated. The \texttt{teleology} block is a per-decision record of what
+each discovery established and what remained unresolved (\texttt{gaps});
+in effect it is a structured study guide for each gene --- a sequence of
+resolved and open questions with the papers attached --- and we expect it
+to be useful both for graduate training and for prioritization of
+mechanistic experiments. The \texttt{mechanism\_profile}
+(\cref{app:fig:activity}) places each gene on controlled vocabularies:
+17{,}320 of 19{,}291 genes (89.8\%) carry at least one molecular-activity
+term; the median gene has five named partners and at least one
+localization term. The vocabulary is GO-derived
+\citep{ashburner2000go,go2023} where appropriate but admits free-text
+where GO is too coarse, e.g.\ for specific kinase or E3-ligase activities.
+Genome-scale exploration of this layer --- clustering deorphans by
+partner-set overlap, asking which mechanism terms are over-represented in
+a screen-hit set --- is the natural next analysis.
+
+%==============================================================
+\section{Detailed analysis of the 247 hard misses}\label{app:misses}
+%==============================================================
+
+We examined the 247 genes for which UniProt provides a rich function field
+($\ge$200~ch) and Affinage Stage~1 returned zero discoveries by
+inspecting Stage~1's raw output and the corresponding UniProt evidence
+basis. The dominant failure mode is upstream of the LLM: gene-symbol
+collision in PubMed title-search. CASP4 carries the alias \texttt{TX}
+and its 100-paper corpus filled with ``TX-TL E.~coli toolbox'' papers;
+ATP5IF1 carries the alias \texttt{IF1} and pulled in IP-10/IF receptor
+papers; ACOT8's previous symbol \texttt{PTE1} cross-talks with NAP-1
+chemokine and C-Nap1 centrosomal literature. In each case Stage~1's raw
+output explicitly states \emph{``none of the 100 retrieved papers are
+about [gene]''} and correctly returns no discoveries. At least 15\% of
+the 247 misses are textually self-confirmed corpus-collision cases; 22\%
+carry an alias of four characters or fewer that is collision-susceptible.
+Of the remainder, 25 (10\%) correspond to UniProt entries flagged ``By
+similarity'' only --- the UniProt claim is itself an orthology prediction
+with no human evidence, and Affinage's silence is consistent with that.
+Eight more (3\%) are flagged ``Probable'' or ``May'' speculation. The
+defensible hard-miss floor --- UniProt cites PubMed mechanism evidence
+and Affinage failed to capture it --- is 44 genes (0.23\% of the genome).
+The fix in Stage~0 for v2 is straightforward: drop aliases shorter than
+five characters from the \texttt{[Title]} query, or post-filter retrieved
+papers by checking that the canonical symbol appears in the abstract.
+
+%==============================================================
+\section{Operating cost and incremental maintenance}\label{app:cost}
+%==============================================================
+
+The 2026-04-29 run used Claude Sonnet~4.5 in Stage~1 (1.4~B input plus
+195~M output tokens, \$1{,}146) and Claude Opus~4.5 in Stage~2 (1.0~B
+input plus 123~M output tokens, \$2{,}741) at Anthropic batch rates
+(50\% of on-demand; \citealt{anthropic2025claude}). The synthesis stage
+dominates spend ($\sim$70\%); per-gene cost scales with corpus richness,
+with the p95 gene at \$0.41.
+
+For ongoing maintenance, the pipeline supports an \texttt{--incremental}
+mode. On a rerun, a per-gene diff reads the prior record's PMID set,
+re-fetches the current PubMed corpus, and decides per gene whether to
+re-run: if no new PMIDs have appeared, the prior annotation is copied
+forward at zero LLM cost; if new PMIDs are present, the gene re-enters
+Stage~1 and Stage~2 with the full updated corpus. The expected
+steady-state cost of a quarterly rerun is therefore dominated by the
+small fraction of genes with genuinely new mechanism literature.
+
+%==============================================================
+\section{Quantified failure modes}\label{app:failures}
+%==============================================================
+
+\begin{table}[h]
   \caption{\textbf{Quantified failure modes on the 2026-04-29 run.}
     The ``hard miss'' row is the floor estimate of the 247-cell
     UniProt-rich, Affinage no-discovery population
     (\cref{fig:concordance}) after subtracting alias-collision cases
-    and UniProt entries flagged as orthology-only or speculative.
-    Stage~2 schema-validation failures are reported in
-    \cref{fig:concordance}.}
-  \label{tab:limits}
+    and UniProt entries flagged as orthology-only or speculative.}
+  \label{app:tab:limits}
   \vskip 0.05in
   \centering
   \footnotesize
@@ -404,6 +475,8 @@ paywalled-text service is the most impactful direction for v2.
       & Genes carrying any $\le$4-character alias; superset of the above.\\
     Hard miss vs.\ PubMed-cited UniProt & 44 (0.23\%)
       & UniProt cites PubMed mechanism; Stage~1 still returned zero discoveries after the relaxed retry.\\
+    Stage~2 schema-validation failure & 27 (0.14\%)
+      & Opus emitted JSON that failed schema validation; the discovery timeline and structured mechanism profile are still saved, only the synthesized narrative is replaced with a placeholder.\\
     Cluster-sentinel exclusion & 3 (0.02\%)
       & The three protocadherin cluster sentinels violate the batch \texttt{custom\_id} regex.\\
     Title-restricted recall & gene-dependent
@@ -412,10 +485,10 @@ paywalled-text service is the most impactful direction for v2.
       & No formal recall/precision evaluation against an expert-curated set yet.\\
     \bottomrule
   \end{tabular}
-\end{table*}
+\end{table}
 
 %==============================================================
-\section{Resource highlights}
+\section{Resource highlights and outlook}\label{app:resource}
 %==============================================================
 
 Three genome-scale derivatives fall out of the run that we expect to be
@@ -429,26 +502,11 @@ gene; ranking genes by gap count, gap recency, or gap subject (substrate?
 structure? KO phenotype?) yields a per-gene experiment-prioritization
 signal not available from any static database. The discovery year
 distribution and per-paper journal annotation make it possible to surface
-at scale the two deorphan patterns described above using citation count
-rather than journal name as the ranking key. For ongoing applications,
-Affinage outputs are already in flight as a uniform per-gene context for
-functional-genomics screen interpretation, replacing per-gene UniProt
-paraphrasing in downstream LLM pipelines, and as a deorphan-gene
-prioritization layer.
-
-%==============================================================
-\section*{Data and code availability}
-%==============================================================
-
-All 19{,}291 gene records are available as a SQLite store; a single-file
-HTML viewer renders the full database. Source code, the genome-scale
-orchestrator, and reproducible chunk lists are released with the paper.
-The run executed 2026-04-28/29 against the HGNC 2026-04 protein-coding
-snapshot and is reproducible with the released code under the same
-gene list and model identifiers (Sonnet 4.6, Opus 4.6).
-
-% \nocite{*}
-% \bibliography{example_paper}
-% \bibliographystyle{icml2026}
+at scale the two deorphan patterns described in \cref{app:population}
+using citation count rather than journal name as the ranking key. For
+ongoing applications, Affinage outputs are already in flight as a uniform
+per-gene context for functional-genomics screen interpretation, replacing
+per-gene UniProt paraphrasing in downstream LLM pipelines, and as a
+deorphan-gene prioritization layer.
 
 \end{document}
