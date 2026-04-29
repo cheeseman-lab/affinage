@@ -10,7 +10,6 @@ import csv
 import io
 import logging
 import os
-import time
 import zipfile
 from pathlib import Path
 
@@ -38,6 +37,11 @@ OC_INTERACTOME_URL = (
     "/master/data/ppi_analysis/clustering/oc_interactions_stoich_weighted.csv"
 )
 OC_TOTAL_PROTEINS = 1310  # proteins profiled in OpenCell
+# OpenCell /api/lines returns all tagged cell lines. We use it to map
+# gene symbol → cell_line_id so the viewer can link to /target/CID{id:06d},
+# which is the SPA's real target-detail route. The other public endpoints
+# (/gene/:ensg, /search/:term) route to less-populated pages.
+OC_LINES_API_URL = "https://opencell.sf.czbiohub.org/api/lines"
 
 # Human Protein Atlas — full proteinatlas TSV (subcellular + RNA tissue specificity + synonyms)
 HPA_FULL_URL = "https://www.proteinatlas.org/download/proteinatlas.tsv.zip"
@@ -45,8 +49,6 @@ HPA_FULL_URL = "https://www.proteinatlas.org/download/proteinatlas.tsv.zip"
 # NCBI E-utilities — OMIM gene lookup (free, no key required; 3 req/s limit)
 NCBI_ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 NCBI_ESUMMARY_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
-NCBI_LAST_CALL: list[float] = [0.0]
-NCBI_MIN_INTERVAL = 0.35  # seconds between NCBI calls
 
 # HGNC REST API — gene aliases and previous symbols (free, no auth)
 HGNC_FETCH_URL = "https://rest.genenames.org/fetch/symbol/{symbol}"
@@ -68,6 +70,8 @@ class _RunCache:
     depmap_essentials: set[str] | None = None
     depmap_scores: dict[str, dict] | None = None              # gene -> {n_dependent, n_total, ...}
     oc_loc: dict[str, list[tuple[str, int]]] | None = None    # gene -> [(compartment, grade)]
+    oc_ensg: dict[str, str] | None = None                     # gene -> ENSG id (for /gene/ route)
+    oc_cid: dict[str, str] | None = None                      # gene -> "CIDnnnnnn" (for /target/ route)
     oc_ppi: dict[str, list[tuple[str, float]]] | None = None  # gene -> [(partner, stoich)]
     hpa_loc: dict[str, dict] | None = None                    # gene -> {reliability, locations}
     omim: dict[str, list[tuple[str, str]]] = {}               # gene -> [(mim_id, title)]
@@ -216,10 +220,12 @@ def _load_opencell() -> None:
     logger.info("Loading OpenCell data...")
     text = _download_cached(OC_LOCALIZATION_URL, "opencell_localization.csv")
     loc: dict[str, list[tuple[str, int]]] = {}
+    ensg: dict[str, str] = {}
     for line in text.strip().splitlines()[1:]:  # skip header
         parts = line.split(",")
         if len(parts) < 4:
             continue
+        ensg_id = parts[0].strip()
         gene = parts[1].strip().upper()
         compartment = parts[2].strip()
         try:
@@ -227,7 +233,10 @@ def _load_opencell() -> None:
         except ValueError:
             grade = 0
         loc.setdefault(gene, []).append((compartment, grade))
+        if ensg_id and gene not in ensg:
+            ensg[gene] = ensg_id
     _cache.oc_loc = loc
+    _cache.oc_ensg = ensg
 
     # --- Interactome ---
     text2 = _download_cached(OC_INTERACTOME_URL, "opencell_interactome.csv", timeout=60)
@@ -255,7 +264,25 @@ def _load_opencell() -> None:
     _cache.oc_ppi = ppi
 
     profiled = len(_cache.oc_loc)
-    logger.info(f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data")
+
+    # --- Cell-line IDs (for /target/CID... URLs) ---
+    try:
+        import json as _json
+        lines_text = _download_cached(OC_LINES_API_URL, "opencell_lines.json", timeout=60)
+        lines = _json.loads(lines_text)
+        cid_map: dict[str, str] = {}
+        for entry in lines:
+            meta = (entry or {}).get("metadata") or {}
+            target = (meta.get("target_name") or "").strip().upper()
+            cid_int = meta.get("cell_line_id")
+            if target and cid_int is not None:
+                cid_map.setdefault(target, f"CID{int(cid_int):06d}")
+        _cache.oc_cid = cid_map
+        logger.info(f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data, {len(cid_map)} with CIDs")
+    except Exception as e:
+        logger.warning(f"OpenCell /api/lines fetch failed: {e} — /target/ URLs unavailable")
+        _cache.oc_cid = {}
+        logger.info(f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data")
 
 
 def _load_hpa() -> None:
@@ -329,12 +356,7 @@ def _load_hpa() -> None:
     )
 
 
-def _ncbi_sleep() -> None:
-    """Respect NCBI rate limit: max 3 requests/second without API key."""
-    elapsed = time.time() - NCBI_LAST_CALL[0]
-    if elapsed < NCBI_MIN_INTERVAL:
-        time.sleep(NCBI_MIN_INTERVAL - elapsed)
-    NCBI_LAST_CALL[0] = time.time()
+from ._ncbi import throttle as _ncbi_sleep  # shared global throttle
 
 
 def _fetch_omim_for_gene(gene: str) -> list[tuple[str, str]]:
@@ -497,12 +519,15 @@ def _fetch_uniprot(gene: str) -> dict:
                 alt_names.append(v)
 
     # Parse function and localization from comments
-    function_text = ""
+    function_parts = []
     subcellular = ""
     for comment in entry.get("comments", []):
         if comment.get("commentType") == "FUNCTION":
             texts = comment.get("texts", [])
-            function_text = " ".join(t.get("value", "") for t in texts if t.get("value"))
+            for t in texts:
+                v = t.get("value", "")
+                if v:
+                    function_parts.append(v)
         elif comment.get("commentType") == "SUBCELLULAR LOCATION":
             locs = comment.get("subcellularLocations", [])
             subcellular = "; ".join(
@@ -510,6 +535,7 @@ def _fetch_uniprot(gene: str) -> dict:
                 for loc in locs
                 if loc.get("location", {}).get("value")
             )
+    function_text = " ".join(function_parts)
 
     seq = entry.get("sequence", {})
     result = {
@@ -551,10 +577,14 @@ def _hpa_structured(gene: str) -> dict:
     }
 
 
-def fetch_gene_context_structured(gene: str) -> dict:
+def fetch_viewer_bundle(gene: str) -> dict:
     """
-    Return raw structured prefetch data for a gene as a dict.
-    Used by the HTML viewer to render data directly without going through LLM text.
+    Return the viewer bundle for a gene as a dict.
+
+    This is a pure data payload consumed by the HTML viewer and stored in
+    GeneRecord.prefetch_data. The LLM pipeline (Stage 1 / Stage 2) does NOT
+    see this data. New viewer fields can be added freely without widening
+    any prompt or invalidating cached LLM outputs.
     """
     gene = gene.upper()
     _ensure_loaded()
@@ -598,15 +628,33 @@ def fetch_gene_context_structured(gene: str) -> dict:
             "dependency_fraction": scores["dependency_fraction"],
         })
 
+    uniprot = _fetch_uniprot(gene)
+    accession = uniprot.get("accession", "")
+
+    # OpenCell SPA routes, in preference order:
+    #   1. /target/CID{id:06d} — the real target-detail page (profiled proteins)
+    #   2. /gene/{ENSG}         — gene-level page (less populated)
+    #   3. /search/{term}        — free-text landing (ungraceful fallback)
+    oc_cid = (_cache.oc_cid or {}).get(oc_sym or "", "") if oc_sym else ""
+    oc_ensg = (_cache.oc_ensg or {}).get(oc_sym or "", "") if oc_sym else ""
+    if oc_cid:
+        oc_url = f"https://opencell.sf.czbiohub.org/target/{oc_cid}"
+    elif oc_ensg:
+        oc_url = f"https://opencell.sf.czbiohub.org/gene/{oc_ensg}"
+    else:
+        oc_url = f"https://opencell.sf.czbiohub.org/search/{oc_sym or gene}"
+
     return {
-        "uniprot": _fetch_uniprot(gene),
+        "uniprot": uniprot,
         "depmap": depmap_dict,
         "opencell": {
             "profiled": bool(loc_entries),
             "resolved_as": oc_sym if (oc_sym and oc_status != "canonical") else "",
+            "ensg_id": oc_ensg,
+            "cell_line_id": oc_cid,
             "localizations": [{"compartment": c, "grade": g} for c, g in loc_entries],
             "interactors": [{"gene": p, "stoichiometry": s} for p, s in ppi_entries],
-            "url": f"https://opencell.sf.czbiohub.org/gene/{oc_sym or gene}",
+            "url": oc_url,
             "total_profiled": OC_TOTAL_PROTEINS,
         },
         "omim": [
@@ -615,152 +663,148 @@ def fetch_gene_context_structured(gene: str) -> dict:
         ],
         "hpa": _hpa_structured(gene),
         "hgnc": _fetch_hgnc_aliases(gene),
+        "alphafold": _fetch_alphafold(accession) if accession else {},
+        "mouse_models": _mouse_model_links(gene),
+        "sequence": _sequence_links(accession) if accession else {},
     }
 
 
-def fetch_gene_context(gene: str) -> str:
-    """
-    Return a pre-fetched context string for a gene to inject into the annotation prompt.
+# Back-compat alias — remove after downstream callers are updated.
+fetch_gene_context_structured = fetch_viewer_bundle
 
-    Downloads data on first call (in-memory for this run). Subsequent calls are instant.
+
+# ---------------------------------------------------------------------------
+# Viewer-only augmentations (never seen by LLM stages)
+# ---------------------------------------------------------------------------
+
+AF_PREDICTION_URL = "https://alphafold.ebi.ac.uk/api/prediction/{acc}"
+TED_SUMMARY_URL = "https://ted.cathdb.info/api/v1/uniprot/summary/{acc}"
+
+
+def _fetch_alphafold(accession: str) -> dict:
+    """
+    Fetch AlphaFold model metadata + TED/CATH domain annotations for a UniProt
+    accession.
+
+    Returns {accession, domains: [{cath_id, chopping, consensus_level, plddt,
+    start, end}], model_url, pae_url, viewer_url}. Empty domains list is
+    normal for small / disordered proteins.
+
+    - Model metadata: `alphafold.ebi.ac.uk/api/prediction/{acc}` (AlphaFold DB).
+    - Domain annotations: TED (The Encyclopedia of Domains), CATH-labelled
+      structural domains derived from AlphaFold predictions. TED is what
+      powers the "Domains" tab on the AlphaFold DB website.
+
+    Cached per accession under .cache/alphafold/{ACCESSION}.json.
+    """
+    accession = (accession or "").upper()
+    if not accession:
+        return {}
+
+    cache_path = CACHE_DIR / "alphafold" / f"{accession}.json"
+    if cache_path.exists():
+        try:
+            import json as _json
+            return _json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    result: dict = {
+        "accession": accession,
+        "domains": [],
+        "viewer_url": f"https://alphafold.ebi.ac.uk/entry/{accession}",
+        "model_url": "",
+        "pae_url": "",
+        "plddt_mean": None,
+    }
+
+    # 1) AlphaFold DB model metadata
+    try:
+        resp = requests.get(
+            AF_PREDICTION_URL.format(acc=accession),
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if isinstance(payload, list) and payload:
+            payload = payload[0]
+        if isinstance(payload, dict):
+            result["model_url"] = payload.get("cifUrl") or payload.get("pdbUrl") or ""
+            result["pae_url"] = payload.get("paeImageUrl") or ""
+            result["plddt_mean"] = payload.get("globalMetricValue")
+    except Exception as e:
+        logger.warning(f"AlphaFold prediction fetch failed for {accession}: {e}")
+
+    # 2) TED / CATH domain annotations
+    try:
+        resp = requests.get(
+            TED_SUMMARY_URL.format(acc=accession),
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        ted_data = resp.json().get("data", []) or []
+        for dom in ted_data:
+            chopping = dom.get("chopping") or ""
+            # Parse first segment of chopping ("143-367" or "709-730_770-879_..." ) for a start/end hint
+            start, end = None, None
+            if chopping:
+                first_seg = chopping.split("_")[0]
+                last_seg = chopping.split("_")[-1]
+                try:
+                    start = int(first_seg.split("-")[0])
+                    end = int(last_seg.split("-")[-1])
+                except (ValueError, IndexError):
+                    pass
+            result["domains"].append({
+                "cath_id": dom.get("cath_label", ""),
+                "chopping": chopping,
+                "consensus_level": dom.get("consensus_level", ""),
+                "plddt": dom.get("plddt"),
+                "start": start,
+                "end": end,
+            })
+    except Exception as e:
+        logger.warning(f"TED domain fetch failed for {accession}: {e}")
+
+    # Cache
+    try:
+        import json as _json
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(_json.dumps(result, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+    return result
+
+
+def _mouse_model_links(gene: str) -> dict:
+    """
+    Return MGI + JAX portal links for a gene symbol.
+
+    No API call — just deterministic URL construction. Users follow the links
+    to MGI / JAX directly for knockout phenotypes, strain availability, etc.
     """
     gene = gene.upper()
-    _ensure_loaded()
+    return {
+        "mgi_url": f"https://www.informatics.jax.org/marker/summary?nomen={gene}",
+        "jax_strain_url": f"https://www.jax.org/strain/search?query={gene}",
+    }
 
-    lines: list[str] = []
 
-    # --- UniProt ---
-    uniprot = _fetch_uniprot(gene)
-    if uniprot.get("accession"):
-        lines.append(
-            f"[UniProt] {gene}: {uniprot['full_name']} ({uniprot['accession']}). "
-            f"{uniprot['length_aa']} aa, {uniprot['mass_kda']} kDa."
-        )
-        if uniprot.get("function"):
-            lines.append(f"[UniProt] Function: {uniprot['function']}")
-        if uniprot.get("subcellular_location"):
-            lines.append(f"[UniProt] Location: {uniprot['subcellular_location']}")
-        lines.append(f"  UniProt entry: {uniprot['url']}")
-    else:
-        lines.append(f"[UniProt] {gene}: no reviewed Swiss-Prot entry found.")
+def _sequence_links(accession: str) -> dict:
+    """
+    Return UniProt FASTA + AlphaFold viewer links for an accession.
 
-    # --- DepMap (alias-aware) ---
-    assert _cache.depmap_essentials is not None
-    assert _cache.depmap_scores is not None
-    dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_scores)
-    if dm_sym is None:
-        dm_sym, dm_status = _resolve_symbol(gene, _cache.depmap_essentials)
-    dm_display = f"{dm_sym} ({dm_status} of {gene})" if dm_sym and dm_status != "canonical" else gene
-
-    if dm_sym and dm_sym in _cache.depmap_scores:
-        scores = _cache.depmap_scores[dm_sym]
-        n_dep = scores["n_dependent"]
-        n_tot = scores["n_total"]
-        frac_pct = round(scores["dependency_fraction"] * 100, 1)
-        classification = scores["classification"]
-        depmap_str = (
-            f"[DepMap] {dm_display}: {classification.upper()} "
-            f"({n_dep}/{n_tot} cell lines dependent, {frac_pct}%)."
-        )
-    elif dm_sym and dm_sym in _cache.depmap_essentials:
-        depmap_str = (
-            f"[DepMap] {dm_display}: COMMON ESSENTIAL gene "
-            f"(present in the pan-essential list across cancer cell lines)."
-        )
-    else:
-        depmap_str = (
-            f"[DepMap] {gene}: no dependency data available "
-            f"(not present in the DepMap Chronos summary; may be absent from CRISPR guide library)."
-        )
-    lines.append(depmap_str)
-    lines.append(f"  DepMap portal: https://depmap.org/portal/gene/{dm_sym or gene}")
-
-    # --- OpenCell (alias-aware) ---
-    assert _cache.oc_loc is not None
-    assert _cache.oc_ppi is not None
-    oc_sym, oc_status = _resolve_symbol(gene, _cache.oc_loc)
-    ppi_sym, _ = _resolve_symbol(gene, _cache.oc_ppi)
-    loc_entries = _cache.oc_loc.get(oc_sym, []) if oc_sym else []
-    ppi_entries = _cache.oc_ppi.get(ppi_sym, []) if ppi_sym else []
-    oc_display = f"{oc_sym} ({oc_status} of {gene})" if oc_sym and oc_status != "canonical" else gene
-
-    if loc_entries:
-        sorted_loc = sorted(loc_entries, key=lambda x: x[1], reverse=True)
-        compartments = ", ".join(f"{c} (grade {g})" for c, g in sorted_loc)
-        lines.append(f"[OpenCell] {oc_display} localization: {compartments}.")
-    else:
-        lines.append(
-            f"[OpenCell] {gene}: not profiled in OpenCell "
-            f"({OC_TOTAL_PROTEINS} proteins were tagged; this gene was not among them)."
-        )
-
-    if ppi_entries:
-        top = ppi_entries[:10]
-        partners = ", ".join(f"{p} (stoich={s:.1f})" for p, s in top)
-        lines.append(f"[OpenCell] {oc_display} top interactors: {partners}.")
-    elif loc_entries:
-        lines.append(f"[OpenCell] {oc_display}: no interaction partners detected in OpenCell IP-MS data.")
-
-    lines.append(f"  OpenCell entry: https://opencell.sf.czbiohub.org/gene/{oc_sym or gene}")
-
-    # --- HPA (subcellular + RNA tissue specificity, alias-aware) ---
-    assert _cache.hpa_loc is not None
-    hpa_sym, hpa_status = _resolve_symbol(gene, _cache.hpa_loc)
-    hpa_entry = _cache.hpa_loc.get(hpa_sym, {}) if hpa_sym else {}
-    hpa_display = f"{hpa_sym} ({hpa_status} of {gene})" if hpa_sym and hpa_status != "canonical" else gene
-
-    if hpa_entry:
-        locs = hpa_entry.get("locations", [])
-        if locs:
-            loc_str = "; ".join(
-                f'{loc["location"]} ({loc["reliability"]})' for loc in locs[:8]
-            )
-            lines.append(f"[HPA] {hpa_display} subcellular localization: {loc_str}.")
-        spec = hpa_entry.get("tissue_specificity", "")
-        dist = hpa_entry.get("tissue_distribution", "")
-        driving = hpa_entry.get("driving_tissues", [])
-        if spec:
-            parts = [f"tissue specificity: {spec}"]
-            if dist:
-                parts.append(f"distribution: {dist}")
-            if driving:
-                t_str = ", ".join(f'{t["tissue"]} ({t["ntpm"]:.1f} nTPM)' for t in driving[:5])
-                parts.append(f"driving tissues: {t_str}")
-            lines.append(
-                f"[HPA] {hpa_display} RNA expression (consensus over HPA + GTEx + FANTOM5) — "
-                + "; ".join(parts) + "."
-            )
-    else:
-        lines.append(f"[HPA] {gene}: not in HPA dataset.")
-    lines.append(f"  HPA entry: https://www.proteinatlas.org/search/{hpa_sym or gene}")
-
-    # --- OMIM ---
-    omim_entries = _fetch_omim_for_gene(gene)
-    if omim_entries:
-        for mim_id, title in omim_entries:
-            lines.append(f"[OMIM] {gene}: {title} (MIM {mim_id}). Entry: https://www.omim.org/entry/{mim_id}")
-    else:
-        lines.append(
-            f"[OMIM] {gene}: no OMIM entry found via NCBI search. "
-            f"Note: absence from OMIM does NOT rule out disease relevance — "
-            f"reason from biology and assign a disease_confidence level."
-        )
-
-    # --- HGNC aliases ---
-    hgnc = _fetch_hgnc_aliases(gene)
-    all_aliases = hgnc["prev_symbol"] + hgnc["alias_symbol"]
-    if all_aliases:
-        prev = hgnc["prev_symbol"]
-        curr_alias = hgnc["alias_symbol"]
-        parts = []
-        if prev:
-            parts.append(f"previous symbols: {', '.join(prev)}")
-        if curr_alias:
-            parts.append(f"current aliases: {', '.join(curr_alias)}")
-        lines.append(
-            f"[HGNC] {gene} nomenclature — {'; '.join(parts)}. "
-            f"IMPORTANT: older mechanistic papers may be indexed under these names. "
-            f"Search using previous/alias symbols if canonical symbol returns no mechanistic results."
-        )
-
-    return "\n".join(lines)
+    No extra HTTP call — just URL templates.
+    """
+    accession = (accession or "").upper()
+    if not accession:
+        return {}
+    return {
+        "accession": accession,
+        "fasta_url": f"https://rest.uniprot.org/uniprotkb/{accession}.fasta",
+        "uniprot_url": f"https://www.uniprot.org/uniprotkb/{accession}/entry",
+        "alphafold_viewer_url": f"https://alphafold.ebi.ac.uk/entry/{accession}",
+    }

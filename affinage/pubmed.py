@@ -9,40 +9,56 @@ All calls are free (no API key required, 3 req/s rate limit).
 from __future__ import annotations
 
 import logging
-import time
+import os
 import xml.etree.ElementTree as ET
 
 import requests
+
+from ._ncbi import throttle as _ncbi_sleep
+
+
+def _ncbi_params(**kw) -> dict:
+    """Base params for NCBI E-utilities calls — attach api_key if NCBI_API_KEY is set."""
+    key = os.environ.get("NCBI_API_KEY", "")
+    if key:
+        kw["api_key"] = key
+    return kw
 
 logger = logging.getLogger(__name__)
 
 ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 EUROPEPMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
-RATE_LIMIT_SLEEP = 0.35  # 3 req/sec without API key
 EFETCH_BATCH = 200
 
 
-def _ncbi_sleep():
-    time.sleep(RATE_LIMIT_SLEEP)
+_BIO_FILTER = (
+    "(protein[tiab] OR gene[tiab] OR cell[tiab] OR RNA[tiab] OR DNA[tiab] "
+    "OR enzyme[tiab] OR mutation[tiab] OR kinase[tiab] OR pathway[tiab] "
+    "OR receptor[tiab] OR chromosome[tiab] OR expression[tiab])"
+)
 
 
 def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list[str]:
     """Search PubMed for gene/aliases in title. Returns list of PMIDs.
 
-    Uses [Title] field for precision. Falls back to [Title/Abstract] if
-    fewer than 10 results (poorly characterized genes).
+    Uses [Title] field for precision. Does NOT filter on organism — model
+    organism ortholog studies (yeast Cdc20, Xenopus Plx1, Drosophila polo)
+    are load-bearing mechanism papers. Distinguishing orthologs from
+    cross-kingdom symbol collisions is Stage 1's responsibility.
+    Falls back to [Title/Abstract] if fewer than 10 results.
     """
     terms = [gene] + aliases[:5]
     title_parts = [f"{t}[Title]" for t in terms]
-    query = f"({' OR '.join(title_parts)}) AND hasabstract"
+    query = f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
 
     logger.info(f"PubMed search: {query}")
 
+    _ncbi_sleep()
     resp = requests.get(
         ESEARCH_URL,
-        params={"db": "pubmed", "term": query, "retmax": max_results, "retmode": "json",
-                "sort": "relevance"},
+        params=_ncbi_params(db="pubmed", term=query, retmax=max_results, retmode="json",
+                            sort="relevance"),
         timeout=30,
     )
     resp.raise_for_status()
@@ -56,14 +72,14 @@ def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list
     if len(pmids) < 10:
         _ncbi_sleep()
         ta_parts = [f"{t}[Title/Abstract]" for t in terms]
-        query_broad = f"({' OR '.join(ta_parts)}) AND hasabstract"
+        query_broad = f"({' OR '.join(ta_parts)}) AND hasabstract AND {_BIO_FILTER}"
         resp2 = requests.get(
             ESEARCH_URL,
-            params={
-                "db": "pubmed", "term": query_broad,
-                "retmax": min(100, max_results), "retmode": "json",
-                "sort": "relevance",
-            },
+            params=_ncbi_params(
+                db="pubmed", term=query_broad,
+                retmax=min(100, max_results), retmode="json",
+                sort="relevance",
+            ),
             timeout=30,
         )
         resp2.raise_for_status()
@@ -92,18 +108,17 @@ def fetch_abstracts(pmids: list[str]) -> list[dict]:
 
     for i in range(0, len(pmids), EFETCH_BATCH):
         batch = pmids[i:i + EFETCH_BATCH]
-        if i > 0:
-            _ncbi_sleep()
+        _ncbi_sleep()
 
         try:
             resp = requests.get(
                 EFETCH_URL,
-                params={
-                    "db": "pubmed",
-                    "id": ",".join(batch),
-                    "rettype": "xml",
-                    "retmode": "xml",
-                },
+                params=_ncbi_params(
+                    db="pubmed",
+                    id=",".join(batch),
+                    rettype="xml",
+                    retmode="xml",
+                ),
                 timeout=60,
             )
             resp.raise_for_status()
@@ -318,7 +333,7 @@ _NOISE_PATTERNS = [
     "cancer microenvironment",
 ]
 
-CORPUS_MAX = 75  # max papers passed to Stage 1
+CORPUS_MAX = 100  # max papers passed to Stage 1
 
 
 def _is_noise_paper(paper: dict) -> bool:
@@ -341,11 +356,9 @@ def fetch_papers_pubmed(
 
     # 1. Search PubMed
     pmids = search_pubmed(gene, aliases)
-    _ncbi_sleep()
 
     # 2. Fetch abstracts
     papers = fetch_abstracts(pmids)
-    _ncbi_sleep()
 
     # 3. Citation counts + ranking
     paper_pmids = [p["pmid"] for p in papers if p.get("pmid")]

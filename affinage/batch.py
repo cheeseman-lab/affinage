@@ -11,8 +11,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+# Anthropic batch custom_id pattern. Gene symbols that violate it (e.g. cluster
+# sentinels like PCDHA@) are skipped with a warning at submit time.
+_CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 import anthropic
 from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
@@ -21,10 +27,10 @@ from anthropic.types.messages.batch_create_params import Request
 from .annotate import PRICING, _parse_timeline, mine_timeline
 from .annotate import SYSTEM_PROMPT as STAGE1_PROMPT
 from .fetch import fetch_papers, format_corpus, rank_papers
-from .prefetch import fetch_gene_context, fetch_gene_context_structured
+from .prefetch import fetch_viewer_bundle
 from .schemas import GeneRecord, Narrative, Timeline
 from .synthesize import SYSTEM_PROMPT as STAGE2_PROMPT
-from .synthesize import _parse_narrative
+from .synthesize import _parse_narrative, format_timeline_for_synthesis, validate_mechanism_profile
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +45,13 @@ BATCH_DISCOUNT = 0.5
 # ---------------------------------------------------------------------------
 
 def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
-    """Prefetch all data for one gene. Returns the prep dict."""
+    """Prefetch all data for one gene. Returns the prep dict.
+
+    prefetch_data is the viewer bundle — stored on the record, rendered in the
+    viewer, and NEVER shown to the LLM. No prefetch_context text field anymore.
+    """
     gene = gene.upper()
-    prefetch_data = fetch_gene_context_structured(gene)
-    prefetch_context = fetch_gene_context(gene)
+    prefetch_data = fetch_viewer_bundle(gene)
 
     aliases = (
         prefetch_data.get("hgnc", {}).get("alias_symbol", []) +
@@ -70,7 +79,6 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
     return {
         "gene": gene,
         "prefetch_data": prefetch_data,
-        "prefetch_context": prefetch_context,
         "corpus": corpus,
         "corpus_meta": corpus_meta,
         "n_papers": len(papers),
@@ -78,27 +86,69 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
     }
 
 
-def prefetch_all(genes: list[str], source: str = "pubmed") -> dict[str, Path]:
+def prefetch_all(
+    genes: list[str],
+    source: str = "pubmed",
+    max_workers: int = 4,
+) -> dict[str, Path]:
     """
-    Sequential prefetch for all genes. Saves prep JSON per gene to disk.
-    Sequential to avoid rate limits on PubMed/Paperclip and NCBI.
-    Returns {gene: prep_path}.
+    Parallel prefetch for all genes. Saves prep JSON per gene to disk.
+    Uses a ThreadPoolExecutor; NCBI rate limit is enforced by the shared
+    throttle in affinage._ncbi. Returns {gene: prep_path}.
     """
     PREP_DIR.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]
     results: dict[str, Path] = {}
 
-    logger.info(f"Prefetching {len(genes)} genes sequentially (source={source})...")
-    for i, gene in enumerate(genes, 1):
+    # Reuse existing prep JSONs on disk — _prefetch_one_gene re-hits PubMed
+    # every call, so the cache here saves real HTTP work after a partial run.
+    cached: list[str] = []
+    todo: list[str] = []
+    for gene in genes:
+        path = PREP_DIR / f"{gene}.json"
+        if path.exists() and path.stat().st_size > 0:
+            results[gene] = path
+            cached.append(gene)
+        else:
+            todo.append(gene)
+    if cached:
+        logger.info(
+            f"Reusing {len(cached)} existing prep JSONs from {PREP_DIR} "
+            f"({len(todo)} genes still to fetch)"
+        )
+
+    if not todo:
+        logger.info(f"Prefetch complete: {len(results)}/{len(genes)} genes ready (all cached)")
+        return results
+
+    logger.info(
+        f"Prefetching {len(todo)} genes in parallel "
+        f"(workers={max_workers}, source={source})..."
+    )
+
+    def _run(gene: str) -> tuple[str, dict | None, Exception | None]:
         try:
-            prep = _prefetch_one_gene(gene, source=source)
+            return gene, _prefetch_one_gene(gene, source=source), None
+        except Exception as e:
+            return gene, None, e
+
+    n_done = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futures = {ex.submit(_run, g): g for g in todo}
+        for fut in as_completed(futures):
+            gene, prep, err = fut.result()
+            n_done += 1
+            if err is not None or prep is None:
+                logger.error(f"  [{n_done}/{len(todo)}] {gene}: prefetch failed — {err}")
+                continue
             path = PREP_DIR / f"{gene}.json"
             with open(path, "w") as f:
                 json.dump(prep, f)
             results[gene] = path
-            logger.info(f"  [{i}/{len(genes)}] {gene}: {prep['n_papers']} papers, {prep['n_pmids']} PMIDs")
-        except Exception as e:
-            logger.error(f"  [{i}/{len(genes)}] {gene}: prefetch failed — {e}")
+            logger.info(
+                f"  [{n_done}/{len(todo)}] {gene}: "
+                f"{prep['n_papers']} papers, {prep['n_pmids']} PMIDs"
+            )
 
     logger.info(f"Prefetch complete: {len(results)}/{len(genes)} genes ready")
     return results
@@ -119,11 +169,14 @@ def submit_stage1_batch(
     client = anthropic.Anthropic(api_key=key)
 
     requests_list = []
+    skipped_bad_id = []
     for gene, path in sorted(prep_paths.items()):
+        if not _CUSTOM_ID_RE.match(gene):
+            skipped_bad_id.append(gene)
+            continue
         prep = json.loads(path.read_text())
         user_prompt = (
             f"Gene: {gene}\n\n"
-            f"PRE-FETCHED METADATA:\n{prep['prefetch_context']}\n\n"
             f"{prep['corpus']}\n\n"
             f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
         )
@@ -137,6 +190,11 @@ def submit_stage1_batch(
             ),
         ))
 
+    if skipped_bad_id:
+        logger.warning(
+            f"Stage 1 skipped {len(skipped_bad_id)} genes whose symbols violate "
+            f"Anthropic custom_id pattern [a-zA-Z0-9_-]{{1,64}}: {skipped_bad_id}"
+        )
     logger.info(f"Submitting Stage 1 batch: {len(requests_list)} genes, model={model}")
     batch = client.messages.batches.create(requests=requests_list)
     logger.info(f"Stage 1 batch submitted: {batch.id}")
@@ -157,20 +215,17 @@ def submit_stage2_batch(
     requests_list = []
     skipped_no_evidence = []
     for gene, (timeline, _raw, _usage) in sorted(stage1_results.items()):
-        prep = json.loads(prep_paths[gene].read_text())
-
         if len(timeline.discoveries) == 0:
             skipped_no_evidence.append(gene)
             continue
 
-        timeline_json = timeline.model_dump_json(indent=2)
-        prefetch_summary = json.dumps(prep["prefetch_data"], indent=2)
+        timeline_json = format_timeline_for_synthesis(timeline)
 
         user_prompt = (
             f"Gene: {gene}\n\n"
-            f"DISCOVERY TIMELINE:\n{timeline_json}\n\n"
-            f"DATABASE CONTEXT:\n{prefetch_summary}\n\n"
-            f"Produce the open_model and teleology. Return JSON only."
+            f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
+            f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
+            f"Produce the open_model, teleology, and mechanism_profile. Return JSON only."
         )
         requests_list.append(Request(
             custom_id=gene,
@@ -291,7 +346,6 @@ def retry_zero_discoveries(
         try:
             timeline, sync_cost, raw = mine_timeline(
                 gene=gene, corpus=relaxed_corpus,
-                prefetch_context=prep["prefetch_context"],
                 model=model, max_tokens=max_tokens,
             )
             if len(timeline.discoveries) > 0:
@@ -316,8 +370,12 @@ def collect_stage2_results(
     batch_id: str,
     model: str = "claude-opus-4-6",
     api_key: str | None = None,
+    stage1_results: dict[str, tuple[Timeline, str, dict]] | None = None,
 ) -> dict[str, tuple[Narrative, str, dict]]:
     """Collect Stage 2 batch results.
+
+    If stage1_results is provided, mechanism_profile is validated against each
+    gene's Timeline (drops terms with out-of-range supporting_discovery_ids).
 
     Returns {gene: (Narrative, raw_text, usage_dict)}.
     """
@@ -330,7 +388,8 @@ def collect_stage2_results(
         if item.result.type == "succeeded":
             msg = item.result.message
             raw = "".join(b.text for b in msg.content if hasattr(b, "text"))
-            narrative = _parse_narrative(raw, gene)
+            timeline = stage1_results.get(gene, (None,))[0] if stage1_results else None
+            narrative = _parse_narrative(raw, gene, timeline=timeline)
             usage = {
                 "model": model,
                 "input_tokens": msg.usage.input_tokens,

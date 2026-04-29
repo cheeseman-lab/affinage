@@ -84,15 +84,17 @@ def main():
     if args.poll_s2:
         print(f"Resuming Stage 2 polling: {args.poll_s2}")
         poll_batch(args.poll_s2)
-        s2_results = collect_stage2_results(args.poll_s2)
         if args.s1:
             s1_results = collect_stage1_results(args.s1)
+            s2_results = collect_stage2_results(args.poll_s2, stage1_results=s1_results)
             from affinage.batch import PREP_DIR
             prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
             records = assemble_records(s1_results, s2_results, prep_paths, args.s1, args.poll_s2)
             _save_records(records)
             _print_cost_summary(records)
+            _rebuild_indexes()
         else:
+            s2_results = collect_stage2_results(args.poll_s2)
             print(f"Stage 2 complete: {len(s2_results)} genes. Use --s1 to assemble records.")
         return
 
@@ -106,10 +108,11 @@ def main():
         s2_id = submit_stage2_batch(s1_results, prep_paths)
         print(f"Stage 2 batch: {s2_id}. Polling...")
         poll_batch(s2_id)
-        s2_results = collect_stage2_results(s2_id)
+        s2_results = collect_stage2_results(s2_id, stage1_results=s1_results)
         records = assemble_records(s1_results, s2_results, prep_paths, args.poll_s1, s2_id)
         _save_records(records)
         _print_cost_summary(records)
+        _rebuild_indexes()
         return
 
     if not genes:
@@ -183,7 +186,7 @@ def main():
     print(f"Stage 2 batch: {s2_id}")
     print("Polling...")
     poll_batch(s2_id)
-    s2_results = collect_stage2_results(s2_id)
+    s2_results = collect_stage2_results(s2_id, stage1_results=s1_results)
     print(f"Stage 2 complete: {len(s2_results)} genes\n")
 
     # Assemble new records + merge with skipped
@@ -192,7 +195,20 @@ def main():
     _save_records(all_records_to_save)
     _print_cost_summary(new_records)  # cost only for genes that actually ran
 
+    _rebuild_indexes()
     _build_viewer()
+
+
+def _rebuild_indexes() -> None:
+    """Materialize derived index tables from raw JSON columns. Idempotent."""
+    try:
+        import subprocess
+        subprocess.run(
+            [sys.executable, str(Path(__file__).parent / "rebuild_indexes.py")],
+            check=True,
+        )
+    except Exception as e:
+        print(f"WARN: rebuild_indexes failed: {e}")
 
 
 def _build_viewer() -> None:
