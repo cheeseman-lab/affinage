@@ -14,6 +14,7 @@ def load_records(db_path: Path | None = None) -> list[dict]:
     """Load all GeneRecords from the SQLite database."""
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from affinage.db import get_all_records, init_db
+
     db_path = db_path or (RESULTS_DIR / "affinage.db")
     init_db(db_path)
     records = get_all_records(db_path)
@@ -50,20 +51,20 @@ def _linkify_pmids(text: str) -> str:
 
     # Replace PMID:xxx patterns (inside or outside brackets)
     escaped = re.sub(
-        r'PMID:(\d+)',
+        r"PMID:(\d+)",
         lambda m: f'<a href="https://pubmed.ncbi.nlm.nih.gov/{m.group(1)}" target="_blank" class="pmid-link">PMID:{m.group(1)}</a>',
         escaped,
     )
     # Replace PMCxxx patterns
     escaped = re.sub(
-        r'PMC(\d+)',
+        r"PMC(\d+)",
         lambda m: f'<a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{m.group(1)}/" target="_blank" class="pmid-link">PMC{m.group(1)}</a>',
         escaped,
     )
     # Strip brackets around linked refs: [<a>...</a>, <a>...</a>] or [<a>...</a>; <a>...</a>]
     escaped = re.sub(
-        r'\[(<a [^>]+>[^<]+</a>(?:[,;]\s*<a [^>]+>[^<]+</a>)*)\]',
-        lambda m: '(' + m.group(1) + ')',
+        r"\[(<a [^>]+>[^<]+</a>(?:[,;]\s*<a [^>]+>[^<]+</a>)*)\]",
+        lambda m: "(" + m.group(1) + ")",
         escaped,
     )
     return escaped
@@ -97,6 +98,7 @@ def _build_url_lookup(corpus_meta: list[dict]) -> dict[str, str]:
 # Component builders
 # ---------------------------------------------------------------------------
 
+
 def _db_grid(gene: str, prefetch: dict) -> str:
     dm = prefetch.get("depmap", {})
     dm_url = dm.get("url", f"https://depmap.org/portal/gene/{gene}")
@@ -108,8 +110,10 @@ def _db_grid(gene: str, prefetch: dict) -> str:
         n_dep = dm.get("n_dependent_lines", 0)
         n_tot = dm.get("n_total_lines", 0)
         frac = round(n_dep / n_tot * 100, 1) if n_tot else 0
-        dm_cls = "essential" if classification == "Common Essential" else (
-            "selective" if classification == "Strongly Selective" else "nonessential"
+        dm_cls = (
+            "essential"
+            if classification == "Common Essential"
+            else ("selective" if classification == "Strongly Selective" else "nonessential")
         )
         dm_html = f'<span class="dep-badge dep-{dm_cls}">{classification}</span><span class="dep-stat">{n_dep}/{n_tot} lines ({frac}%)</span>'
     else:
@@ -131,7 +135,9 @@ def _db_grid(gene: str, prefetch: dict) -> str:
                 f'<span class="ppi-tag" title="stoich {e["stoichiometry"]:.1f}">{e["gene"]}</span>'
                 for e in interactors
             )
-            oc_body = f'{locs}<div class="ppi-row"><span class="ppi-label">IP-MS</span>{ppi_tags}</div>'
+            oc_body = (
+                f'{locs}<div class="ppi-row"><span class="ppi-label">IP-MS</span>{ppi_tags}</div>'
+            )
         else:
             oc_body = locs
     else:
@@ -160,7 +166,8 @@ def _db_grid(gene: str, prefetch: dict) -> str:
                 title_short = title_short[:46].rstrip() + "…"
             title_html = (
                 f' <span class="omim-title" title="{escape(title_full)}">{escape(title_short)}</span>'
-                if title_short else ""
+                if title_short
+                else ""
             )
             items.append(
                 f'<div class="omim-row"><a href="{e["url"]}" target="_blank" '
@@ -182,9 +189,11 @@ def _db_grid(gene: str, prefetch: dict) -> str:
             "Low tissue specificity": "low",
             "Not detected": "none",
         }.get(spec, "low")
-        chip = f'<span class="spec-tag spec-{spec_cls}" title="{escape(dist)}">{escape(spec)}</span>'
+        chip = (
+            f'<span class="spec-tag spec-{spec_cls}" title="{escape(dist)}">{escape(spec)}</span>'
+        )
         if driving:
-            top = ", ".join(f'{escape(t["tissue"])} ({t["ntpm"]:.0f})' for t in driving[:3])
+            top = ", ".join(f"{escape(t['tissue'])} ({t['ntpm']:.0f})" for t in driving[:3])
             expr_body = f'{chip}<div class="spec-sub">{top}</div>'
         elif dist:
             expr_body = f'{chip}<div class="spec-sub">{escape(dist)}</div>'
@@ -202,10 +211,12 @@ def _db_grid(gene: str, prefetch: dict) -> str:
         dom_tags = ""
         for d in af_domains[:6]:
             cath = escape(d.get("cath_id", "") or "domain")
-            chopping = d.get("chopping") or f'{d.get("start","")}-{d.get("end","")}'
+            chopping = d.get("chopping") or f"{d.get('start', '')}-{d.get('end', '')}"
             consensus = escape(d.get("consensus_level", ""))
             plddt = d.get("plddt", "?")
-            tip = f'CATH {cath} — residues {escape(chopping)} (consensus {consensus}, pLDDT {plddt})'
+            tip = (
+                f"CATH {cath} — residues {escape(chopping)} (consensus {consensus}, pLDDT {plddt})"
+            )
             dom_tags += f'<span class="loc-tag" title="{tip}">{cath}</span>'
         af_body_main = dom_tags
     elif af_viewer:
@@ -217,10 +228,12 @@ def _db_grid(gene: str, prefetch: dict) -> str:
         af_body = af_body_main + af_sub
     else:
         af_body = af_body_main
-    af_ext = f'<a href="{af_viewer}" target="_blank" class="db-ext">&#x2197;</a>' if af_viewer else ""
+    af_ext = (
+        f'<a href="{af_viewer}" target="_blank" class="db-ext">&#x2197;</a>' if af_viewer else ""
+    )
 
     return f"""<div class="db-grid">
-      <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release","")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
+      <div class="db-cell"><div class="db-head">DepMap <span class="db-sub">{dm.get("release", "")}</span><a href="{dm_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{dm_html}</div></div>
       <div class="db-cell"><div class="db-head">OpenCell<a href="{oc_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{oc_body}</div></div>
       <div class="db-cell"><div class="db-head">HPA<a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{hpa_locs}</div></div>
       <div class="db-cell"><div class="db-head">Expression <span class="db-sub">HPA consensus</span><a href="{hpa_url}" target="_blank" class="db-ext">&#x2197;</a></div><div class="db-body">{expr_body}</div></div>
@@ -247,22 +260,34 @@ def _link_strip(gene: str, prefetch: dict) -> str:
 
     links: list[str] = []
     if acc:
-        links.append(f'<a href="https://www.uniprot.org/uniprotkb/{acc}/entry" target="_blank" class="link-pill">UniProt <span class="pill-arrow">&#x2197;</span></a>')
+        links.append(
+            f'<a href="https://www.uniprot.org/uniprotkb/{acc}/entry" target="_blank" class="link-pill">UniProt <span class="pill-arrow">&#x2197;</span></a>'
+        )
     if af_url:
-        links.append(f'<a href="{af_url}" target="_blank" class="link-pill">AlphaFold <span class="pill-arrow">&#x2197;</span></a>')
+        links.append(
+            f'<a href="{af_url}" target="_blank" class="link-pill">AlphaFold <span class="pill-arrow">&#x2197;</span></a>'
+        )
     if fasta:
-        links.append(f'<a href="{fasta}" target="_blank" class="link-pill">FASTA <span class="pill-arrow">&#x2197;</span></a>')
+        links.append(
+            f'<a href="{fasta}" target="_blank" class="link-pill">FASTA <span class="pill-arrow">&#x2197;</span></a>'
+        )
     if mgi:
-        links.append(f'<a href="{mgi}" target="_blank" class="link-pill">MGI <span class="pill-arrow">&#x2197;</span></a>')
+        links.append(
+            f'<a href="{mgi}" target="_blank" class="link-pill">MGI <span class="pill-arrow">&#x2197;</span></a>'
+        )
     if jax:
-        links.append(f'<a href="{jax}" target="_blank" class="link-pill">JAX strains <span class="pill-arrow">&#x2197;</span></a>')
+        links.append(
+            f'<a href="{jax}" target="_blank" class="link-pill">JAX strains <span class="pill-arrow">&#x2197;</span></a>'
+        )
 
     if not links:
         return ""
     return f'<div class="link-strip">{" ".join(links)}</div>'
 
 
-def _evidence_table(discoveries: list[dict], cite_lookup: dict[str, int], url_lookup: dict[str, str] | None = None) -> str:
+def _evidence_table(
+    discoveries: list[dict], cite_lookup: dict[str, int], url_lookup: dict[str, str] | None = None
+) -> str:
     """Unified evidence table: discoveries sorted by year with citation counts."""
     if not discoveries:
         return '<p class="empty-note">No mechanistic discoveries extracted from the literature.</p>'
@@ -280,7 +305,11 @@ def _evidence_table(discoveries: list[dict], cite_lookup: dict[str, int], url_lo
 
         # Citation count: max across cited PMIDs
         cites = max((cite_lookup.get(p, 0) for p in pmids), default=0) if pmids else 0
-        cite_cell = f'<span class="cite-num">{cites}</span>' if cites > 0 else '<span class="cite-num zero">0</span>'
+        cite_cell = (
+            f'<span class="cite-num">{cites}</span>'
+            if cites > 0
+            else '<span class="cite-num zero">0</span>'
+        )
 
         pmid_links = " ".join(_make_ref_link(p, url_lookup) for p in pmids)
         if not pmid_links and is_pre:
@@ -323,13 +352,13 @@ def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = 
         gaps = step.get("gaps", [])
         yr = f'<span class="t-year">{year}</span>' if year else '<span class="t-year open">?</span>'
         refs = " ".join(_make_ref_link(p, url_lookup) for p in pmids)
-        gap_items = "".join(f'<li>{escape(g)}</li>' for g in gaps)
+        gap_items = "".join(f"<li>{escape(g)}</li>" for g in gaps)
         gaps_block = f'<ul class="t-gaps">{gap_items}</ul>' if gap_items else ""
         steps += f"""<div class="t-step c-{conf.lower()}">
           <div class="t-marker">{yr}<span class="t-conf c-{conf.lower()}">{conf[0]}</span></div>
           <div class="t-content">
             <div class="t-claim">{claim}</div>
-            <div class="t-evidence">{evidence}{f' [{refs}]' if refs else ''}</div>
+            <div class="t-evidence">{evidence}{f" [{refs}]" if refs else ""}</div>
             {gaps_block}
           </div>
         </div>"""
@@ -338,15 +367,19 @@ def _teleology_block(teleology: list[dict], url_lookup: dict[str, str] | None = 
     gaps_html = ""
     for step in gap_steps:
         all_gaps = ([step.get("claim", "")] if step.get("claim") else []) + step.get("gaps", [])
-        gap_items = "".join(f'<li>{escape(g)}</li>' for g in all_gaps if g)
+        gap_items = "".join(f"<li>{escape(g)}</li>" for g in all_gaps if g)
         if gap_items:
             gaps_html += f'<ul class="open-questions">{gap_items}</ul>'
 
     gaps_section = (
-        f'<details class="hood-section">'
-        f'<summary class="hood-head">Open Questions <span class="hood-note">Derived from database context, not from papers</span></summary>'
-        f'{gaps_html}</details>'
-    ) if gaps_html else ""
+        (
+            f'<details class="hood-section">'
+            f'<summary class="hood-head">Open Questions <span class="hood-note">Derived from database context, not from papers</span></summary>'
+            f"{gaps_html}</details>"
+        )
+        if gaps_html
+        else ""
+    )
 
     n_steps = len(evidence_steps)
     return f"""<details class="hood-section">
@@ -374,7 +407,13 @@ def _corpus_block(corpus_meta: list[dict]) -> str:
         pre_tag = ' <span class="pre-tag">preprint</span>' if is_pre else ""
         paper_url = p.get("url", "")
         paper_urls = {pmid: paper_url, pid: paper_url} if paper_url else {}
-        ref = _make_ref_link(pmid, paper_urls) if pmid else _make_ref_link(pid, paper_urls) if pid else ""
+        ref = (
+            _make_ref_link(pmid, paper_urls)
+            if pmid
+            else _make_ref_link(pid, paper_urls)
+            if pid
+            else ""
+        )
         rows += f'<tr><td class="ev-year">{date}</td><td>{title}{pre_tag}</td><td class="ev-cite"><span class="cite-num">{cites}</span></td><td class="ev-refs">{ref}</td></tr>'
 
     return f"""<details class="hood-section">
@@ -406,6 +445,7 @@ def _raw_output_block(stage1_raw: str, stage2_raw: str) -> str:
 # Main builder
 # ---------------------------------------------------------------------------
 
+
 def build_html(records: list[dict]) -> str:
     sidebar_items = ""
     for r in records:
@@ -435,8 +475,16 @@ def build_html(records: list[dict]) -> str:
         discoveries = tl.get("discoveries", [])
         teleology = narr.get("teleology", [])
 
-        up_link = f'<a href="https://www.uniprot.org/uniprot/{uniprot_id}" target="_blank" class="head-link">{uniprot_id}</a>' if uniprot_id else ""
-        cost_badge = f'<span class="cost-pip" title="Stage 1 + Stage 2 batch cost">${total_usd:.3f}</span>' if total_usd else ""
+        up_link = (
+            f'<a href="https://www.uniprot.org/uniprot/{uniprot_id}" target="_blank" class="head-link">{uniprot_id}</a>'
+            if uniprot_id
+            else ""
+        )
+        cost_badge = (
+            f'<span class="cost-pip" title="Stage 1 + Stage 2 batch cost">${total_usd:.3f}</span>'
+            if total_usd
+            else ""
+        )
 
         # UniProt function text (from prefetch cache — already fetched in pipeline)
         up_fn = up.get("function", "")
@@ -448,15 +496,17 @@ def build_html(records: list[dict]) -> str:
                 f'<div class="up-fn">'
                 f'<span class="fn-tag">UniProt</span> '
                 f'<span class="up-fn-short">{short}&hellip; '
-                f'<button class="up-expand-btn" onclick="this.closest(\'.up-fn\').classList.toggle(\'up-expanded\')">show more</button>'
-                f'</span>'
+                f"<button class=\"up-expand-btn\" onclick=\"this.closest('.up-fn').classList.toggle('up-expanded')\">show more</button>"
+                f"</span>"
                 f'<span class="up-fn-full">{full} '
-                f'<button class="up-expand-btn" onclick="this.closest(\'.up-fn\').classList.toggle(\'up-expanded\')">show less</button>'
-                f'</span>'
-                f'</div>'
+                f"<button class=\"up-expand-btn\" onclick=\"this.closest('.up-fn').classList.toggle('up-expanded')\">show less</button>"
+                f"</span>"
+                f"</div>"
             )
         elif up_fn:
-            up_block = f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>'
+            up_block = (
+                f'<div class="up-fn"><span class="fn-tag">UniProt</span> {escape(up_fn)}</div>'
+            )
         else:
             up_block = '<div class="up-fn up-fn-missing"><span class="fn-tag">UniProt</span> <em>No functional annotation in UniProt.</em></div>'
 
@@ -465,7 +515,7 @@ def build_html(records: list[dict]) -> str:
         url_lookup = _build_url_lookup(corpus_meta)
 
         # Metadata line
-        meta_bits = [f'{length_aa} aa &middot; {mass_kda} kDa']
+        meta_bits = [f"{length_aa} aa &middot; {mass_kda} kDa"]
         if location:
             meta_bits.append(escape(location))
         if aliases_str:
@@ -480,7 +530,7 @@ def build_html(records: list[dict]) -> str:
         </div>
         <div class="top-right">{cost_badge}{up_link}</div>
       </header>
-      <div class="card-meta">{' &ensp;|&ensp; '.join(meta_bits)}</div>
+      <div class="card-meta">{" &ensp;|&ensp; ".join(meta_bits)}</div>
 
       {_link_strip(gene, prefetch)}
       {_db_grid(gene, prefetch)}
@@ -955,13 +1005,23 @@ cards.forEach(c => obs.observe(c));
 def main():
     import argparse
     from datetime import datetime
+
     parser = argparse.ArgumentParser(description="Build static HTML viewer from affinage DB")
-    parser.add_argument("--db", type=Path, default=RESULTS_DIR / "affinage.db",
-                        help="Path to affinage.db (default: results/affinage.db)")
-    parser.add_argument("--out", type=Path, default=None,
-                        help="Output HTML path (default: results/viewer.html, also writes a timestamped copy)")
-    parser.add_argument("--title", default=None,
-                        help="Override document <title> (useful for A/B compares)")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=RESULTS_DIR / "affinage.db",
+        help="Path to affinage.db (default: results/affinage.db)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: results/viewer.html, also writes a timestamped copy)",
+    )
+    parser.add_argument(
+        "--title", default=None, help="Override document <title> (useful for A/B compares)"
+    )
     args = parser.parse_args()
 
     print("Loading gene records...")
@@ -973,7 +1033,9 @@ def main():
     html = build_html(records)
     if args.title:
         # Swap the <title> tag so browser tabs are distinguishable in A/B viewing
-        html = re.sub(r'<title>[^<]*</title>', f'<title>{escape(args.title)}</title>', html, count=1)
+        html = re.sub(
+            r"<title>[^<]*</title>", f"<title>{escape(args.title)}</title>", html, count=1
+        )
     RESULTS_DIR.mkdir(exist_ok=True)
     out = args.out or (RESULTS_DIR / "viewer.html")
     out.write_text(html, encoding="utf-8")

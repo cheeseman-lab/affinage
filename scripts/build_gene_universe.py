@@ -25,13 +25,15 @@ from affinage.genes import GENES_CACHE_PATH, get_protein_coding_genes
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build / refresh the HGNC protein-coding gene list")
+    parser = argparse.ArgumentParser(
+        description="Build / refresh the HGNC protein-coding gene list"
+    )
     parser.add_argument("--force", action="store_true", help="Re-download even if cache is fresh")
     args = parser.parse_args()
 
     genes = get_protein_coding_genes(force=args.force)
 
-    print(f"\nHGNC protein-coding gene universe")
+    print("\nHGNC protein-coding gene universe")
     print(f"  Genes : {len(genes):,}")
     print(f"  Cache : {GENES_CACHE_PATH}")
     print(f"  Sample: {', '.join(genes[:5])} ... {', '.join(genes[-5:])}")

@@ -18,3 +18,11 @@ CLAUDE.md
 docs/superpowers/
 docs/paperclip.md
 *_Function_Summary.md
+
+# LaTeX build artifacts
+paper/icml2026/affinage.aux
+paper/icml2026/affinage.bbl
+paper/icml2026/affinage.blg
+paper/icml2026/affinage.out
+paper/icml2026/affinage.pdf
+paper/icml2026/affinage.docx

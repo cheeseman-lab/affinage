@@ -58,8 +58,11 @@ def get_depmap_downloads():
 def resolve_url(downloads, filename, release):
     """Resolve a download URL from the portal API response."""
     entry = next(
-        (t for t in downloads["table"]
-         if t["fileName"] == filename and t["releaseName"] == release),
+        (
+            t
+            for t in downloads["table"]
+            if t["fileName"] == filename and t["releaseName"] == release
+        ),
         None,
     )
     if entry is None:
@@ -89,7 +92,9 @@ def download_file(url, path):
                 downloaded += len(chunk)
                 if total and downloaded % (50 * 1024 * 1024) < 128 * 1024:
                     pct = 100 * downloaded / total
-                    print(f"    {downloaded / (1024**2):.0f} / {total / (1024**2):.0f} MB ({pct:.0f}%)")
+                    print(
+                        f"    {downloaded / (1024**2):.0f} / {total / (1024**2):.0f} MB ({pct:.0f}%)"
+                    )
     print(f"    Done ({os.path.getsize(path) / (1024**2):.1f} MB)")
     return path
 
@@ -104,7 +109,7 @@ def classify_strongly_selective(df, lr_threshold=100.0, min_obs=50):
     n = len(df.columns)
     for i, gene in enumerate(df.columns):
         if (i + 1) % 4000 == 0:
-            print(f"  {i+1}/{n} ...")
+            print(f"  {i + 1}/{n} ...")
         vals = df[gene].dropna().values
         if len(vals) < min_obs:
             results[gene] = False
@@ -134,8 +139,9 @@ def main():
         description="DepMap gene essentiality — portal-matching classifications"
     )
     parser.add_argument("--release", help="DepMap release name (default: latest)")
-    parser.add_argument("--skip-selective", action="store_true",
-                        help="Skip strongly selective (saves minutes)")
+    parser.add_argument(
+        "--skip-selective", action="store_true", help="Skip strongly selective (saves minutes)"
+    )
     parser.add_argument("--cache-dir", default=CACHE_DIR)
     args = parser.parse_args()
     cache_dir = os.path.abspath(args.cache_dir)
@@ -191,17 +197,19 @@ def main():
     n_obs = dep[genes].notna().sum(axis=0)
     n_dependent = (dep[genes] > 0.5).sum(axis=0)
 
-    summary = pd.DataFrame({
-        "gene": genes,
-        "mean_chronos": effect[genes].mean(axis=0).values,
-        "median_chronos": effect[genes].median(axis=0).values,
-        "std_chronos": effect[genes].std(axis=0).values,
-        "n_cell_lines": n_obs.values,
-        "n_dependent": n_dependent.values,
-        "dependency_fraction": n_dependent.values / n_obs.values,
-        "common_essential": [g in ce_genes for g in genes],
-        "strongly_selective": [is_ss.get(g, False) for g in genes],
-    })
+    summary = pd.DataFrame(
+        {
+            "gene": genes,
+            "mean_chronos": effect[genes].mean(axis=0).values,
+            "median_chronos": effect[genes].median(axis=0).values,
+            "std_chronos": effect[genes].std(axis=0).values,
+            "n_cell_lines": n_obs.values,
+            "n_dependent": n_dependent.values,
+            "dependency_fraction": n_dependent.values / n_obs.values,
+            "common_essential": [g in ce_genes for g in genes],
+            "strongly_selective": [is_ss.get(g, False) for g in genes],
+        }
+    )
 
     def label(row):
         tags = []
@@ -217,7 +225,6 @@ def main():
 
     print(f"\nWrote {len(summary)} genes -> {out_path}")
     print(f"\n{summary.classification.value_counts().to_string()}")
-
 
 
 if __name__ == "__main__":

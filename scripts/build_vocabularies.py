@@ -24,7 +24,6 @@ import argparse
 import io
 import json
 import os
-import sys
 import zipfile
 
 import requests
@@ -34,7 +33,9 @@ CACHE_DIR = os.path.join(os.path.dirname(__file__), os.pardir, ".cache", "vocabu
 
 GOSLIM_URL = "http://current.geneontology.org/ontology/subsets/goslim_generic.json"
 REACTOME_TOPLEVEL_URL = "https://reactome.org/ContentService/data/pathways/top/9606"
-CORUM_URL = "https://mips.helmholtz-muenchen.de/corum/download/releases/current/humanComplexes.txt.zip"
+CORUM_URL = (
+    "https://mips.helmholtz-muenchen.de/corum/download/releases/current/humanComplexes.txt.zip"
+)
 
 # GO MF slim: take all goslim_generic MF terms except the most general parent
 # ("catalytic activity" — its children are separately represented and more informative).
@@ -51,7 +52,7 @@ def fetch_json(url: str, timeout: int = 60, retries: int = 3):
         except (requests.RequestException, ValueError) as e:
             last_err = e
             if attempt < retries - 1:
-                print(f"    attempt {attempt+1} failed ({e}); retrying...")
+                print(f"    attempt {attempt + 1} failed ({e}); retrying...")
     raise last_err
 
 
@@ -123,11 +124,13 @@ def fetch_reactome_l1(out_dir: str, force: bool):
     doc = fetch_json(REACTOME_TOPLEVEL_URL)
     terms = []
     for entry in doc:
-        terms.append({
-            "term_id": entry["stId"],
-            "term_label": entry["displayName"],
-            "definition": "",
-        })
+        terms.append(
+            {
+                "term_id": entry["stId"],
+                "term_label": entry["displayName"],
+                "definition": "",
+            }
+        )
     terms.sort(key=lambda t: t["term_label"])
     with open(path, "w") as f:
         json.dump(terms, f, indent=2)
@@ -174,11 +177,13 @@ def fetch_corum(out_dir: str, force: bool):
         if len(parts) <= max(id_col, name_col, subs_col):
             continue
         subs = [s.strip() for s in parts[subs_col].split(";") if s.strip()]
-        entries.append({
-            "corum_id": parts[id_col],
-            "name": parts[name_col],
-            "subunits": subs,
-        })
+        entries.append(
+            {
+                "corum_id": parts[id_col],
+                "name": parts[name_col],
+                "subunits": subs,
+            }
+        )
     with open(path, "w") as f:
         json.dump(entries, f, indent=2)
     print(f"  Wrote {len(entries)} CORUM complexes -> {path}")

@@ -15,6 +15,7 @@ from pathlib import Path
 _env_file = Path(__file__).parent.parent / ".env"
 if _env_file.exists():
     from dotenv import load_dotenv
+
     load_dotenv(_env_file)
 
 import logging
@@ -37,7 +38,7 @@ def main():
 
     record = annotate(gene=args.gene.upper())
 
-    print(f"\n{'='*50}")
+    print(f"\n{'=' * 50}")
     print(f"Gene:        {record.gene}")
     print(f"Discoveries: {len(record.timeline.discoveries)}")
     if record.narrative:
