@@ -26,7 +26,9 @@ def _run(args: list[str], timeout: int = 30) -> str:
     """Run a paperclip subcommand, return combined stdout+stderr."""
     r = subprocess.run(
         [PAPERCLIP] + args,
-        capture_output=True, text=True, timeout=timeout,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
     )
     return r.stdout + r.stderr
 
@@ -136,13 +138,17 @@ def rank_papers(papers: list[dict], gene: str) -> list[dict]:
             p["citation_count"] = counts.get(p.get("pmid", ""), 0)
             source = p.get("source", "").lower()
             pid = p.get("id", "")
-            p["is_preprint"] = source in ("biorxiv", "medrxiv") or pid.startswith("bio_") or pid.startswith("med_")
+            p["is_preprint"] = (
+                source in ("biorxiv", "medrxiv") or pid.startswith("bio_") or pid.startswith("med_")
+            )
 
     # Sort: peer-reviewed first, then by citation count descending
-    papers.sort(key=lambda p: (
-        0 if not p.get("is_preprint") else 1,
-        -p.get("citation_count", 0),
-    ))
+    papers.sort(
+        key=lambda p: (
+            0 if not p.get("is_preprint") else 1,
+            -p.get("citation_count", 0),
+        )
+    )
 
     return papers
 
@@ -201,9 +207,11 @@ def fetch_papers(
         return fetch_papers_paperclip(gene, aliases, full_name=full_name)
     elif source == "pubmed":
         from .pubmed import fetch_papers_pubmed
+
         return fetch_papers_pubmed(gene, aliases, full_name=full_name)
     elif source == "both":
         from .pubmed import fetch_papers_pubmed
+
         paperclip_papers = fetch_papers_paperclip(gene, aliases, full_name=full_name)
         pubmed_papers = fetch_papers_pubmed(gene, aliases, full_name=full_name)
         return _merge_papers(paperclip_papers, pubmed_papers)

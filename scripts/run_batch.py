@@ -15,12 +15,12 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import datetime
 from pathlib import Path
 
 _env_file = Path(__file__).parent.parent / ".env"
 if _env_file.exists():
     from dotenv import load_dotenv
+
     load_dotenv(_env_file)
 
 logging.basicConfig(
@@ -49,6 +49,7 @@ RESULTS_DIR = Path(__file__).parent.parent / "results"
 def discover_genes() -> list[str]:
     """Return sorted unique gene symbols from the database."""
     from affinage.db import get_all_records, init_db
+
     init_db()
     return [r.gene for r in get_all_records()]
 
@@ -57,13 +58,18 @@ def main():
     parser = argparse.ArgumentParser(description="Affinage — batch annotation (50% cheaper)")
     parser.add_argument("genes", nargs="*", help="Gene symbols")
     parser.add_argument("--file", "-f", help="File with one gene per line")
-    parser.add_argument("--source", choices=["pubmed", "paperclip", "both"],
-                        default="pubmed", help="Paper source (default: pubmed)")
+    parser.add_argument(
+        "--source",
+        choices=["pubmed", "paperclip", "both"],
+        default="pubmed",
+        help="Paper source (default: pubmed)",
+    )
     parser.add_argument("--poll-s1", help="Resume polling an existing Stage 1 batch")
     parser.add_argument("--poll-s2", help="Resume polling an existing Stage 2 batch")
     parser.add_argument("--s1", help="Stage 1 batch ID (for --poll-s2)")
     parser.add_argument(
-        "--incremental", action="store_true",
+        "--incremental",
+        action="store_true",
         help="Skip genes with no new papers since last run; copy forward existing results",
     )
     args = parser.parse_args()
@@ -75,9 +81,7 @@ def main():
     if args.file:
         with open(args.file) as f:
             genes.extend(
-                line.split("#")[0].strip().upper()
-                for line in f
-                if line.split("#")[0].strip()
+                line.split("#")[0].strip().upper() for line in f if line.split("#")[0].strip()
             )
 
     # Resume modes
@@ -88,11 +92,11 @@ def main():
             s1_results = collect_stage1_results(args.s1)
             s2_results = collect_stage2_results(args.poll_s2, stage1_results=s1_results)
             from affinage.batch import PREP_DIR
+
             prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
             records = assemble_records(s1_results, s2_results, prep_paths, args.s1, args.poll_s2)
             _save_records(records)
             _print_cost_summary(records)
-            _rebuild_indexes()
         else:
             s2_results = collect_stage2_results(args.poll_s2)
             print(f"Stage 2 complete: {len(s2_results)} genes. Use --s1 to assemble records.")
@@ -103,6 +107,7 @@ def main():
         poll_batch(args.poll_s1)
         s1_results = collect_stage1_results(args.poll_s1)
         from affinage.batch import PREP_DIR
+
         prep_paths = {g: PREP_DIR / f"{g}.json" for g in s1_results}
         print(f"Stage 1 complete: {len(s1_results)} genes. Submitting Stage 2...")
         s2_id = submit_stage2_batch(s1_results, prep_paths)
@@ -112,7 +117,6 @@ def main():
         records = assemble_records(s1_results, s2_results, prep_paths, args.poll_s1, s2_id)
         _save_records(records)
         _print_cost_summary(records)
-        _rebuild_indexes()
         return
 
     if not genes:
@@ -124,10 +128,12 @@ def main():
         print(f"Re-annotating {len(genes)} genes from results/")
 
     mode = "incremental" if args.incremental else "full"
-    print(f"\nBatch annotating {len(genes)} genes [{mode}]: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}")
+    print(
+        f"\nBatch annotating {len(genes)} genes [{mode}]: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}"
+    )
 
     # Phase 1: Prefetch (all genes — needed to compute diff even for skipped genes)
-    print(f"\n{'='*50}")
+    print(f"\n{'=' * 50}")
     print("Phase 1 — Prefetch")
     prep_paths = prefetch_all(genes, source=args.source)
     print(f"Prefetch complete: {len(prep_paths)}/{len(genes)} genes\n")
@@ -137,11 +143,12 @@ def main():
     genes_to_run = list(prep_paths.keys())
 
     if args.incremental:
-        print(f"{'='*50}")
+        print(f"{'=' * 50}")
         print("Incremental diff — checking for new papers...")
         to_run = []
         for gene, prep_path in sorted(prep_paths.items()):
             import json as _json
+
             prep = _json.loads(prep_path.read_text())
             diff = compute_diff(gene, prep.get("corpus_meta", []))
             if diff.decision == RunDecision.SKIP:
@@ -151,18 +158,16 @@ def main():
                 print(f"  RUN   {gene}: {diff.reason}")
                 to_run.append(gene)
         genes_to_run = to_run
-        skipped_prep = {g: p for g, p in prep_paths.items() if g not in genes_to_run}
         prep_paths = {g: prep_paths[g] for g in genes_to_run}
         print(f"\nSkipping {len(skipped_records)} genes, running {len(genes_to_run)} genes\n")
 
         if not genes_to_run:
             print("All genes are up to date. Nothing to run.")
             _save_records(skipped_records)
-            _build_viewer()
             return
 
     # Phase 2: Stage 1 batch
-    print(f"{'='*50}")
+    print(f"{'=' * 50}")
     print("Phase 2 — Stage 1 batch (Sonnet)")
     s1_id = submit_stage1_batch(prep_paths)
     print(f"Stage 1 batch: {s1_id}")
@@ -176,11 +181,13 @@ def main():
     retry_zero_discoveries(s1_results, prep_paths)
     disc_total_after = sum(len(t.discoveries) for t, _, _ in s1_results.values())
     if disc_total_after > disc_total:
-        print(f"After retry: {disc_total_after} total discoveries (+{disc_total_after - disc_total})")
+        print(
+            f"After retry: {disc_total_after} total discoveries (+{disc_total_after - disc_total})"
+        )
     print()
 
     # Phase 3: Stage 2 batch
-    print(f"{'='*50}")
+    print(f"{'=' * 50}")
     print("Phase 3 — Stage 2 batch (Opus)")
     s2_id = submit_stage2_batch(s1_results, prep_paths)
     print(f"Stage 2 batch: {s2_id}")
@@ -195,35 +202,6 @@ def main():
     _save_records(all_records_to_save)
     _print_cost_summary(new_records)  # cost only for genes that actually ran
 
-    _rebuild_indexes()
-    _build_viewer()
-
-
-def _rebuild_indexes() -> None:
-    """Materialize derived index tables from raw JSON columns. Idempotent."""
-    try:
-        import subprocess
-        subprocess.run(
-            [sys.executable, str(Path(__file__).parent / "rebuild_indexes.py")],
-            check=True,
-        )
-    except Exception as e:
-        print(f"WARN: rebuild_indexes failed: {e}")
-
-
-def _build_viewer() -> None:
-    print("Building viewer...")
-    sys.path.insert(0, str(Path(__file__).parent))
-    from build_viewer import build_html, load_records
-    all_records = load_records()
-    html = build_html(all_records)
-    ts = datetime.now().strftime("%Y-%m-%dT%H%M%S")
-    viewer_path = RESULTS_DIR / f"viewer_{ts}.html"
-    viewer_path.write_text(html, encoding="utf-8")
-    (RESULTS_DIR / "viewer.html").write_text(html, encoding="utf-8")
-    print(f"Viewer: {viewer_path}")
-    print(f"{'='*50}\n")
-
 
 def _print_cost_summary(records: list) -> None:
     if not records:
@@ -236,15 +214,16 @@ def _print_cost_summary(records: list) -> None:
     s2_usd = sum(r.cost.get("stage2", {}).get("usd", 0.0) for r in records)
     total = s1_usd + s2_usd
     n = len(records)
-    print(f"\n{'='*50}")
+    print(f"\n{'=' * 50}")
     print("Cost summary (batch rates, 50% of standard)")
     print(f"  Stage 1 (Sonnet): {s1_in:>9,} in / {s1_out:>6,} out → ${s1_usd:.4f}")
     print(f"  Stage 2 (Opus):   {s2_in:>9,} in / {s2_out:>6,} out → ${s2_usd:.4f}")
-    print(f"  Total: ${total:.4f}  ({n} genes, ${total/n:.4f}/gene)")
+    print(f"  Total: ${total:.4f}  ({n} genes, ${total / n:.4f}/gene)")
 
 
 def _save_records(records: list) -> None:
     from affinage.db import init_db, upsert_record
+
     RESULTS_DIR.mkdir(exist_ok=True)
     init_db()
     for record in records:

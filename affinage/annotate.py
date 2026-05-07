@@ -18,9 +18,9 @@ from .schemas import Timeline
 logger = logging.getLogger(__name__)
 
 PRICING = {
-    "claude-sonnet-4-5": {"input": 3.0,  "output": 15.0},
-    "claude-sonnet-4-6": {"input": 3.0,  "output": 15.0},
-    "claude-opus-4-6":   {"input": 15.0, "output": 75.0},
+    "claude-sonnet-4-5": {"input": 3.0, "output": 15.0},
+    "claude-sonnet-4-6": {"input": 3.0, "output": 15.0},
+    "claude-opus-4-6": {"input": 15.0, "output": 75.0},
     "claude-haiku-4-5-20251001": {"input": 0.80, "output": 4.0},
 }
 
@@ -136,6 +136,53 @@ Return a single JSON object:
 """
 
 
+# Round 2 Stage 1 prompt: existing SYSTEM_PROMPT + an upfront classify-then-extract
+# instruction that addresses the alias-collision and alt-product failure modes
+# uncovered by the Haiku audit (results/audit_report.md). Used by
+# scripts/run_round2.py for QC-flagged genes only; the original SYSTEM_PROMPT
+# stays unchanged for all other paths.
+SYSTEM_PROMPT_ROUND2 = (
+    """\
+ROUND-2 GUARD — read this before anything else.
+
+The corpus you are about to read may contain papers that are NOT about
+{GENE_PLACEHOLDER}. Two specific failure modes have been observed in earlier
+runs:
+
+  (A) ALIAS COLLISION — a paper describes a different gene whose name
+      overlaps with {GENE_PLACEHOLDER}'s symbol or HGNC alias list (e.g. an
+      older "p21" alias pulling in CDKN1A papers when the target is CDPF1).
+      The paper is not about {GENE_PLACEHOLDER} and must be excluded.
+
+  (B) ALT-LOCUS PRODUCT — a paper describes a non-protein product from the
+      same locus (circRNA, lncRNA, antisense transcript, e.g. circ-FAM169A,
+      MYH7B-as1). These are not the canonical protein and must be excluded
+      from the protein narrative.
+
+CLASSIFY EACH PAPER FIRST, EXTRACT SECOND.
+
+For every paper in the corpus, in your head, decide:
+  - KEEP: the paper describes the canonical protein-coding gene
+    {GENE_PLACEHOLDER}.
+  - EXCLUDE: case (A) alias collision, OR case (B) alt-locus product, OR
+    a clear symbol collision with a non-orthologous organism (the existing
+    "SYMBOL COLLISION" rule below also applies).
+
+Then extract Discoveries ONLY from KEPT papers. If after exclusion zero
+papers describe the target gene, return an empty `discoveries` array and
+set `current_model` to "No mechanistic findings about {GENE_PLACEHOLDER}
+in the available literature (corpus appears contaminated with off-target
+papers)."
+
+DO NOT include findings whose underlying paper you classified as EXCLUDE.
+
+---
+
+"""
+    + SYSTEM_PROMPT
+)
+
+
 def _extract_balanced_json(text: str) -> str | None:
     """Extract the first balanced {...} object from text."""
     start = text.find("{")
@@ -182,7 +229,7 @@ def _parse_timeline(raw_text: str, gene: str) -> Timeline:
     # Fallback: scan for any JSON object
     for match in re.finditer(r"\{", raw_text):
         try:
-            return Timeline(**json.loads(raw_text[match.start():]))
+            return Timeline(**json.loads(raw_text[match.start() :]))
         except Exception:
             continue
 
@@ -223,10 +270,12 @@ def mine_timeline(
             break
         except Exception as e:
             msg = str(e).lower()
-            retryable = any(kw in msg for kw in ("timed out", "504", "502", "503", "500", "connection"))
+            retryable = any(
+                kw in msg for kw in ("timed out", "504", "502", "503", "500", "connection")
+            )
             if attempt < 2 and retryable:
                 wait = 30 * (attempt + 1)
-                logger.warning(f"API error (attempt {attempt+1}), retrying in {wait}s: {e}")
+                logger.warning(f"API error (attempt {attempt + 1}), retrying in {wait}s: {e}")
                 time.sleep(wait)
             else:
                 raise

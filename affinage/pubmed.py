@@ -24,12 +24,114 @@ def _ncbi_params(**kw) -> dict:
         kw["api_key"] = key
     return kw
 
+
 logger = logging.getLogger(__name__)
 
 ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+ELINK_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi"
 EUROPEPMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 EFETCH_BATCH = 200
+
+
+def lookup_entrez_id(symbol: str) -> str | None:
+    """Resolve HGNC symbol → human Entrez gene ID via esearch.
+
+    Uses [Sym] field with `human[ORGN]` filter; takes first hit. Returns None
+    if no result. Cheap (single esearch call).
+    """
+    _ncbi_sleep()
+    try:
+        resp = requests.get(
+            ESEARCH_URL,
+            params=_ncbi_params(
+                db="gene",
+                term=f"{symbol}[Sym] AND human[ORGN]",
+                retmode="json",
+                retmax=1,
+            ),
+            timeout=15,
+        )
+        resp.raise_for_status()
+        ids = resp.json().get("esearchresult", {}).get("idlist", [])
+        return ids[0] if ids else None
+    except Exception as e:
+        logger.warning(f"lookup_entrez_id({symbol}) failed: {e}")
+        return None
+
+
+def search_gene2pubmed(entrez_id: str) -> list[str]:
+    """Fetch NCBI's curated PMID set for an Entrez gene ID via elink.
+
+    `gene_pubmed` linkname returns papers manually associated with the gene
+    by NLM indexers. By construction collision-free: PMIDs are linked to the
+    canonical Entrez ID, not to symbol-text matches. Returns list of PMIDs.
+    """
+    _ncbi_sleep()
+    try:
+        resp = requests.get(
+            ELINK_URL,
+            params=_ncbi_params(
+                dbfrom="gene",
+                db="pubmed",
+                id=entrez_id,
+                linkname="gene_pubmed",
+                retmode="json",
+            ),
+            timeout=30,
+        )
+        resp.raise_for_status()
+        pmids: list[str] = []
+        for ls in resp.json().get("linksets", []):
+            for db in ls.get("linksetdbs", []):
+                if db.get("linkname") == "gene_pubmed":
+                    pmids.extend(db.get("links", []))
+        logger.info(f"  gene_pubmed elink: {len(pmids)} curated PMIDs for entrez={entrez_id}")
+        return pmids
+    except Exception as e:
+        logger.warning(f"search_gene2pubmed({entrez_id}) failed: {e}")
+        return []
+
+
+def fetch_papers_gene2pubmed(
+    gene: str,
+    entrez_id: str,
+    exclude_pmids: set[str] | None = None,
+    cap: int = 100,
+) -> list[dict]:
+    """Fetch corpus from NCBI gene2pubmed curated mapping.
+
+    Drop-in companion to `fetch_papers_pubmed`. Each returned paper is tagged
+    with `source="gene2pubmed"` and ranked by citation count. Optionally
+    excludes PMIDs already in the [Title]-search corpus so the retry corpus
+    is purely the *new* papers.
+    """
+    from .citations import fetch_citation_counts
+
+    pmids = search_gene2pubmed(entrez_id)
+    if exclude_pmids:
+        pmids = [p for p in pmids if p not in exclude_pmids]
+    if not pmids:
+        return []
+
+    papers = fetch_abstracts(pmids)
+    paper_pmids = [p["pmid"] for p in papers if p.get("pmid")]
+    counts = fetch_citation_counts(paper_pmids) if paper_pmids else {}
+
+    for p in papers:
+        p["citation_count"] = counts.get(p.get("pmid", ""), 0)
+        p["is_preprint"] = False
+        p["source_track"] = "gene2pubmed"
+
+    n_before = len(papers)
+    papers = [p for p in papers if not _is_noise_paper(p)]
+    if n_before - len(papers):
+        logger.info(f"  Filtered {n_before - len(papers)} noise papers from gene2pubmed corpus")
+
+    papers.sort(key=lambda p: -p.get("citation_count", 0))
+    papers = papers[:cap]
+    logger.info(f"fetch_papers_gene2pubmed: {len(papers)} papers for {gene} (entrez={entrez_id})")
+    return papers
 
 
 _BIO_FILTER = (
@@ -57,8 +159,9 @@ def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list
     _ncbi_sleep()
     resp = requests.get(
         ESEARCH_URL,
-        params=_ncbi_params(db="pubmed", term=query, retmax=max_results, retmode="json",
-                            sort="relevance"),
+        params=_ncbi_params(
+            db="pubmed", term=query, retmax=max_results, retmode="json", sort="relevance"
+        ),
         timeout=30,
     )
     resp.raise_for_status()
@@ -76,8 +179,10 @@ def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list
         resp2 = requests.get(
             ESEARCH_URL,
             params=_ncbi_params(
-                db="pubmed", term=query_broad,
-                retmax=min(100, max_results), retmode="json",
+                db="pubmed",
+                term=query_broad,
+                retmax=min(100, max_results),
+                retmode="json",
                 sort="relevance",
             ),
             timeout=30,
@@ -107,7 +212,7 @@ def fetch_abstracts(pmids: list[str]) -> list[dict]:
     papers: list[dict] = []
 
     for i in range(0, len(pmids), EFETCH_BATCH):
-        batch = pmids[i:i + EFETCH_BATCH]
+        batch = pmids[i : i + EFETCH_BATCH]
         _ncbi_sleep()
 
         try:
@@ -257,7 +362,11 @@ def search_biorxiv(gene: str, aliases: list[str], months_back: int = 24) -> list
     cutoff = (datetime.now() - timedelta(days=months_back * 30)).strftime("%Y-%m-%d")
 
     terms = [gene] + [a for a in aliases[:3] if a]
-    query = "(" + " OR ".join(f'"{t}"' for t in terms) + f") AND SRC:PPR AND FIRST_PDATE:[{cutoff} TO 3000-01-01]"
+    query = (
+        "("
+        + " OR ".join(f'"{t}"' for t in terms)
+        + f") AND SRC:PPR AND FIRST_PDATE:[{cutoff} TO 3000-01-01]"
+    )
 
     papers: list[dict] = []
     try:
@@ -289,18 +398,23 @@ def search_biorxiv(gene: str, aliases: list[str], months_back: int = 24) -> list
         if not any(t in haystack for t in gene_terms):
             continue
 
-        papers.append({
-            "pmid": item.get("pmid") or None,
-            "id": f"bio_{doi.replace('/', '_')}",
-            "title": title,
-            "abstract": item.get("abstractText", "") or "",
-            "authors": item.get("authorString", "") or "",
-            "source": "bioRxiv" if "biorxiv" in (item.get("source", "") + item.get("journalTitle", "")).lower() or doi.startswith("10.1101/") else "medRxiv",
-            "date": item.get("firstPublicationDate", "") or "",
-            "url": f"https://doi.org/{doi}",
-            "doi": doi,
-            "is_preprint": True,
-        })
+        papers.append(
+            {
+                "pmid": item.get("pmid") or None,
+                "id": f"bio_{doi.replace('/', '_')}",
+                "title": title,
+                "abstract": item.get("abstractText", "") or "",
+                "authors": item.get("authorString", "") or "",
+                "source": "bioRxiv"
+                if "biorxiv" in (item.get("source", "") + item.get("journalTitle", "")).lower()
+                or doi.startswith("10.1101/")
+                else "medRxiv",
+                "date": item.get("firstPublicationDate", "") or "",
+                "url": f"https://doi.org/{doi}",
+                "doi": doi,
+                "is_preprint": True,
+            }
+        )
 
     logger.info(f"  bioRxiv/medRxiv (via Europe PMC): {len(papers)} preprints for {gene}")
     return papers
@@ -367,6 +481,7 @@ def fetch_papers_pubmed(
     for p in papers:
         p["citation_count"] = counts.get(p.get("pmid", ""), 0)
         p["is_preprint"] = False
+        p["source_track"] = "pubmed_title"
 
     # 4. bioRxiv preprints
     if include_biorxiv:
@@ -376,13 +491,16 @@ def fetch_papers_pubmed(
             bp_title = bp.get("title", "").lower().strip().rstrip(".")
             if bp_title not in pubmed_titles:
                 bp["citation_count"] = 0
+                bp["source_track"] = "europepmc_preprint"
                 papers.append(bp)
 
     # 5. Sort: peer-reviewed first, then by citation count descending
-    papers.sort(key=lambda p: (
-        0 if not p.get("is_preprint") else 1,
-        -p.get("citation_count", 0),
-    ))
+    papers.sort(
+        key=lambda p: (
+            0 if not p.get("is_preprint") else 1,
+            -p.get("citation_count", 0),
+        )
+    )
 
     # 6. Filter noise papers (prognostic/expression studies) then cap corpus size
     n_before = len(papers)
@@ -393,8 +511,5 @@ def fetch_papers_pubmed(
     papers = papers[:CORPUS_MAX]
 
     n_pmids = sum(1 for p in papers if p.get("pmid"))
-    logger.info(
-        f"fetch_papers_pubmed: {len(papers)} papers for {gene} "
-        f"({n_pmids} with PMIDs)"
-    )
+    logger.info(f"fetch_papers_pubmed: {len(papers)} papers for {gene} ({n_pmids} with PMIDs)")
     return papers

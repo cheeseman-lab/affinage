@@ -26,11 +26,319 @@ CREATE TABLE IF NOT EXISTS genes (
 )
 """
 
+_CREATE_RETRY_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_retry (
+    gene               TEXT PRIMARY KEY,
+    triggered_at       TEXT NOT NULL,
+    entrez_id          TEXT,
+    corpus_v1_size     INTEGER NOT NULL DEFAULT 0,
+    corpus_v2_size     INTEGER NOT NULL DEFAULT 0,
+    corpus_v2_new      INTEGER NOT NULL DEFAULT 0,
+    n_disc_v1          INTEGER NOT NULL DEFAULT 0,
+    n_disc_v2          INTEGER NOT NULL DEFAULT 0,
+    stage1_raw_v2      TEXT NOT NULL DEFAULT '',
+    cost_usd           REAL NOT NULL DEFAULT 0.0,
+    note               TEXT NOT NULL DEFAULT ''
+)
+"""
+
+# Round 2: R2/R3-driven retry with augmented corpus (title ∪ g2p) and
+# round-2 prompts (gene-identity check + UniProt name anchor). Parallel to
+# `gene_retry` so R1 retries stay in their own table.
+_CREATE_ROUND2_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_round2 (
+    gene               TEXT PRIMARY KEY,
+    triggered_at       TEXT NOT NULL,
+    rules_fired        TEXT NOT NULL DEFAULT '',  -- e.g. 'R2,R3'
+    corpus_v1_size     INTEGER NOT NULL DEFAULT 0,
+    corpus_v2_size     INTEGER NOT NULL DEFAULT 0,  -- size of augmented corpus
+    corpus_v2_new      INTEGER NOT NULL DEFAULT 0,  -- # of papers added vs v1
+    n_disc_v1          INTEGER NOT NULL DEFAULT 0,
+    n_disc_v2          INTEGER NOT NULL DEFAULT 0,
+    stage1_raw_v2      TEXT NOT NULL DEFAULT '',
+    stage2_raw_v2      TEXT NOT NULL DEFAULT '',
+    cost_usd           REAL NOT NULL DEFAULT 0.0,
+    note               TEXT NOT NULL DEFAULT ''
+)
+"""
+
 
 def init_db(db_path: Path = DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.execute(_CREATE_TABLE)
+        conn.execute(_CREATE_RETRY_TABLE)
+        conn.execute(_CREATE_ROUND2_TABLE)
+
+
+def upsert_retry(
+    gene: str,
+    triggered_at: str,
+    entrez_id: str | None,
+    corpus_v1_size: int,
+    corpus_v2_size: int,
+    corpus_v2_new: int,
+    n_disc_v1: int,
+    n_disc_v2: int,
+    stage1_raw_v2: str,
+    cost_usd: float,
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO gene_retry
+              (gene, triggered_at, entrez_id, corpus_v1_size, corpus_v2_size,
+               corpus_v2_new, n_disc_v1, n_disc_v2, stage1_raw_v2, cost_usd, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                gene,
+                triggered_at,
+                entrez_id,
+                corpus_v1_size,
+                corpus_v2_size,
+                corpus_v2_new,
+                n_disc_v1,
+                n_disc_v2,
+                stage1_raw_v2,
+                cost_usd,
+                note,
+            ),
+        )
+
+
+def has_retry(gene: str, db_path: Path = DB_PATH) -> bool:
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT 1 FROM gene_retry WHERE gene = ?", (gene,)).fetchone()
+    return row is not None
+
+
+def upsert_round2(
+    gene: str,
+    triggered_at: str,
+    rules_fired: str,
+    corpus_v1_size: int,
+    corpus_v2_size: int,
+    corpus_v2_new: int,
+    n_disc_v1: int,
+    n_disc_v2: int,
+    stage1_raw_v2: str,
+    stage2_raw_v2: str,
+    cost_usd: float,
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO gene_round2
+              (gene, triggered_at, rules_fired, corpus_v1_size, corpus_v2_size,
+               corpus_v2_new, n_disc_v1, n_disc_v2,
+               stage1_raw_v2, stage2_raw_v2, cost_usd, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                gene,
+                triggered_at,
+                rules_fired,
+                corpus_v1_size,
+                corpus_v2_size,
+                corpus_v2_new,
+                n_disc_v1,
+                n_disc_v2,
+                stage1_raw_v2,
+                stage2_raw_v2,
+                cost_usd,
+                note,
+            ),
+        )
+
+
+def has_round2(gene: str, db_path: Path = DB_PATH) -> bool:
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT 1 FROM gene_round2 WHERE gene = ?", (gene,)).fetchone()
+    return row is not None
+
+
+def _as_int(x):
+    if x is None:
+        return None
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_bool_int(x):
+    if x is None:
+        return None
+    return 1 if x else 0
+
+
+def _reindex_gene_narrative_tables(conn: sqlite3.Connection, record: GeneRecord) -> None:
+    """Repopulate the denormalized per-gene tables that derive from
+    narrative, timeline, mechanism_profile, and corpus_meta.
+
+    Called by `upsert_record` so retries (R1, Round 2, etc.) keep these
+    tables in sync with `genes.narrative_json`. Tables sourced from
+    `prefetch_data` (`gene_uniprot`, `gene_depmap`, etc.) are NOT touched
+    here — those are preserved verbatim across retries.
+    """
+    gene = record.gene
+    data = record.model_dump()
+    timeline = data.get("timeline") or {}
+    narrative = data.get("narrative") or {}
+    corpus = data.get("corpus_meta") or []
+
+    # Delete prior rows for this gene from every table we'll repopulate.
+    for tbl in (
+        "gene_open_model",
+        "gene_discovery",
+        "discovery_pmid",
+        "gene_teleology",
+        "teleology_pmid",
+        "teleology_gap",
+        "gene_term",
+        "gene_partner",
+        "gene_complex",
+        "gene_corpus_paper",
+    ):
+        try:
+            conn.execute(f"DELETE FROM {tbl} WHERE gene = ?", (gene,))
+        except sqlite3.OperationalError:
+            # Table may not exist yet on a fresh DB. Silent skip — the
+            # init_db() pass at startup creates them.
+            pass
+
+    # gene_open_model
+    om = (narrative or {}).get("open_model") if narrative else None
+    if om:
+        try:
+            conn.execute("INSERT OR REPLACE INTO gene_open_model VALUES (?, ?)", (gene, om))
+        except sqlite3.OperationalError:
+            pass
+
+    # gene_discovery + discovery_pmid
+    for idx, d in enumerate(timeline.get("discoveries") or []):
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO gene_discovery VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    gene,
+                    idx,
+                    _as_int(d.get("year")),
+                    d.get("finding") or "",
+                    d.get("method") or "",
+                    d.get("journal") or "",
+                    d.get("confidence") or "",
+                    d.get("confidence_rationale") or "",
+                    _as_bool_int(d.get("is_preprint")),
+                ),
+            )
+        except sqlite3.OperationalError:
+            pass
+        for pmid in d.get("pmids") or []:
+            if pmid:
+                try:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO discovery_pmid VALUES (?, ?, ?)",
+                        (gene, idx, str(pmid)),
+                    )
+                except sqlite3.OperationalError:
+                    pass
+
+    # gene_teleology + teleology_pmid + teleology_gap
+    for step_idx, s in enumerate((narrative or {}).get("teleology") or []):
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO gene_teleology VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    gene,
+                    step_idx,
+                    _as_int(s.get("year")),
+                    s.get("claim") or "",
+                    s.get("evidence") or "",
+                    s.get("confidence") or "",
+                ),
+            )
+        except sqlite3.OperationalError:
+            pass
+        for pmid in s.get("pmids") or []:
+            if pmid:
+                try:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO teleology_pmid VALUES (?, ?, ?)",
+                        (gene, step_idx, str(pmid)),
+                    )
+                except sqlite3.OperationalError:
+                    pass
+        for gap_idx, g in enumerate(s.get("gaps") or []):
+            if g:
+                try:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO teleology_gap VALUES (?, ?, ?, ?)",
+                        (gene, step_idx, gap_idx, g),
+                    )
+                except sqlite3.OperationalError:
+                    pass
+
+    # gene_term, gene_partner, gene_complex (from narrative.mechanism_profile)
+    profile = (narrative or {}).get("mechanism_profile") or {}
+    for axis in ("molecular_activity", "localization", "pathway"):
+        for term in profile.get(axis) or []:
+            tid = term.get("term_id")
+            if not tid:
+                continue
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO gene_term VALUES (?, ?, ?, ?, ?)",
+                    (
+                        gene,
+                        axis,
+                        tid,
+                        term.get("term_label") or "",
+                        len(term.get("supporting_discovery_ids") or []),
+                    ),
+                )
+            except sqlite3.OperationalError:
+                pass
+    for p in profile.get("partners") or []:
+        p = (p or "").strip().upper()
+        if p:
+            try:
+                conn.execute("INSERT OR IGNORE INTO gene_partner VALUES (?, ?)", (gene, p))
+            except sqlite3.OperationalError:
+                pass
+    for c in profile.get("complexes") or []:
+        c = (c or "").strip()
+        if c:
+            try:
+                conn.execute("INSERT OR IGNORE INTO gene_complex VALUES (?, ?)", (gene, c))
+            except sqlite3.OperationalError:
+                pass
+
+    # gene_corpus_paper (from corpus_meta)
+    for entry in corpus:
+        pmid = entry.get("pmid") or entry.get("PMID")
+        if not pmid:
+            continue
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO gene_corpus_paper VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    gene,
+                    str(pmid),
+                    entry.get("title") or "",
+                    entry.get("journal") or "",
+                    _as_int(entry.get("year")),
+                    _as_int(entry.get("citations") or entry.get("citation_count")),
+                    _as_bool_int(entry.get("is_preprint")),
+                ),
+            )
+        except sqlite3.OperationalError:
+            pass
 
 
 def upsert_record(record: GeneRecord, db_path: Path = DB_PATH) -> None:
@@ -58,6 +366,8 @@ def upsert_record(record: GeneRecord, db_path: Path = DB_PATH) -> None:
                 record.stage2_raw,
             ),
         )
+        # Keep denormalized tables in sync with the JSON blobs we just wrote.
+        _reindex_gene_narrative_tables(conn, record)
 
 
 def get_record(gene: str, db_path: Path = DB_PATH) -> GeneRecord | None:
@@ -78,14 +388,16 @@ def get_all_records(db_path: Path = DB_PATH) -> list[GeneRecord]:
 
 
 def _row_to_record(row: sqlite3.Row) -> GeneRecord:
-    return GeneRecord.model_validate({
-        "gene": row["gene"],
-        "run_date": row["run_date"],
-        "timeline": json.loads(row["timeline_json"]),
-        "narrative": json.loads(row["narrative_json"]) if row["narrative_json"] else None,
-        "prefetch_data": json.loads(row["prefetch_data_json"]),
-        "corpus_meta": json.loads(row["corpus_meta_json"]),
-        "cost": json.loads(row["cost_json"]),
-        "stage1_raw": row["stage1_raw"] or "",
-        "stage2_raw": row["stage2_raw"] or "",
-    })
+    return GeneRecord.model_validate(
+        {
+            "gene": row["gene"],
+            "run_date": row["run_date"],
+            "timeline": json.loads(row["timeline_json"]),
+            "narrative": json.loads(row["narrative_json"]) if row["narrative_json"] else None,
+            "prefetch_data": json.loads(row["prefetch_data_json"]),
+            "corpus_meta": json.loads(row["corpus_meta_json"]),
+            "cost": json.loads(row["cost_json"]),
+            "stage1_raw": row["stage1_raw"] or "",
+            "stage2_raw": row["stage2_raw"] or "",
+        }
+    )

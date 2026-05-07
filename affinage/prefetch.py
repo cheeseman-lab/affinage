@@ -53,29 +53,56 @@ NCBI_ESUMMARY_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi
 # HGNC REST API — gene aliases and previous symbols (free, no auth)
 HGNC_FETCH_URL = "https://rest.genenames.org/fetch/symbol/{symbol}"
 
-# UniProt REST API — reviewed human entries (free, no auth)
+# UniProt REST API — reviewed human entries (free, no auth).
+# Note: `gene_exact:` matches against ANY gene-name field (primary symbol AND
+# synonyms / alternative names). With size=1 this returns the first hit, which
+# can be a different gene whose synonym list contains our query (e.g.
+# "PMP22" search → PXMP2 because PXMP2's synonyms include "PMP22"). We widen
+# the result set and post-filter for the entry whose **primary** geneName
+# equals the queried symbol; only fall back to the first result if no entry
+# has the symbol as primary.
 UNIPROT_SEARCH_URL = (
     "https://rest.uniprot.org/uniprotkb/search"
     "?query=gene_exact:{gene}+AND+organism_id:9606+AND+reviewed:true"
     "&fields=accession,gene_names,protein_name,length,mass,cc_function,cc_subcellular_location"
-    "&format=json&size=1"
+    "&format=json&size=10"
 )
+
+
+def _pick_primary_match(results: list[dict], gene: str) -> dict | None:
+    """Return the result whose primary geneName.value matches `gene`.
+
+    UniProt's gene_exact filter matches synonyms too, so the first hit can be
+    a different gene with our query as one of its synonyms. Iterate the result
+    set and prefer entries where `genes[*].geneName.value == gene` (primary
+    symbol). Fall back to the first result if no entry has it as primary.
+    """
+    if not results:
+        return None
+    target = gene.upper()
+    for entry in results:
+        for g in entry.get("genes", []) or []:
+            primary = (g.get("geneName") or {}).get("value", "")
+            if primary and primary.upper() == target:
+                return entry
+    return results[0]
 
 
 # ---------------------------------------------------------------------------
 # In-memory run cache
 # ---------------------------------------------------------------------------
 
+
 class _RunCache:
     depmap_essentials: set[str] | None = None
-    depmap_scores: dict[str, dict] | None = None              # gene -> {n_dependent, n_total, ...}
-    oc_loc: dict[str, list[tuple[str, int]]] | None = None    # gene -> [(compartment, grade)]
-    oc_ensg: dict[str, str] | None = None                     # gene -> ENSG id (for /gene/ route)
-    oc_cid: dict[str, str] | None = None                      # gene -> "CIDnnnnnn" (for /target/ route)
+    depmap_scores: dict[str, dict] | None = None  # gene -> {n_dependent, n_total, ...}
+    oc_loc: dict[str, list[tuple[str, int]]] | None = None  # gene -> [(compartment, grade)]
+    oc_ensg: dict[str, str] | None = None  # gene -> ENSG id (for /gene/ route)
+    oc_cid: dict[str, str] | None = None  # gene -> "CIDnnnnnn" (for /target/ route)
     oc_ppi: dict[str, list[tuple[str, float]]] | None = None  # gene -> [(partner, stoich)]
-    hpa_loc: dict[str, dict] | None = None                    # gene -> {reliability, locations}
-    omim: dict[str, list[tuple[str, str]]] = {}               # gene -> [(mim_id, title)]
-    hgnc: dict[str, dict] = {}                                # gene -> {alias_symbol, prev_symbol}
+    hpa_loc: dict[str, dict] | None = None  # gene -> {reliability, locations}
+    omim: dict[str, list[tuple[str, str]]] = {}  # gene -> [(mim_id, title)]
+    hgnc: dict[str, dict] = {}  # gene -> {alias_symbol, prev_symbol}
 
 
 _cache = _RunCache()
@@ -127,6 +154,7 @@ def _load_gene_cache(gene: str) -> dict | None:
     if path.exists():
         try:
             import json
+
             return json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             return None
@@ -136,6 +164,7 @@ def _load_gene_cache(gene: str) -> dict | None:
 def _save_gene_cache(gene: str, data: dict) -> None:
     """Save per-gene data to disk cache."""
     import json
+
     GENE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = GENE_CACHE_DIR / f"{gene}.json"
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -210,8 +239,7 @@ def _load_depmap() -> None:
     n_ess = len(essentials)
     n_sel = sum(1 for s in scores.values() if "Strongly Selective" in s["classification"])
     logger.info(
-        f"  Loaded DepMap summary: {len(scores)} genes "
-        f"({n_ess} essential, {n_sel} selective)"
+        f"  Loaded DepMap summary: {len(scores)} genes ({n_ess} essential, {n_sel} selective)"
     )
 
 
@@ -268,6 +296,7 @@ def _load_opencell() -> None:
     # --- Cell-line IDs (for /target/CID... URLs) ---
     try:
         import json as _json
+
         lines_text = _download_cached(OC_LINES_API_URL, "opencell_lines.json", timeout=60)
         lines = _json.loads(lines_text)
         cid_map: dict[str, str] = {}
@@ -278,11 +307,15 @@ def _load_opencell() -> None:
             if target and cid_int is not None:
                 cid_map.setdefault(target, f"CID{int(cid_int):06d}")
         _cache.oc_cid = cid_map
-        logger.info(f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data, {len(cid_map)} with CIDs")
+        logger.info(
+            f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data, {len(cid_map)} with CIDs"
+        )
     except Exception as e:
         logger.warning(f"OpenCell /api/lines fetch failed: {e} — /target/ URLs unavailable")
         _cache.oc_cid = {}
-        logger.info(f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data")
+        logger.info(
+            f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data"
+        )
 
 
 def _load_hpa() -> None:
@@ -312,13 +345,18 @@ def _load_hpa() -> None:
             continue
 
         # Subcellular
-        main = [x.strip() for x in (row.get("Subcellular main location") or "").split(",") if x.strip()]
-        addl = [x.strip() for x in (row.get("Subcellular additional location") or "").split(",") if x.strip()]
+        main = [
+            x.strip() for x in (row.get("Subcellular main location") or "").split(",") if x.strip()
+        ]
+        addl = [
+            x.strip()
+            for x in (row.get("Subcellular additional location") or "").split(",")
+            if x.strip()
+        ]
         reliability = (row.get("Reliability (IF)") or "").strip()
-        locations = (
-            [{"location": x, "reliability": reliability or "Approved"} for x in main]
-            + [{"location": x, "reliability": "Additional"} for x in addl]
-        )
+        locations = [{"location": x, "reliability": reliability or "Approved"} for x in main] + [
+            {"location": x, "reliability": "Additional"} for x in addl
+        ]
 
         # RNA tissue specificity
         specificity = (row.get("RNA tissue specificity") or "").strip()
@@ -500,7 +538,9 @@ def _fetch_uniprot(gene: str) -> dict:
     if not results:
         return {}
 
-    entry = results[0]
+    entry = _pick_primary_match(results, gene)
+    if entry is None:
+        return {}
 
     # Parse protein name
     prot_desc = entry.get("proteinDescription", {})
@@ -604,8 +644,7 @@ def fetch_viewer_bundle(gene: str) -> dict:
 
     is_essential = dm_sym is not None and dm_sym in _cache.depmap_essentials
     loc_entries = (
-        sorted(_cache.oc_loc.get(oc_sym, []), key=lambda x: x[1], reverse=True)
-        if oc_sym else []
+        sorted(_cache.oc_loc.get(oc_sym, []), key=lambda x: x[1], reverse=True) if oc_sym else []
     )
     ppi_entries = _cache.oc_ppi.get(ppi_sym, [])[:10] if ppi_sym else []
     omim_entries = _fetch_omim_for_gene(gene)
@@ -621,12 +660,14 @@ def fetch_viewer_bundle(gene: str) -> dict:
     }
     if has_chronos:
         scores = _cache.depmap_scores[dm_sym]
-        depmap_dict.update({
-            "classification": scores["classification"],
-            "n_dependent_lines": scores["n_dependent"],
-            "n_total_lines": scores["n_total"],
-            "dependency_fraction": scores["dependency_fraction"],
-        })
+        depmap_dict.update(
+            {
+                "classification": scores["classification"],
+                "n_dependent_lines": scores["n_dependent"],
+                "n_total_lines": scores["n_total"],
+                "dependency_fraction": scores["dependency_fraction"],
+            }
+        )
 
     uniprot = _fetch_uniprot(gene)
     accession = uniprot.get("accession", "")
@@ -705,6 +746,7 @@ def _fetch_alphafold(accession: str) -> dict:
     if cache_path.exists():
         try:
             import json as _json
+
             return _json.loads(cache_path.read_text(encoding="utf-8"))
         except Exception:
             pass
@@ -757,20 +799,23 @@ def _fetch_alphafold(accession: str) -> dict:
                     end = int(last_seg.split("-")[-1])
                 except (ValueError, IndexError):
                     pass
-            result["domains"].append({
-                "cath_id": dom.get("cath_label", ""),
-                "chopping": chopping,
-                "consensus_level": dom.get("consensus_level", ""),
-                "plddt": dom.get("plddt"),
-                "start": start,
-                "end": end,
-            })
+            result["domains"].append(
+                {
+                    "cath_id": dom.get("cath_label", ""),
+                    "chopping": chopping,
+                    "consensus_level": dom.get("consensus_level", ""),
+                    "plddt": dom.get("plddt"),
+                    "start": start,
+                    "end": end,
+                }
+            )
     except Exception as e:
         logger.warning(f"TED domain fetch failed for {accession}: {e}")
 
     # Cache
     try:
         import json as _json
+
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(_json.dumps(result, indent=2), encoding="utf-8")
     except Exception:

@@ -82,7 +82,8 @@ Allowed term_ids — pathway (Reactome Level 1 for human):
 {_format_vocab_block(REACTOME_L1)}
 """
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = (
+    """\
 You are a molecular biology reviewer synthesizing a mechanistic narrative for a gene.
 
 You will receive a discovery timeline (already filtered to direct experimental evidence
@@ -188,7 +189,41 @@ Return a single JSON object:
     "other_free_text": [str]
   }
 }
-""" + MECHANISM_PROFILE_BLOCK
+"""
+    + MECHANISM_PROFILE_BLOCK
+)
+
+
+# Round 2 Stage 2 prompt: existing SYSTEM_PROMPT + an upfront UniProt full_name
+# identity anchor + refusal instruction. The full UniProt function paragraph
+# is still hidden (preserves the no-paraphrase invariant); only the canonical
+# name is shown so Opus can refuse to write a narrative for a clearly
+# off-target timeline.
+SYSTEM_PROMPT_ROUND2 = (
+    """\
+ROUND-2 IDENTITY ANCHOR.
+
+You will be told the gene's canonical UniProt name (one line, name only —
+no function paragraph). Use it as a passive sanity check on the discovery
+timeline below. If the discoveries collectively describe a protein that
+is fundamentally inconsistent with this name (e.g. timeline describes a
+deubiquitinase but the canonical name is "Cysteine-rich DPF motif
+domain-containing protein"), DO NOT FABRICATE A NARRATIVE.
+
+In that case, output:
+  open_model = "Insufficient on-target evidence to synthesize a narrative
+                — discovery timeline does not match the canonical
+                {GENE_PLACEHOLDER} protein."
+  teleology  = []
+  mechanism_profile = empty arrays for every category.
+
+Otherwise, follow the standard synthesis rules below.
+
+---
+
+"""
+    + SYSTEM_PROMPT
+)
 
 
 def format_timeline_for_synthesis(timeline: Timeline) -> str:
@@ -197,9 +232,7 @@ def format_timeline_for_synthesis(timeline: Timeline) -> str:
     """
     payload = {
         "current_model": timeline.current_model,
-        "discoveries": [
-            {"idx": i, **d.model_dump()} for i, d in enumerate(timeline.discoveries)
-        ],
+        "discoveries": [{"idx": i, **d.model_dump()} for i, d in enumerate(timeline.discoveries)],
     }
     return json.dumps(payload, indent=2)
 
@@ -261,11 +294,13 @@ def validate_mechanism_profile(
                     f"got {t.supporting_discovery_ids}, n_discoveries={n_disc})"
                 )
                 continue
-            cleaned.append(ControlledTerm(
-                term_id=t.term_id,
-                term_label=canonical_label,
-                supporting_discovery_ids=valid_ids,
-            ))
+            cleaned.append(
+                ControlledTerm(
+                    term_id=t.term_id,
+                    term_label=canonical_label,
+                    supporting_discovery_ids=valid_ids,
+                )
+            )
         return cleaned
 
     def _dedupe(items: list[str]) -> list[str]:
@@ -313,7 +348,7 @@ def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None)
     if narrative is None:
         for match in re.finditer(r"\{", raw_text):
             try:
-                narrative = Narrative(**json.loads(raw_text[match.start():]))
+                narrative = Narrative(**json.loads(raw_text[match.start() :]))
                 break
             except Exception:
                 continue
@@ -364,10 +399,12 @@ def synthesize_narrative(
             break
         except Exception as e:
             msg = str(e).lower()
-            retryable = any(kw in msg for kw in ("timed out", "504", "502", "503", "500", "connection"))
+            retryable = any(
+                kw in msg for kw in ("timed out", "504", "502", "503", "500", "connection")
+            )
             if attempt < 2 and retryable:
                 wait = 30 * (attempt + 1)
-                logger.warning(f"Opus error (attempt {attempt+1}), retrying in {wait}s: {e}")
+                logger.warning(f"Opus error (attempt {attempt + 1}), retrying in {wait}s: {e}")
                 time.sleep(wait)
             else:
                 raise

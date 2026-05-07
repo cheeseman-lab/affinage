@@ -64,8 +64,5 @@ def fetch_citation_counts(pmids: list[str]) -> dict[str, int]:
             )
 
     n_with_citations = sum(1 for c in counts.values() if c > 0)
-    logger.info(
-        f"Citation counts: {len(counts)} PMIDs queried, "
-        f"{n_with_citations} have citations"
-    )
+    logger.info(f"Citation counts: {len(counts)} PMIDs queried, {n_with_citations} have citations")
     return counts

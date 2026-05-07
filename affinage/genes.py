@@ -67,8 +67,12 @@ def get_protein_coding_genes(force: bool = False) -> list[str]:
     logger.info(f"HGNC download: {len(genes)} protein-coding genes")
 
     GENES_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    GENES_CACHE_PATH.write_text(json.dumps({
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "genes": genes,
-    }))
+    GENES_CACHE_PATH.write_text(
+        json.dumps(
+            {
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "genes": genes,
+            }
+        )
+    )
     return genes

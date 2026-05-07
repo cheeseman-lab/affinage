@@ -30,7 +30,7 @@ from .fetch import fetch_papers, format_corpus, rank_papers
 from .prefetch import fetch_viewer_bundle
 from .schemas import GeneRecord, Narrative, Timeline
 from .synthesize import SYSTEM_PROMPT as STAGE2_PROMPT
-from .synthesize import _parse_narrative, format_timeline_for_synthesis, validate_mechanism_profile
+from .synthesize import _parse_narrative, format_timeline_for_synthesis
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ BATCH_DISCOUNT = 0.5
 # Phase 1: Parallel prefetch + corpus to disk
 # ---------------------------------------------------------------------------
 
+
 def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
     """Prefetch all data for one gene. Returns the prep dict.
 
@@ -53,10 +54,9 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
     gene = gene.upper()
     prefetch_data = fetch_viewer_bundle(gene)
 
-    aliases = (
-        prefetch_data.get("hgnc", {}).get("alias_symbol", []) +
-        prefetch_data.get("hgnc", {}).get("prev_symbol", [])
-    )
+    aliases = prefetch_data.get("hgnc", {}).get("alias_symbol", []) + prefetch_data.get(
+        "hgnc", {}
+    ).get("prev_symbol", [])
     full_name = prefetch_data.get("uniprot", {}).get("full_name", "")
     papers = fetch_papers(gene, aliases, full_name=full_name, source=source)
     papers = rank_papers(papers, gene)
@@ -122,8 +122,7 @@ def prefetch_all(
         return results
 
     logger.info(
-        f"Prefetching {len(todo)} genes in parallel "
-        f"(workers={max_workers}, source={source})..."
+        f"Prefetching {len(todo)} genes in parallel (workers={max_workers}, source={source})..."
     )
 
     def _run(gene: str) -> tuple[str, dict | None, Exception | None]:
@@ -158,6 +157,7 @@ def prefetch_all(
 # Phase 2: Submit batch requests
 # ---------------------------------------------------------------------------
 
+
 def submit_stage1_batch(
     prep_paths: dict[str, Path],
     model: str = "claude-sonnet-4-6",
@@ -180,15 +180,17 @@ def submit_stage1_batch(
             f"{prep['corpus']}\n\n"
             f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
         )
-        requests_list.append(Request(
-            custom_id=gene,
-            params=MessageCreateParamsNonStreaming(
-                model=model,
-                max_tokens=max_tokens,
-                system=STAGE1_PROMPT,
-                messages=[{"role": "user", "content": user_prompt}],
-            ),
-        ))
+        requests_list.append(
+            Request(
+                custom_id=gene,
+                params=MessageCreateParamsNonStreaming(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=STAGE1_PROMPT,
+                    messages=[{"role": "user", "content": user_prompt}],
+                ),
+            )
+        )
 
     if skipped_bad_id:
         logger.warning(
@@ -227,18 +229,22 @@ def submit_stage2_batch(
             f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
             f"Produce the open_model, teleology, and mechanism_profile. Return JSON only."
         )
-        requests_list.append(Request(
-            custom_id=gene,
-            params=MessageCreateParamsNonStreaming(
-                model=model,
-                max_tokens=max_tokens,
-                system=STAGE2_PROMPT,
-                messages=[{"role": "user", "content": user_prompt}],
-            ),
-        ))
+        requests_list.append(
+            Request(
+                custom_id=gene,
+                params=MessageCreateParamsNonStreaming(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=STAGE2_PROMPT,
+                    messages=[{"role": "user", "content": user_prompt}],
+                ),
+            )
+        )
 
     if skipped_no_evidence:
-        logger.info(f"Stage 2 skipped {len(skipped_no_evidence)} genes with 0 discoveries: {skipped_no_evidence}")
+        logger.info(
+            f"Stage 2 skipped {len(skipped_no_evidence)} genes with 0 discoveries: {skipped_no_evidence}"
+        )
 
     logger.info(f"Submitting Stage 2 batch: {len(requests_list)} genes, model={model}")
     batch = client.messages.batches.create(requests=requests_list)
@@ -249,6 +255,7 @@ def submit_stage2_batch(
 # ---------------------------------------------------------------------------
 # Phase 3: Poll and collect results
 # ---------------------------------------------------------------------------
+
 
 def poll_batch(
     batch_id: str,
@@ -345,8 +352,10 @@ def retry_zero_discoveries(
         )
         try:
             timeline, sync_cost, raw = mine_timeline(
-                gene=gene, corpus=relaxed_corpus,
-                model=model, max_tokens=max_tokens,
+                gene=gene,
+                corpus=relaxed_corpus,
+                model=model,
+                max_tokens=max_tokens,
             )
             if len(timeline.discoveries) > 0:
                 logger.info(f"  {gene}: retry found {len(timeline.discoveries)} discoveries")
@@ -355,7 +364,8 @@ def retry_zero_discoveries(
                 retry_usage = {
                     "model": model,
                     "input_tokens": orig_usage["input_tokens"] + sync_cost["sonnet_input_tokens"],
-                    "output_tokens": orig_usage["output_tokens"] + sync_cost["sonnet_output_tokens"],
+                    "output_tokens": orig_usage["output_tokens"]
+                    + sync_cost["sonnet_output_tokens"],
                     "usd": round(orig_usage["usd"] + sync_cost["sonnet_usd"], 6),
                     "retried_sync": True,
                 }
@@ -414,6 +424,7 @@ def assemble_records(
 ) -> list[GeneRecord]:
     """Assemble final GeneRecords from batch results, including per-gene usage + cost."""
     from datetime import datetime
+
     empty_usage = {"model": "", "input_tokens": 0, "output_tokens": 0, "usd": 0.0}
     records = []
     for gene in sorted(stage1_results.keys()):
@@ -423,7 +434,9 @@ def assemble_records(
                 gene, (Narrative(open_model="Stage 2 failed", teleology=[]), "", empty_usage)
             )
         else:
-            narrative = Narrative(open_model="No mechanistic discoveries found in literature.", teleology=[])
+            narrative = Narrative(
+                open_model="No mechanistic discoveries found in literature.", teleology=[]
+            )
             raw2 = ""
             s2_usage = empty_usage
         prep = json.loads(prep_paths[gene].read_text())

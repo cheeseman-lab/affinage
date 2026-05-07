@@ -56,10 +56,11 @@ def write_chunks(genes: list[str], chunk_size: int) -> list[Path]:
     return paths
 
 
-def run_chunk(chunk_path: Path, log_path: Path) -> int:
+def run_chunk(chunk_path: Path, log_path: Path, incremental: bool = True) -> int:
     """Invoke run_batch.py --file <chunk>; stream output to log. Returns rc."""
-    cmd = [sys.executable, str(ROOT / "scripts" / "run_batch.py"),
-           "--file", str(chunk_path)]
+    cmd = [sys.executable, str(ROOT / "scripts" / "run_batch.py"), "--file", str(chunk_path)]
+    if incremental:
+        cmd.append("--incremental")
     print(f"  CMD: {' '.join(cmd)}")
     print(f"  LOG: {log_path}")
     with open(log_path, "w") as logf:
@@ -69,14 +70,31 @@ def run_chunk(chunk_path: Path, log_path: Path) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--file", type=Path, default=DEFAULT_LIST,
-                    help=f"Gene list (default: {DEFAULT_LIST})")
-    ap.add_argument("--chunk-size", type=int, default=9000,
-                    help="Genes per chunk (default: 9000, under Anthropic 10k batch limit)")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="Write chunks + print plan; do not invoke run_batch.py")
-    ap.add_argument("--start-at", type=int, default=1,
-                    help="Resume from chunk N (1-indexed). Earlier chunks are skipped.")
+    ap.add_argument(
+        "--file", type=Path, default=DEFAULT_LIST, help=f"Gene list (default: {DEFAULT_LIST})"
+    )
+    ap.add_argument(
+        "--chunk-size",
+        type=int,
+        default=9000,
+        help="Genes per chunk (default: 9000, under Anthropic 10k batch limit)",
+    )
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Write chunks + print plan; do not invoke run_batch.py",
+    )
+    ap.add_argument(
+        "--start-at",
+        type=int,
+        default=1,
+        help="Resume from chunk N (1-indexed). Earlier chunks are skipped.",
+    )
+    ap.add_argument(
+        "--no-incremental",
+        action="store_true",
+        help="Disable per-chunk --incremental (skip-if-no-new-PMIDs).",
+    )
     args = ap.parse_args()
 
     if not args.file.exists():
@@ -86,7 +104,7 @@ def main() -> None:
     chunks = write_chunks(genes, args.chunk_size)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
-    print(f"Genome-wide run")
+    print("Genome-wide run")
     print(f"  source list: {args.file} ({len(genes)} unique genes)")
     print(f"  chunk size:  {args.chunk_size}")
     print(f"  chunks:      {len(chunks)} -> {CHUNK_DIR}")
@@ -106,28 +124,32 @@ def main() -> None:
             continue
         stamp = datetime.now().strftime("%Y-%m-%dT%H%M%S")
         log_path = LOG_DIR / f"{chunk.stem}_{stamp}.log"
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f"[{idx}/{len(chunks)}] {chunk.name} starting at {stamp}")
         t0 = time.time()
         try:
-            rc = run_chunk(chunk, log_path)
+            rc = run_chunk(chunk, log_path, incremental=not args.no_incremental)
         except Exception as e:
             rc = -1
             print(f"  ERROR invoking run_batch.py: {e}")
         dt = time.time() - t0
         if rc == 0:
-            print(f"  DONE rc=0  ({dt/60:.1f} min)")
+            print(f"  DONE rc=0  ({dt / 60:.1f} min)")
         else:
-            print(f"  FAIL rc={rc}  ({dt/60:.1f} min) — continuing")
+            print(f"  FAIL rc={rc}  ({dt / 60:.1f} min) — continuing")
             failures.append((chunk, rc))
 
     total = time.time() - ts0
-    print(f"\n{'='*60}")
-    print(f"Genome-wide run finished in {total/3600:.2f}h")
+    print(f"\n{'=' * 60}")
+    print(f"Genome-wide chunks finished in {total / 3600:.2f}h")
     print(f"  chunks ok:     {len(chunks) - len(failures) - max(args.start_at - 1, 0)}")
     print(f"  chunks failed: {len(failures)}")
+
+    # Pass 2 (R1∪R2∪R3 retry) is run separately via scripts/run_round2.py
+    # after the genome-wide chunks finish; not invoked inline.
+
     if failures:
-        print(f"  failed chunk files (rerun with run_batch.py --file <path>):")
+        print("  failed chunk files (rerun with run_batch.py --file <path>):")
         for chunk, rc in failures:
             print(f"    {chunk}  (rc={rc})")
         sys.exit(1)

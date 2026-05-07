@@ -41,11 +41,7 @@ def get_latest_result(gene: str, db_path: Path = DB_PATH) -> GeneRecord | None:
 
 def _known_pmids(record: GeneRecord) -> set[str]:
     """Extract the set of PMIDs used in a prior run."""
-    return {
-        str(p["pmid"])
-        for p in record.corpus_meta
-        if p.get("pmid")
-    }
+    return {str(p["pmid"]) for p in record.corpus_meta if p.get("pmid")}
 
 
 def compute_diff(gene: str, today_papers: list[dict], db_path: Path = DB_PATH) -> DiffResult:
