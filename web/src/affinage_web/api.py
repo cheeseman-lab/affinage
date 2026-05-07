@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
-from affinage_web import db
+from affinage_web import audit_flags, db
 from affinage_web.models import (
     CorpusPaper,
     DiscoveryRow,
@@ -52,7 +52,7 @@ def _linkify_pmids(text: str) -> str:
         lambda m: (
             f'<a href="https://pubmed.ncbi.nlm.nih.gov/{m.group(1)}/" '
             f'target="_blank" rel="noopener" class="pmid-link">'
-            f'PMID:{m.group(1)}</a>'
+            f"PMID:{m.group(1)}</a>"
         ),
         out,
     )
@@ -60,7 +60,7 @@ def _linkify_pmids(text: str) -> str:
         lambda m: (
             f'<a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{m.group(1)}/" '
             f'target="_blank" rel="noopener" class="pmid-link">'
-            f'PMC{m.group(1)}</a>'
+            f"PMC{m.group(1)}</a>"
         ),
         out,
     )
@@ -86,8 +86,9 @@ def _round2_badge(gene: str, open_model: str) -> Optional[dict[str, str]]:
         return None
     if row.get("n_disc_v2", 0) > 0:
         return {"label": "Round 2 corrected", "cls": "badge-r2-corrected"}
-    if open_model and (open_model.startswith("No mechanistic")
-                       or open_model.startswith("Insufficient")):
+    if open_model and (
+        open_model.startswith("No mechanistic") or open_model.startswith("Insufficient")
+    ):
         return {"label": "Round 2 refusal", "cls": "badge-r2-refused"}
     return None
 
@@ -95,12 +96,36 @@ def _round2_badge(gene: str, open_model: str) -> Optional[dict[str, str]]:
 # Featured genes shown on the home page (curated demos of the pipeline).
 # Blurbs are short hand-written annotations; titles fall back to UniProt.
 _FEATURED = [
-    ("HJURP", "Histone chaperone for the centromeric histone H3 variant CENP-A; required for inheritance of the centromere mark across cell division.", "centromere · chaperone"),
-    ("GPI", "Glucose-6-phosphate isomerase, second step of glycolysis. Round 2 rescued the narrative from a wrong-protein collision.", "glycolysis · enzyme"),
-    ("NTN1", "Netrin-1, the prototypical axon guidance cue. Round 2 corrected an off-target paper-set from a paralog conflation.", "guidance · secreted"),
-    ("MED9", "Subunit of the Mediator complex bridging gene-specific transcription factors to RNA Pol II.", "transcription · complex"),
-    ("CDC20", "Activator of the anaphase-promoting complex; a paper-source default of choice for QC stress-tests.", "mitosis · APC/C"),
-    ("BRCA1", "Tumor suppressor with E3 ligase and BRCT-mediated DNA-damage scaffold roles.", "DNA repair · tumor suppressor"),
+    (
+        "HJURP",
+        "Histone chaperone for the centromeric histone H3 variant CENP-A; required for inheritance of the centromere mark across cell division.",
+        "centromere · chaperone",
+    ),
+    (
+        "GPI",
+        "Glucose-6-phosphate isomerase, second step of glycolysis. Round 2 rescued the narrative from a wrong-protein collision.",
+        "glycolysis · enzyme",
+    ),
+    (
+        "NTN1",
+        "Netrin-1, the prototypical axon guidance cue. Round 2 corrected an off-target paper-set from a paralog conflation.",
+        "guidance · secreted",
+    ),
+    (
+        "MED9",
+        "Subunit of the Mediator complex bridging gene-specific transcription factors to RNA Pol II.",
+        "transcription · complex",
+    ),
+    (
+        "CDC20",
+        "Activator of the anaphase-promoting complex; a paper-source default of choice for QC stress-tests.",
+        "mitosis · APC/C",
+    ),
+    (
+        "BRCA1",
+        "Tumor suppressor with E3 ligase and BRCT-mediated DNA-damage scaffold roles.",
+        "DNA repair · tumor suppressor",
+    ),
 ]
 
 
@@ -108,12 +133,14 @@ def _featured_genes() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for sym, blurb, tag in _FEATURED:
         up = db.get_uniprot(sym) or {}
-        out.append({
-            "gene": sym,
-            "full_name": up.get("full_name") or "",
-            "blurb": blurb,
-            "tag": tag,
-        })
+        out.append(
+            {
+                "gene": sym,
+                "full_name": up.get("full_name") or "",
+                "blurb": blurb,
+                "tag": tag,
+            }
+        )
     return out
 
 
@@ -136,11 +163,49 @@ def index(request: Request) -> Any:
     )
 
 
+@router.get("/graph/{symbol}", response_class=HTMLResponse)
+def graph_page(request: Request, symbol: str) -> Any:
+    """Per-gene literature neighborhood viewer — show the gene plus its
+    cited partners as an interactive graph. No claims, just structure."""
+    symbol = symbol.upper()
+    record = db.get_full_record(symbol)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"No record for gene {symbol}")
+    stats = db.get_site_stats()
+    return templates.TemplateResponse(
+        request,
+        "graph.html",
+        {
+            "active": "graph",
+            "stats": stats,
+            "symbol": symbol,
+            "uniprot_full_name": (
+                record.get("prefetch_data", {}).get("uniprot", {}).get("full_name", "")
+            ),
+        },
+    )
+
+
+@router.get("/api/neighborhood/{symbol}")
+def api_neighborhood(symbol: str, hops: int = Query(1, ge=1, le=2)) -> JSONResponse:
+    """Return the literature neighborhood of `symbol` as a node/edge JSON
+    suitable for cytoscape.js or any other graph renderer. Edges are
+    'gene cites partner' from the Affinage `gene_partner` table; nodes
+    that are themselves in the gene universe are flagged so the renderer
+    can link them out."""
+    symbol = symbol.upper()
+    nbhd = db.get_neighborhood(symbol, hops=hops)
+    if nbhd is None:
+        raise HTTPException(status_code=404, detail=f"No record for gene {symbol}")
+    return JSONResponse(nbhd)
+
+
 @router.get("/about", response_class=HTMLResponse)
 def about_page(request: Request) -> Any:
     stats = db.get_site_stats()
     return templates.TemplateResponse(
-        request, "about.html",
+        request,
+        "about.html",
         {"active": "about", "stats": stats},
     )
 
@@ -149,38 +214,29 @@ def about_page(request: Request) -> Any:
 def stats_page(request: Request) -> Any:
     stats = db.get_site_stats()
 
-    # Verdict distribution
-    verdicts_raw = db.get_verdict_distribution()
-    v_total = sum(r["count"] for r in verdicts_raw) or 1
-    verdict_order = [
-        ("ON_TOPIC",     "On topic",                 "ontopic"),
-        ("MIXED",        "Mixed",                    "mixed"),
-        ("INSUFFICIENT_EVIDENCE", "Insufficient evidence", "insuff"),
-        ("OFF_TOPIC",    "Off topic",                "offtopic"),
-        ("ALT_PRODUCT",  "Alternative product",      "altprod"),
-    ]
-    by_v = {r["verdict"]: r["count"] for r in verdicts_raw}
-    verdicts = []
-    for key, label, cls in verdict_order:
-        n = by_v.get(key, 0)
-        verdicts.append({
-            "label": label, "count": n, "cls": cls,
-            "pct": (n / v_total) * 100 if v_total else 0,
-        })
+    # Audit-flag distribution from the deterministic detector.
+    flag_total = audit_flags.total_flagged()
+    flag_by_tier = audit_flags.by_tier()
 
     # Confidence distribution
     confs_raw = db.get_confidence_distribution()
     c_total = sum(r["count"] for r in confs_raw) or 1
     by_c = {r["confidence"]: r["count"] for r in confs_raw}
     confidences = []
-    for key, label, cls in [("High", "High", "high"),
-                            ("Medium", "Medium", "medium"),
-                            ("Low", "Low", "low")]:
+    for key, label, cls in [
+        ("High", "High", "high"),
+        ("Medium", "Medium", "medium"),
+        ("Low", "Low", "low"),
+    ]:
         n = by_c.get(key, 0)
-        confidences.append({
-            "label": label, "count": n, "cls": cls,
-            "pct": (n / c_total) * 100 if c_total else 0,
-        })
+        confidences.append(
+            {
+                "label": label,
+                "count": n,
+                "cls": cls,
+                "pct": (n / c_total) * 100 if c_total else 0,
+            }
+        )
 
     # Round 2 rules — collapse multi-rule rows into individual rule buckets
     r2_rules_raw = db.get_round2_rule_distribution()
@@ -207,12 +263,16 @@ def stats_page(request: Request) -> Any:
         d = rule_counts[key]
         n = d["count"]
         recov = (d["recovered"] / n * 100) if n else 0
-        round2_rules.append({
-            "rule": key, "desc": rule_descs[key], "count": n,
-            "recovery": recov,
-            "pct": (n / max_count * 100) if max_count else 0,
-            "cls": rule_classes[key],
-        })
+        round2_rules.append(
+            {
+                "rule": key,
+                "desc": rule_descs[key],
+                "count": n,
+                "recovery": recov,
+                "pct": (n / max_count * 100) if max_count else 0,
+                "cls": rule_classes[key],
+            }
+        )
 
     # Year histogram
     yh = db.get_year_histogram()
@@ -225,8 +285,9 @@ def stats_page(request: Request) -> Any:
         years = {r["year"]: r["count"] for r in yh}
         for y in range(year_min, year_max + 1):
             n = years.get(y, 0)
-            bins.append({"year": y, "count": n,
-                         "height": (n / ymax_count) * 100 if ymax_count else 0})
+            bins.append(
+                {"year": y, "count": n, "height": (n / ymax_count) * 100 if ymax_count else 0}
+            )
     else:
         bins = []
         year_min = year_max = 0
@@ -234,12 +295,13 @@ def stats_page(request: Request) -> Any:
     year_total = sum(r["count"] for r in yh)
 
     return templates.TemplateResponse(
-        request, "stats.html",
+        request,
+        "stats.html",
         {
             "active": "stats",
             "stats": stats,
-            "verdicts": verdicts,
-            "verdict_total": v_total,
+            "flag_total": flag_total,
+            "flag_by_tier": flag_by_tier,
             "confidences": confidences,
             "round2_rules": round2_rules,
             "year_bins": bins,
@@ -263,7 +325,6 @@ def gene_page(request: Request, symbol: str) -> Any:
     if not open_model:
         open_model = db.get_open_model(symbol) or ""
 
-    discoveries = db.get_discoveries(symbol, limit=50)
     uniprot = db.get_uniprot(symbol) or {}
     corpus = db.get_corpus(symbol, limit=20)
     teleology = db.get_teleology(symbol)
@@ -271,7 +332,23 @@ def gene_page(request: Request, symbol: str) -> Any:
     omim_entries = db.get_omim_entries(symbol)
     prefetch = record.get("prefetch_data") or {}
     badge = _round2_badge(record["gene"], open_model)
-    specimen_no = db.get_specimen_no(record["gene"])
+    audit_flag = audit_flags.get_flag(record["gene"])
+
+    # Aggregate teleology gaps into a single "Open questions" panel.
+    open_questions: list[dict[str, Any]] = []
+    seen_gaps: set[str] = set()
+    for step in teleology or []:
+        for gap in step.get("gaps") or []:
+            key = (gap or "").strip().lower()
+            if key and key not in seen_gaps:
+                seen_gaps.add(key)
+                open_questions.append(
+                    {
+                        "gap": gap,
+                        "year": step.get("year"),
+                        "claim": step.get("claim", "") or "",
+                    }
+                )
 
     return templates.TemplateResponse(
         request,
@@ -280,10 +357,9 @@ def gene_page(request: Request, symbol: str) -> Any:
             "active": "gene",
             "stats": db.get_site_stats(),
             "gene": record["gene"],
-            "specimen_no": f"{specimen_no:05d}" if specimen_no else None,
             "open_model_html": _linkify_pmids(open_model) if open_model else "",
-            "discoveries": discoveries,
             "teleology": teleology,
+            "open_questions": open_questions,
             "uniprot": uniprot,
             "corpus": corpus,
             "mech": mech,
@@ -293,6 +369,7 @@ def gene_page(request: Request, symbol: str) -> Any:
             "alphafold": prefetch.get("alphafold") or {},
             "omim_entries": omim_entries,
             "status_badge": badge,
+            "audit_flag": audit_flag,
             "run_date": record.get("run_date", ""),
         },
     )

@@ -51,8 +51,7 @@ def _get_conn() -> sqlite3.Connection:
     path = _db_path()
     if not path.exists():
         raise FileNotFoundError(
-            f"Affinage DB not found at {path}. "
-            f"Set AFFINAGE_DB_PATH to a valid SQLite file."
+            f"Affinage DB not found at {path}. Set AFFINAGE_DB_PATH to a valid SQLite file."
         )
     # mode=ro guarantees we can't write even if a tool calls execute() with DML.
     uri = f"file:{path}?mode=ro"
@@ -105,10 +104,12 @@ def get_site_stats() -> dict[str, Any]:
             n_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
             n_disc = cur.execute("SELECT COUNT(*) FROM gene_discovery").fetchone()[0]
             n_round2 = cur.execute("SELECT COUNT(*) FROM gene_round2").fetchone()[0]
-            n_papers = cur.execute("SELECT COUNT(DISTINCT pmid) FROM gene_corpus_paper").fetchone()[0]
-            r2_cost = cur.execute(
-                "SELECT COALESCE(SUM(cost_usd), 0) FROM gene_round2"
-            ).fetchone()[0]
+            n_papers = cur.execute("SELECT COUNT(DISTINCT pmid) FROM gene_corpus_paper").fetchone()[
+                0
+            ]
+            r2_cost = cur.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM gene_round2").fetchone()[
+                0
+            ]
         # Round 1 cost is from the public paper. Round 2 cost is recorded.
         cost_v1 = 3886.71
         cost_total = cost_v1 + (r2_cost or 0)
@@ -122,15 +123,6 @@ def get_site_stats() -> dict[str, Any]:
             "cost_total": cost_total,
         }
     return _stats_cache
-
-
-def get_verdict_distribution() -> list[dict[str, Any]]:
-    """Return rows from gene_judge grouped by verdict."""
-    with cursor() as cur:
-        rows = cur.execute(
-            "SELECT verdict, COUNT(*) AS n FROM gene_judge GROUP BY verdict"
-        ).fetchall()
-    return [{"verdict": r["verdict"], "count": r["n"]} for r in rows]
 
 
 def get_confidence_distribution() -> list[dict[str, Any]]:
@@ -162,8 +154,7 @@ def get_round2_rule_distribution() -> list[dict[str, Any]]:
             "FROM gene_round2 GROUP BY rules_fired ORDER BY n DESC"
         ).fetchall()
     return [
-        {"rules_fired": r["rules_fired"], "count": r["n"],
-         "recovered": r["recovered"] or 0}
+        {"rules_fired": r["rules_fired"], "count": r["n"], "recovered": r["recovered"] or 0}
         for r in rows
     ]
 
@@ -173,8 +164,7 @@ def get_round2_status(gene: str) -> Optional[dict[str, Any]]:
     gene = gene.upper()
     with cursor() as cur:
         row = cur.execute(
-            "SELECT gene, rules_fired, n_disc_v1, n_disc_v2, note "
-            "FROM gene_round2 WHERE gene = ?",
+            "SELECT gene, rules_fired, n_disc_v1, n_disc_v2, note FROM gene_round2 WHERE gene = ?",
             (gene,),
         ).fetchone()
     return dict(row) if row else None
@@ -185,7 +175,8 @@ def get_omim_entries(gene: str) -> list[dict[str, Any]]:
     gene = gene.upper()
     with cursor() as cur:
         rows = cur.execute(
-            "SELECT * FROM gene_omim WHERE gene = ? LIMIT 10", (gene,),
+            "SELECT * FROM gene_omim WHERE gene = ? LIMIT 10",
+            (gene,),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -355,16 +346,20 @@ def get_mechanism_profile(gene: str) -> dict[str, Any]:
             (gene,),
         ).fetchall()
     by_axis: dict[str, list[dict[str, Any]]] = {
-        "molecular_activity": [], "localization": [], "pathway": []
+        "molecular_activity": [],
+        "localization": [],
+        "pathway": [],
     }
     for r in term_rows:
         axis = r["axis"]
         if axis in by_axis:
-            by_axis[axis].append({
-                "term_id": r["term_id"],
-                "term_label": r["term_label"] or "",
-                "support_count": r["support_count"] or 0,
-            })
+            by_axis[axis].append(
+                {
+                    "term_id": r["term_id"],
+                    "term_label": r["term_label"] or "",
+                    "support_count": r["support_count"] or 0,
+                }
+            )
     return {
         "gene": gene,
         "molecular_activity": by_axis["molecular_activity"],
@@ -481,8 +476,9 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
     return out[:limit]
 
 
-def _search_hit(gene: str, full_name: Optional[str], open_model: Optional[str],
-                query: str) -> dict[str, Any]:
+def _search_hit(
+    gene: str, full_name: Optional[str], open_model: Optional[str], query: str
+) -> dict[str, Any]:
     snippet = ""
     if open_model:
         text = open_model
@@ -490,8 +486,8 @@ def _search_hit(gene: str, full_name: Optional[str], open_model: Optional[str],
         if idx >= 0:
             start = max(0, idx - 60)
             end = min(len(text), idx + len(query) + 120)
-            snippet = ("..." if start > 0 else "") + text[start:end] + (
-                "..." if end < len(text) else ""
+            snippet = (
+                ("..." if start > 0 else "") + text[start:end] + ("..." if end < len(text) else "")
             )
         else:
             snippet = text[:200] + ("..." if len(text) > 200 else "")
@@ -502,8 +498,126 @@ def _search_hit(gene: str, full_name: Optional[str], open_model: Optional[str],
     }
 
 
-def list_round2_genes(rule: Optional[str] = None,
-                      limit: int = 100) -> list[dict[str, Any]]:
+def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
+    """Return the gene's literature neighborhood as a {nodes, edges} dict.
+
+    For a center gene G:
+      - nodes: G plus every partner P that Affinage cites for G; if
+        hops=2, also each partner of those partners that's in the
+        Affinage universe.
+      - edges: directed `cites` edges from each gene to its partners.
+
+    Each node carries: id (symbol), in_universe (bool, True if Affinage
+    has a record for the symbol), is_center (only G), n_partners (only
+    set for in-universe nodes), uniprot_band, primary_activity.
+    """
+    gene = gene.upper()
+    with cursor() as cur:
+        # Verify the center gene exists.
+        center_row = cur.execute(
+            "SELECT gene FROM gene_open_model WHERE gene = ?", (gene,)
+        ).fetchone()
+        if center_row is None:
+            return None
+
+        # Universe = every gene with an open_model. Used for in-universe flag.
+        universe = {r["gene"] for r in cur.execute("SELECT gene FROM gene_open_model").fetchall()}
+
+        # Partner-popularity: how many distinct genes cite this partner.
+        partner_pop = {
+            r["partner"]: r["n"]
+            for r in cur.execute(
+                "SELECT partner, COUNT(DISTINCT gene) AS n FROM gene_partner GROUP BY partner"
+            ).fetchall()
+        }
+
+        # UniProt-band + primary-activity lookups.
+        up_band: dict[str, str] = {}
+        up_chars: dict[str, int] = {}
+        for r in cur.execute(
+            "SELECT gene, COALESCE(LENGTH(function_text),0) AS L FROM gene_uniprot"
+        ).fetchall():
+            L = r["L"]
+            up_chars[r["gene"]] = L
+            up_band[r["gene"]] = (
+                "empty" if L == 0 else "sparse" if L < 200 else "medium" if L < 1000 else "rich"
+            )
+
+        primary_activity: dict[str, str] = {}
+        for r in cur.execute(
+            "SELECT gene, term_label FROM gene_term WHERE axis='molecular_activity'"
+        ).fetchall():
+            primary_activity.setdefault(r["gene"], r["term_label"])
+
+        # 1-hop partners of center.
+        center_partners = [
+            r["partner"]
+            for r in cur.execute(
+                "SELECT DISTINCT partner FROM gene_partner WHERE gene = ?", (gene,)
+            ).fetchall()
+        ]
+
+        # Optional 2-hop expansion — only follow edges to in-universe
+        # partners (otherwise we'd splay into protein names that aren't
+        # genes in our schema).
+        edges: list[tuple[str, str]] = [(gene, p) for p in center_partners]
+        nodes_set = {gene} | set(center_partners)
+        if hops >= 2:
+            for p in list(center_partners):
+                if p not in universe:
+                    continue
+                for r in cur.execute(
+                    "SELECT DISTINCT partner FROM gene_partner WHERE gene = ?", (p,)
+                ).fetchall():
+                    edges.append((p, r["partner"]))
+                    nodes_set.add(r["partner"])
+
+        # Per-node partner count for sizing the renderer's nodes.
+        partner_count: dict[str, int] = {}
+        for n in nodes_set:
+            if n in universe:
+                row = cur.execute(
+                    "SELECT COUNT(DISTINCT partner) AS n FROM gene_partner WHERE gene = ?", (n,)
+                ).fetchone()
+                partner_count[n] = row["n"] if row else 0
+
+        # Complexes for the center gene only — keep them as a sidebar list,
+        # not in the graph (they're hyperedges, render poorly as nodes).
+        center_complexes = [
+            r["complex_name"]
+            for r in cur.execute(
+                "SELECT complex_name FROM gene_complex WHERE gene = ? ORDER BY complex_name",
+                (gene,),
+            ).fetchall()
+        ]
+
+    nodes_payload = []
+    for n in sorted(nodes_set):
+        nodes_payload.append(
+            {
+                "id": n,
+                "is_center": (n == gene),
+                "in_universe": n in universe,
+                "n_partners": partner_count.get(n, 0),
+                "popularity": partner_pop.get(n, 0),
+                "uniprot_band": up_band.get(n, "unknown"),
+                "uniprot_chars": up_chars.get(n, 0),
+                "primary_activity": primary_activity.get(n, ""),
+            }
+        )
+    edges_payload = [{"source": s, "target": t} for s, t in edges]
+    return {
+        "center": gene,
+        "hops": hops,
+        "nodes": nodes_payload,
+        "edges": edges_payload,
+        "complexes": center_complexes,
+        "n_nodes": len(nodes_payload),
+        "n_edges": len(edges_payload),
+    }
+
+
+def list_round2_genes(rule: Optional[str] = None, limit: int = 100) -> list[dict[str, Any]]:
     """List genes in `gene_round2`, optionally filtered to a rule (R1/R2/R3)."""
     limit = max(1, min(int(limit), 1000))
     with cursor() as cur:

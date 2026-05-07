@@ -16,11 +16,11 @@
   <header class="masthead">
     <div class="masthead-inner">
       <a class="brand" href="/">
-        <span class="brand-mark"><em>A</em>ffin<em>a</em>g<span class="amp">e</span></span>
-        <span class="brand-sub">A literature atlas · {{ "{:,}".format(stats.genes) if stats and stats.genes else "19,291" }} genes</span>
+        <span class="brand-mark">Affinage</span>
+        <span class="brand-sub">{{ "{:,}".format(stats.genes) if stats and stats.genes else "19,291" }} human protein-coding genes</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="/" class="{% if active == 'home' %}active{% endif %}">Index</a>
+        <a href="/" class="{% if active == 'home' %}active{% endif %}">Search</a>
         <a href="/stats" class="{% if active == 'stats' %}active{% endif %}">Stats</a>
         <a href="/about" class="{% if active == 'about' %}active{% endif %}">About</a>
         <a href="/docs" target="_blank" rel="noopener">API</a>
@@ -32,15 +32,13 @@
 
   <footer class="foot">
     <div class="foot-inner">
-      <div class="foot-mark"><em>A</em>ffin<em>a</em>g<span class="amp">e</span></div>
-      <div class="foot-meta">
-        Stage 1 · Sonnet &nbsp;·&nbsp; Stage 2 · Opus &nbsp;·&nbsp; QC · Round 2
-      </div>
+      <div class="foot-mark">Affinage</div>
       <div class="foot-links">
         <a href="/about">About</a>
         <a href="/stats">Stats</a>
         <a href="/docs" target="_blank" rel="noopener">API</a>
         <a href="/mcp" target="_blank" rel="noopener">MCP</a>
+        <a href="https://github.com/cheeseman-lab/affinage" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
   </footer>

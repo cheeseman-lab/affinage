@@ -95,8 +95,9 @@ def _fmt(obj, limit: int = 12000) -> str:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_gene(symbol: str) -> str:
     """Return the full Affinage GeneRecord JSON for a gene symbol.
 
@@ -114,8 +115,9 @@ def get_gene(symbol: str) -> str:
     return _fmt(record, limit=200_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_open_model(symbol: str) -> str:
     """Return the declarative consensus narrative paragraph (`open_model`) only.
 
@@ -132,8 +134,9 @@ def get_open_model(symbol: str) -> str:
     return _fmt({"gene": symbol.upper(), "open_model": text}, limit=20_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_discoveries(symbol: str, limit: int = 10) -> str:
     """Return the Stage 1 timeline rows for a gene.
 
@@ -151,8 +154,9 @@ def get_discoveries(symbol: str, limit: int = 10) -> str:
     return _fmt(rows, limit=20_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def search_genes(query: str, limit: int = 20) -> str:
     """Free-text search over the open_model narratives and UniProt full names.
 
@@ -170,8 +174,9 @@ def search_genes(query: str, limit: int = 20) -> str:
     return _fmt(hits, limit=15_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def list_round2_genes(rule: Optional[str] = None, limit: int = 100) -> str:
     """List genes that went through Round 2 retry, optionally filtered by rule.
 
@@ -188,8 +193,9 @@ def list_round2_genes(rule: Optional[str] = None, limit: int = 100) -> str:
     return _fmt({"count": len(rows), "rows": rows}, limit=30_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_uniprot(symbol: str) -> str:
     """Return the UniProt summary fields for a gene.
 
@@ -207,8 +213,9 @@ def get_uniprot(symbol: str) -> str:
     return _fmt(row, limit=10_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_corpus(symbol: str, limit: int = 50) -> str:
     """Return the citation-ranked paper list Affinage built for this gene.
 
@@ -226,8 +233,9 @@ def get_corpus(symbol: str, limit: int = 50) -> str:
     return _fmt(rows, limit=40_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_teleology(symbol: str) -> str:
     """Return the causal mechanistic-history timeline (narrative.teleology).
 
@@ -246,8 +254,9 @@ def get_teleology(symbol: str) -> str:
     return _fmt(rows, limit=30_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_mechanism_profile(symbol: str) -> str:
     """Return controlled-vocabulary classification of the gene's mechanism.
 
@@ -263,8 +272,9 @@ def get_mechanism_profile(symbol: str) -> str:
     return _fmt(profile, limit=20_000)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
-          structured_output=False)
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
 def get_paper(pmid: str) -> str:
     """Look up a paper by PMID across the entire Affinage corpus.
 
@@ -336,20 +346,25 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description="Affinage MCP + Web server")
-    parser.add_argument("--http", action="store_true",
-                        help="Run as HTTP server (default: stdio for Claude Code)")
-    parser.add_argument("--port", type=int,
-                        default=int(os.environ.get("PORT", 8000)),
-                        help="HTTP port (default: $PORT or 8000)")
-    parser.add_argument("--host", type=str, default="0.0.0.0",
-                        help="HTTP host (default: 0.0.0.0)")
+    parser.add_argument(
+        "--http", action="store_true", help="Run as HTTP server (default: stdio for Claude Code)"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("PORT", 8000)),
+        help="HTTP port (default: $PORT or 8000)",
+    )
+    parser.add_argument("--host", type=str, default="0.0.0.0", help="HTTP host (default: 0.0.0.0)")
     args = parser.parse_args()
 
     if args.http:
         import uvicorn
+
         logger.info(f"Starting Affinage HTTP server on {args.host}:{args.port}")
-        uvicorn.run(app, host=args.host, port=args.port,
-                    proxy_headers=True, forwarded_allow_ips="*")
+        uvicorn.run(
+            app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*"
+        )
     else:
         # stdio transport for Claude Code local usage
         mcp.run()

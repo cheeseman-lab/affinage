@@ -4,13 +4,10 @@
 {% block content %}
 <main class="stats-shell">
   <header class="stats-head">
-    <div class="eyebrow"><span class="dot"></span>Internal QC measurements</div>
-    <h1 class="stats-title">By the numbers.</h1>
+    <h1 class="stats-title">Stats</h1>
     <p class="stats-lede">
-      Ledger of the run. Coverage, discovery distribution, Round 2 outcomes,
-      and total compute spend. The verdict figures below come from an LLM
-      judge applied <em>after</em> the main pipeline; they are internal QC
-      measurements, not validated paper claims.
+      Coverage, discovery confidence distribution, Round 2 outcomes, and
+      compute spend for the genome-wide run.
     </p>
   </header>
 
@@ -41,25 +38,6 @@
   </section>
 
   <div class="stats-grid-2">
-
-    <!-- Verdict distribution -->
-    <div class="stats-panel">
-      <div class="stats-panel-h">Judge verdict distribution</div>
-      <div class="stats-panel-sub">Internal QC · LLM judge · {{ "{:,}".format(verdict_total) }} judged</div>
-      {% for v in verdicts %}
-      <div class="bar-row">
-        <span class="lbl">{{ v.label }}</span>
-        <div class="bar-track"><div class="bar-fill {{ v.cls }}" style="width: {{ v.pct }}%;"></div></div>
-        <span class="pct">{{ "{:,}".format(v.count) }} · {{ "%.1f"|format(v.pct) }}%</span>
-      </div>
-      {% endfor %}
-      <p style="font-size: 0.78rem; color: var(--ink-3); margin-top: 1rem; line-height:1.5;">
-        ON_TOPIC — narrative anchored to the correct gene.
-        MIXED — partially correct.
-        INSUFFICIENT — sparse evidence base.
-        OFF_TOPIC / ALT_PRODUCT — bright-line failures (subject mismatch or non-coding product); see <a href="/about#qc">about</a>.
-      </p>
-    </div>
 
     <!-- Discovery confidence -->
     <div class="stats-panel">

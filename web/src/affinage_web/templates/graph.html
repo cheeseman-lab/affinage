@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }} — Literature neighborhood — Affinage{% endblock %}
+{% block description %}Interactive view of the literature neighborhood Affinage assembled around {{ symbol }} from PMID-anchored mechanism papers.{% endblock %}
+
+{% block head_extra %}
+<style>
+  .graph-shell { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.25rem; }
+  .graph-head { margin-bottom: 1rem; }
+  .graph-head h1 { font-family: 'Fraunces', serif; font-weight: 600; font-size: 1.85rem; margin: 0.25rem 0; }
+  .graph-head .subtitle { color: var(--ink-muted); font-size: 0.95rem; }
+  .graph-head .lede { color: var(--ink-default); font-size: 0.92rem; max-width: 70ch; margin-top: 0.6rem; }
+  .graph-controls { display: flex; gap: 0.5rem; align-items: center; margin: 0.6rem 0 0.8rem; font-size: 0.85rem; }
+  .graph-controls a, .graph-controls button {
+    border: 1px solid var(--rule); background: var(--bg);
+    color: var(--ink-default); padding: 0.3rem 0.7rem; border-radius: 4px;
+    text-decoration: none; cursor: pointer; font-family: inherit;
+    font-size: 0.85rem;
+  }
+  .graph-controls a.active, .graph-controls button.active {
+    background: var(--brand); color: white; border-color: var(--brand);
+  }
+  #cy {
+    width: 100%; height: 540px;
+    background: #fbfaf6; border: 1px solid var(--rule); border-radius: 6px;
+  }
+  .graph-meta { display: flex; gap: 1.5rem; margin-top: 0.6rem; font-size: 0.85rem; color: var(--ink-muted); }
+  .graph-meta strong { color: var(--ink-default); }
+  .graph-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1rem; font-size: 0.88rem; }
+  .graph-side .panel { background: #fbfaf6; border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; }
+  .graph-side h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin: 0 0 0.5rem; font-weight: 600; }
+  .graph-side ul { margin: 0; padding-left: 1.1rem; }
+  .graph-side li { margin: 0.18rem 0; }
+  .legend { display: flex; gap: 1.4rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--ink-muted); align-items: center; margin-top: 0.5rem; }
+  .legend .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .selected-info {
+    margin-top: 0.7rem; min-height: 1.5rem;
+    font-size: 0.86rem; color: var(--ink-default);
+    padding: 0.5rem 0.7rem; background: #fdf3e1; border-radius: 4px;
+    display: none;
+  }
+  .selected-info.visible { display: block; }
+  .selected-info strong { color: var(--brand); }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="graph-shell">
+  <header class="graph-head">
+    <div class="subtitle">Literature neighborhood</div>
+    <h1>{{ symbol }}{% if uniprot_full_name %} <span style="font-size: 1.1rem; font-weight: 400; color: var(--ink-muted);">— {{ uniprot_full_name }}</span>{% endif %}</h1>
+    <p class="lede">
+      Each node is a named partner Affinage cited in the
+      <code>mechanism_profile</code> of <strong>{{ symbol }}</strong>
+      or, at 2-hop, of one of its partners. Edges are directed
+      <em>cites</em> relations: <code>gene → partner</code>. This is the
+      literature graph as Affinage extracted it. No claim about the
+      biology beyond &ldquo;these papers said these proteins go together.&rdquo;
+    </p>
+  </header>
+
+  <div class="graph-controls">
+    <a href="/gene/{{ symbol }}">← {{ symbol }} record</a>
+    <span style="flex: 1;"></span>
+    <span style="color: var(--ink-muted);">hops:</span>
+    <a href="/graph/{{ symbol }}?hops=1" id="hops-1">1</a>
+    <a href="/graph/{{ symbol }}?hops=2" id="hops-2">2</a>
+    <button id="layout-cose">layout: physics</button>
+    <button id="layout-concentric">layout: rings</button>
+    <button id="fit-btn">fit</button>
+  </div>
+
+  <div id="cy"></div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#7A1F18;"></span>centre gene</span>
+    <span><span class="swatch" style="background:#3a7d6c;"></span>partner with Affinage record</span>
+    <span><span class="swatch" style="background:#b8a47a;"></span>partner without Affinage record</span>
+    <span style="margin-left: auto;">node size ∝ <code>n_partners</code> · click any node to focus</span>
+  </div>
+
+  <div id="selected-info" class="selected-info"></div>
+
+  <div class="graph-meta">
+    <span><strong id="meta-nodes">…</strong> nodes</span>
+    <span><strong id="meta-edges">…</strong> edges</span>
+    <span><strong id="meta-hops">…</strong> hops</span>
+  </div>
+
+  <div class="graph-side">
+    <div class="panel">
+      <h3>Named complexes for {{ symbol }}</h3>
+      <ul id="complex-list"><li style="color: var(--ink-muted);">loading…</li></ul>
+    </div>
+    <div class="panel">
+      <h3>How to read this</h3>
+      <p style="margin: 0;">
+        Hover or click a node to inspect its UniProt-band and primary
+        activity. Partners shown in green have their own Affinage record
+        — click to navigate to <em>that</em> gene's neighborhood and
+        explore from there. Partners shown in beige are mentioned in
+        the literature but have no Affinage record; this typically
+        means the partner is a complex name, a regulator referenced by
+        symbol but not in our HGNC universe, or a gene we couldn't
+        annotate.
+      </p>
+    </div>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+<script src="https://unpkg.com/cytoscape-cose-bilkent@4.1.0/cytoscape-cose-bilkent.js"></script>
+<script>
+(function() {
+  const symbol = {{ symbol|tojson }};
+  const params = new URLSearchParams(window.location.search);
+  const hops = (params.get('hops') === '2') ? 2 : 1;
+  document.getElementById('hops-' + hops).classList.add('active');
+
+  function nodeColor(node) {
+    if (node.is_center) return '#7A1F18';
+    if (node.in_universe) return '#3a7d6c';
+    return '#b8a47a';
+  }
+
+  function nodeSize(node) {
+    if (node.is_center) return 48;
+    const np = Math.max(node.n_partners || 0, 1);
+    return 20 + Math.min(20, Math.sqrt(np) * 4);
+  }
+
+  fetch(`/api/neighborhood/${symbol}?hops=${hops}`)
+    .then(r => r.json())
+    .then(payload => {
+      document.getElementById('meta-nodes').textContent = payload.n_nodes;
+      document.getElementById('meta-edges').textContent = payload.n_edges;
+      document.getElementById('meta-hops').textContent = payload.hops;
+
+      const complexEl = document.getElementById('complex-list');
+      complexEl.innerHTML = '';
+      if ((payload.complexes || []).length === 0) {
+        complexEl.innerHTML = '<li style="color: var(--ink-muted);">No named complexes recorded.</li>';
+      } else {
+        payload.complexes.forEach(c => {
+          const li = document.createElement('li');
+          li.textContent = c;
+          complexEl.appendChild(li);
+        });
+      }
+
+      const cyData = {
+        nodes: payload.nodes.map(n => ({
+          data: {
+            id: n.id, label: n.id, ...n,
+            color: nodeColor(n), size: nodeSize(n),
+          }
+        })),
+        edges: payload.edges.map((e, i) => ({
+          data: { id: 'e' + i, source: e.source, target: e.target }
+        })),
+      };
+
+      const cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: cyData,
+        style: [
+          {
+            selector: 'node',
+            style: {
+              'background-color': 'data(color)',
+              'label': 'data(label)',
+              'width': 'data(size)',
+              'height': 'data(size)',
+              'font-size': 11,
+              'font-family': 'Inter Tight, sans-serif',
+              'font-weight': 600,
+              'text-valign': 'bottom',
+              'text-margin-y': 4,
+              'color': '#322c25',
+              'text-outline-color': '#fbfaf6',
+              'text-outline-width': 2,
+              'border-width': 1,
+              'border-color': '#322c25',
+              'border-opacity': 0.4,
+            }
+          },
+          {
+            selector: 'node[?is_center]',
+            style: {
+              'border-width': 3,
+              'border-color': '#322c25',
+              'font-size': 14,
+              'font-weight': 700,
+            }
+          },
+          {
+            selector: 'edge',
+            style: {
+              'curve-style': 'bezier',
+              'width': 1.4,
+              'line-color': '#c8bfae',
+              'target-arrow-color': '#c8bfae',
+              'target-arrow-shape': 'triangle',
+              'arrow-scale': 0.7,
+              'opacity': 0.7,
+            }
+          },
+          {
+            selector: 'node:selected',
+            style: {
+              'border-width': 4,
+              'border-color': '#7A1F18',
+            }
+          },
+          {
+            selector: 'edge.highlighted',
+            style: {
+              'line-color': '#7A1F18',
+              'target-arrow-color': '#7A1F18',
+              'opacity': 1,
+              'width': 2.4,
+            }
+          },
+        ],
+        layout: {
+          name: 'cose-bilkent',
+          animate: false,
+          nodeRepulsion: 6000,
+          idealEdgeLength: 80,
+          gravity: 0.25,
+        },
+        wheelSensitivity: 0.25,
+      });
+
+      const info = document.getElementById('selected-info');
+      cy.on('tap', 'node', evt => {
+        const n = evt.target.data();
+        cy.edges().removeClass('highlighted');
+        evt.target.connectedEdges().addClass('highlighted');
+        const upChunk = n.uniprot_chars
+          ? `UniProt: ${n.uniprot_band} (${n.uniprot_chars} ch)`
+          : 'UniProt: not in our cache';
+        const actChunk = n.primary_activity
+          ? ` &middot; ${n.primary_activity}`
+          : '';
+        const linkChunk = n.in_universe
+          ? ` &middot; <a href="/gene/${n.id}">/gene/${n.id}</a>` +
+            ` &middot; <a href="/graph/${n.id}">explore from here →</a>`
+          : '';
+        info.innerHTML =
+          `<strong>${n.id}</strong> &middot; popularity ${n.popularity || 0} ` +
+          `&middot; ${n.n_partners || 0} partners &middot; ${upChunk}${actChunk}${linkChunk}`;
+        info.classList.add('visible');
+      });
+      cy.on('tap', evt => {
+        if (evt.target === cy) {
+          info.classList.remove('visible');
+          cy.edges().removeClass('highlighted');
+        }
+      });
+
+      document.getElementById('fit-btn').addEventListener('click', () => cy.fit(null, 30));
+      document.getElementById('layout-cose').addEventListener('click', () =>
+        cy.layout({name:'cose-bilkent', animate:true, animationDuration:600,
+                   nodeRepulsion: 6000, idealEdgeLength: 80}).run());
+      document.getElementById('layout-concentric').addEventListener('click', () =>
+        cy.layout({name:'concentric', animate:true, animationDuration:600,
+                   concentric: ele => ele.data('is_center') ? 100 : (ele.data('popularity') || 1),
+                   levelWidth: () => 1, padding: 30}).run());
+    })
+    .catch(err => {
+      document.getElementById('cy').textContent = 'Failed to load: ' + err.message;
+    });
+})();
+</script>
+{% endblock %}

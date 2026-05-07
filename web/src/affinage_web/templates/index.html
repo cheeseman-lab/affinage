@@ -1,135 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Affinage — A mechanistic gene atlas{% endblock %}
+{% block title %}Affinage — mechanistic gene annotations{% endblock %}
 
 {% block content %}
 
-<section class="hero">
-  <div class="hero-inner">
-    <div>
-      <div class="hero-eyebrow">
-        <span class="eyebrow"><span class="dot"></span>An atlas of mechanism</span>
-        <span class="specimen-no">No. 001 — Vol. I</span>
-      </div>
-      <h1 class="hero-title">
-        A literature-grounded<br>
-        atlas of <em>what every gene<br>
-        actually does</em>.
-      </h1>
-      <p class="hero-pitch">
-        <strong>Affinage</strong> reads the published evidence for every human protein-coding gene
-        and writes a citation-anchored consensus paragraph, a year-by-year mechanistic timeline,
-        and a controlled-vocabulary classification — all queryable as JSON or via MCP.
-      </p>
-    </div>
-    <aside class="hero-aside">
-      <p>
-        Two language models, fed only the literature: a Sonnet reads the corpus
-        and extracts dated discoveries; an Opus arranges them into causal history.
-        No human-curated summaries are passed in. The narrative is its own answer.
-      </p>
-      <span class="signoff">— Method, in brief</span>
-    </aside>
-  </div>
-</section>
+<section class="search-shell">
+  <h1 class="search-h1">Affinage</h1>
+  <p class="search-pitch">
+    A literature-grounded set of mechanistic annotations for every human
+    protein-coding gene.
+  </p>
 
-<!-- SEARCH -->
-<section class="search-block">
-  <label for="q" class="search-label">Search the atlas</label>
-  <div class="search-wrap" role="search">
-    <span class="glyph" aria-hidden="true">⌕</span>
-    <input
-      id="q" name="q" type="text"
-      class="search-input"
-      placeholder="HJURP, kinetochore, Holliday, …"
-      autocomplete="off" spellcheck="false" autofocus
-      aria-label="Search genes by symbol or narrative">
-    <span class="search-meta" id="search-meta">{{ "{:,}".format(stats.genes) }} entries</span>
-  </div>
-  <div id="typeahead" class="search-typeahead" role="listbox" aria-label="Search results"></div>
-</section>
-
-<!-- STATS STRIP -->
-<section class="stats-strip" aria-label="Database summary">
-  <div class="stats-grid">
-    <div class="stat-cell">
-      <div class="specimen-no">i.</div>
-      <div class="stat-num">{{ "{:,}".format(stats.genes) }}</div>
-      <div class="stat-label">Genes annotated</div>
+  <div class="search-block">
+    <div class="search-wrap" role="search">
+      <span class="glyph" aria-hidden="true">⌕</span>
+      <input
+        id="q" name="q" type="text"
+        class="search-input"
+        placeholder="Gene symbol, e.g. HJURP or CDC20"
+        autocomplete="off" spellcheck="false" autofocus
+        aria-label="Search by HGNC gene symbol or full name">
+      <span class="search-meta" id="search-meta">{{ "{:,}".format(stats.genes) }} genes</span>
     </div>
-    <div class="stat-cell">
-      <div class="specimen-no">ii.</div>
-      <div class="stat-num">{{ "{:,}".format(stats.discoveries) }}</div>
-      <div class="stat-label">Mechanistic discoveries</div>
-    </div>
-    <div class="stat-cell">
-      <div class="specimen-no">iii.</div>
-      <div class="stat-num"><em>{{ "{:,}".format(stats.round2) }}</em></div>
-      <div class="stat-label">Rescued under Round 2 QC</div>
-    </div>
-    <div class="stat-cell">
-      <div class="specimen-no">iv.</div>
-      <div class="stat-num">{{ "{:,}".format(stats.papers) }}</div>
-      <div class="stat-label">Papers in corpora</div>
-    </div>
-    <div class="stat-cell">
-      <div class="specimen-no">v.</div>
-      <div class="stat-num">${{ "{:,.0f}".format(stats.cost_total) }}</div>
-      <div class="stat-label">Total compute spend</div>
+    <div id="typeahead" class="search-typeahead" role="listbox" aria-label="Search results"></div>
+    <div class="search-note">
+      Search matches HGNC symbols and UniProt full names; the underlying
+      narratives are also indexed if no symbol matches.
     </div>
   </div>
-</section>
 
-<!-- FEATURED GENES -->
-<section class="featured" aria-labelledby="feat-h">
-  <div class="featured-head">
-    <h2 class="featured-title" id="feat-h">
-      <span class="num">§ I</span>Selected entries
-    </h2>
-    <span class="section-meta">Round 2 recovery exemplars</span>
-  </div>
-
-  <div class="featured-grid">
-    {% for f in featured %}
-    <a class="specimen-card" href="/gene/{{ f.gene }}">
-      <div class="sc-head">
-        <span class="sc-sym">{{ f.gene }}</span>
-        <span class="sc-no">№ {{ "{:04d}".format(loop.index) }}</span>
-      </div>
-      <div class="sc-name">{{ f.full_name or "—" }}</div>
-      <div class="sc-blurb">{{ f.blurb }}</div>
-      <div class="sc-foot">
-        <span>{{ f.tag }}</span>
-        <span class="sc-arrow">⇢ open</span>
-      </div>
-    </a>
-    {% endfor %}
-  </div>
-</section>
-
-<!-- AGENTS CALLOUT -->
-<section class="agents" aria-labelledby="agents-h">
-  <div class="agents-inner">
-    <div>
-      <div class="eyebrow"><span class="dot"></span>For agents &amp; pipelines</div>
-      <h2 class="agents-title" id="agents-h">
-        Read the atlas <em>like a database</em>.
-      </h2>
-      <p class="agents-pitch">
-        Every gene record is exposed at <code>/api/gene/{symbol}</code> and via a
-        FastMCP server at <code>/mcp</code>. Use the
-        <a href="/docs" target="_blank" rel="noopener">interactive API docs</a> to explore
-        the ten endpoints, or invoke the MCP tools from any client that speaks
-        the streamable-HTTP transport.
-      </p>
-    </div>
-    <pre class="agents-code"><code><span class="c"># bash</span>
-<span class="k">curl</span> <span class="s">https://affinage-production.up.railway.app/api/open_model/HJURP</span>
-
-<span class="c"># python</span>
-<span class="k">import</span> requests
-r = requests.get(<span class="s">"/api/teleology/CDC20"</span>).json()
-<span class="k">for</span> step <span class="k">in</span> r:
-    <span class="k">print</span>(step[<span class="s">"year"</span>], step[<span class="s">"claim"</span>])</code></pre>
+  <div class="method-blurb">
+    <p>
+      Two language models, fed only the literature: a Sonnet reads the corpus
+      and extracts dated discoveries; an Opus arranges them into causal history.
+      No human-curated summaries are passed in. The narrative is its own answer.
+    </p>
+    <span class="signoff">— Method, in brief</span>
   </div>
 </section>
 
@@ -140,16 +45,17 @@ r = requests.get(<span class="s">"/api/teleology/CDC20"</span>).json()
 (function() {
   const input = document.getElementById('q');
   const ta = document.getElementById('typeahead');
-  const meta = document.getElementById('search-meta');
   let active = -1;
   let lastQuery = '';
   let timer = null;
   let abortController = null;
+  let lastHits = [];
 
-  function hide() { ta.classList.remove('open'); ta.innerHTML = ''; active = -1; }
+  function hide() { ta.classList.remove('open'); ta.innerHTML = ''; active = -1; lastHits = []; }
   function escape(s) { return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   function render(hits, q) {
+    lastHits = hits;
     if (!hits.length) {
       ta.innerHTML = '<div class="ta-empty">No matches for &ldquo;' + escape(q) + '&rdquo;.</div>';
       ta.classList.add('open');
@@ -206,9 +112,14 @@ r = requests.get(<span class="s">"/api/teleology/CDC20"</span>).json()
       e.preventDefault();
       const q = input.value.trim();
       if (active >= 0 && rows[active]) {
+        // Use the highlighted row.
         window.location.href = rows[active].href;
+      } else if (lastHits.length > 0) {
+        // Otherwise jump to the first matching hit (covers keyword search:
+        // typing 'kinetochore' should land on the first hit, not /gene/KINETOCHORE).
+        window.location.href = '/gene/' + encodeURIComponent(lastHits[0].gene);
       } else if (q) {
-        // If it looks like a gene symbol, navigate directly.
+        // Last resort: try the input as a literal symbol. The gene page will 404 if not.
         window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase());
       }
     } else if (e.key === 'Escape') {

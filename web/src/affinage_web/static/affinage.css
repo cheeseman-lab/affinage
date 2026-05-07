@@ -1115,3 +1115,189 @@ details.corpus-wrap[open] > summary::after { transform: rotate(180deg); }
   .bar-row { grid-template-columns: 100px 1fr 60px; }
   .cost-breakdown { grid-template-columns: 1fr; }
 }
+
+/* =================================================================
+ * 2026-05-07 — Toned-down, scientific-grounded surface.
+ * Overrides for the minimal index, about, and gene pages.
+ * ================================================================= */
+
+.search-shell {
+  max-width: 720px;
+  margin: 4rem auto 5rem;
+  padding: 0 1.25rem;
+}
+.search-h1 {
+  font-family: 'Fraunces', serif;
+  font-weight: 600;
+  font-size: 2.25rem;
+  margin: 0 0 0.75rem;
+  letter-spacing: -0.01em;
+}
+.search-pitch {
+  margin: 0 0 2rem;
+  font-size: 1rem;
+  color: var(--ink-muted, #5e554a);
+  line-height: 1.55;
+  max-width: 56ch;
+}
+.search-shell .search-block {
+  margin: 0 0 2rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.search-note {
+  font-size: 0.8rem;
+  color: var(--ink-muted, #5e554a);
+  margin-top: 0.5rem;
+  font-style: normal;
+}
+.method-blurb {
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule, #d6cdb8);
+  max-width: 56ch;
+}
+.method-blurb p {
+  margin: 0 0 0.4rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink-default, #322c25);
+  font-style: normal;
+}
+.method-blurb .signoff {
+  font-size: 0.78rem;
+  color: var(--ink-muted, #5e554a);
+  font-style: italic;
+}
+
+/* About page — cleaner, no colophon, no italics on title */
+.about-shell { max-width: 720px; margin: 3rem auto 5rem; padding: 0 1.25rem; }
+.about-title {
+  font-family: 'Fraunces', serif;
+  font-weight: 600;
+  font-size: 1.85rem;
+  margin: 0 0 0.5rem;
+  font-style: normal;
+}
+.about-title em { font-style: normal; }
+.about-lede {
+  font-size: 0.96rem;
+  color: var(--ink-muted, #5e554a);
+  margin: 0 0 2rem;
+  line-height: 1.55;
+  max-width: 56ch;
+}
+.about-body h2 {
+  font-family: 'Fraunces', serif;
+  font-weight: 600;
+  font-size: 1.15rem;
+  margin: 2rem 0 0.6rem;
+  color: var(--ink-default, #322c25);
+}
+.about-body p, .about-body li {
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink-default, #322c25);
+}
+.about-body ul { padding-left: 1.4rem; margin: 0.5rem 0 1rem; }
+.about-body li { margin: 0.25rem 0; }
+.github-link {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--ink-default, #322c25);
+  color: var(--ink-default, #322c25);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  border-radius: 3px;
+}
+.github-link:hover { background: var(--ink-default, #322c25); color: #fbfaf6; }
+
+/* Gene page — drop the section-h "§" prefix gracefully if styled */
+.section-h .num { display: none; }
+.gene-fullname { font-style: normal; }
+.gene-symbol { font-style: normal; }
+
+/* Open questions panel */
+.open-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.open-questions li {
+  padding: 0.65rem 0.85rem;
+  margin: 0.4rem 0;
+  background: #faf6ec;
+  border-left: 3px solid var(--ochre, #ad7b0d);
+  border-radius: 2px;
+}
+.open-questions .oq-text {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-default, #322c25);
+}
+.open-questions .oq-source {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--ink-muted, #5e554a);
+  margin-top: 0.3rem;
+}
+.open-questions .oq-source em { color: var(--ink-muted, #5e554a); }
+
+/* Tone down the brand mark so it isn't italic-affected */
+.brand-mark { font-family: 'Fraunces', serif; font-weight: 600; font-style: normal; font-size: 1.2rem; color: var(--ink-default, #322c25); }
+.brand-mark em { font-style: normal; }
+.foot-mark { font-family: 'Fraunces', serif; font-weight: 600; font-style: normal; }
+.foot-mark em { font-style: normal; }
+
+/* Audit-flag banner — surfaced on gene pages whose narrative is in the
+ * post-pass adjudication's actionable list. Honest disclosure without
+ * pulling the entry from the index. */
+.audit-flag {
+  margin: 1.25rem 0 1.5rem;
+  padding: 0.95rem 1.1rem;
+  border-radius: 4px;
+  border-left: 4px solid var(--ochre, #ad7b0d);
+  background: #fdf6e7;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.audit-flag-high {
+  border-left-color: var(--brand, #7A1F18);
+  background: #fbece9;
+}
+.audit-flag-h {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  margin-bottom: 0.35rem;
+  flex-wrap: wrap;
+}
+.audit-flag-tag {
+  font-family: 'Inter Tight', sans-serif;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-default, #322c25);
+}
+.audit-flag-high .audit-flag-tag { color: var(--brand, #7A1F18); }
+.audit-flag-meta {
+  font-size: 0.72rem;
+  color: var(--ink-muted, #5e554a);
+  letter-spacing: 0.04em;
+  font-family: 'JetBrains Mono', monospace;
+}
+.audit-flag-body {
+  margin: 0 0 0.5rem;
+  color: var(--ink-default, #322c25);
+}
+.audit-flag-foot {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-muted, #5e554a);
+}
