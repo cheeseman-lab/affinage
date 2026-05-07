@@ -45,8 +45,13 @@ Each gene record contains:
   - corpus_meta: ranked source papers
 
 Use `get_open_model(symbol)` for a quick, citation-anchored summary.
-Use `get_discoveries(symbol)` to see the evidence chain Stage 1 extracted.
+Use `get_discoveries(symbol)` to see the evidence chain Stage 1 extracted (each row carries the PMIDs).
+Use `get_teleology(symbol)` for the causal narrative — how the mechanism was figured out, year by year, with open gaps.
+Use `get_mechanism_profile(symbol)` for the machine-readable classification (GO/Reactome terms, partners, complexes).
 Use `search_genes(query)` to find genes whose narratives mention a process or term.
+Use `get_corpus(symbol)` to see the citation-ranked source papers Stage 1 read.
+Use `get_paper(pmid)` for cross-gene lookup: which Affinage genes cite this PubMed paper.
+Use `get_uniprot(symbol)` for an independent UniProt reference (the LLM never sees this).
 Use `get_gene(symbol)` for the full record, including prefetch_data for
 panels not exposed by the smaller tools.
 
@@ -219,6 +224,61 @@ def get_corpus(symbol: str, limit: int = 50) -> str:
     if not rows:
         return json.dumps({"error": f"No corpus papers for: {symbol}"})
     return _fmt(rows, limit=40_000)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+          structured_output=False)
+def get_teleology(symbol: str) -> str:
+    """Return the causal mechanistic-history timeline (narrative.teleology).
+
+    Each step is a year-stamped answer to a specific mechanistic question,
+    with PMIDs that established it and any open gaps the literature has
+    not settled. Where `get_open_model` gives a synthesized paragraph and
+    `get_discoveries` gives raw findings, `get_teleology` is the *story*
+    of how the mechanism was figured out.
+
+    Args:
+        symbol: HGNC gene symbol, e.g. "HJURP".
+    """
+    rows = db.get_teleology(symbol)
+    if not rows:
+        return json.dumps({"error": f"No teleology for: {symbol}"})
+    return _fmt(rows, limit=30_000)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+          structured_output=False)
+def get_mechanism_profile(symbol: str) -> str:
+    """Return controlled-vocabulary classification of the gene's mechanism.
+
+    Stage 2 also produces structured `mechanism_profile` output: lists of
+    GO/Reactome terms grouped by axis (molecular_activity, localization,
+    pathway), plus protein partners and complex memberships. This is the
+    machine-readable companion to the prose `open_model`.
+
+    Args:
+        symbol: HGNC gene symbol, e.g. "HJURP".
+    """
+    profile = db.get_mechanism_profile(symbol)
+    return _fmt(profile, limit=20_000)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+          structured_output=False)
+def get_paper(pmid: str) -> str:
+    """Look up a paper by PMID across the entire Affinage corpus.
+
+    Returns the paper's metadata plus the list of genes whose corpus
+    includes it. Use this for cross-gene lookups: "what genes did Affinage
+    learn from this paper?" Includes a PubMed URL for direct human reading.
+
+    Args:
+        pmid: PubMed ID (digits only, e.g. "31000160").
+    """
+    rec = db.get_paper(pmid)
+    if rec is None:
+        return json.dumps({"error": f"PMID {pmid} not found in any corpus"})
+    return _fmt(rec, limit=20_000)
 
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,44 @@ class DiscoveryRow(BaseModel):
     confidence: str
     confidence_rationale: str = ""
     is_preprint: int = 0
+    pmids: list[str] = []
+
+
+class TeleologyStep(BaseModel):
+    step_idx: int
+    year: Optional[int] = None
+    claim: str
+    evidence: str = ""
+    confidence: str = ""
+    pmids: list[str] = []
+    gaps: list[str] = []
+
+
+class MechanismTerm(BaseModel):
+    term_id: str
+    term_label: str = ""
+    support_count: int = 0
+
+
+class MechanismProfile(BaseModel):
+    gene: str
+    molecular_activity: list[MechanismTerm] = []
+    localization: list[MechanismTerm] = []
+    pathway: list[MechanismTerm] = []
+    partners: list[str] = []
+    complexes: list[str] = []
+
+
+class PaperLookup(BaseModel):
+    pmid: str
+    title: str = ""
+    journal: str = ""
+    year: Optional[int] = None
+    citations: Optional[int] = None
+    is_preprint: int = 0
+    url: str
+    in_n_genes: int
+    genes: list[str] = []
 
 
 class CorpusPaper(BaseModel):

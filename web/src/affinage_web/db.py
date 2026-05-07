@@ -152,7 +152,139 @@ def get_discoveries(gene: str, limit: int = 10) -> list[dict[str, Any]]:
             "ORDER BY idx ASC LIMIT ?",
             (gene, limit),
         ).fetchall()
-    return [dict(r) for r in rows]
+        # Attach PMIDs (stored separately in discovery_pmid)
+        pmid_rows = cur.execute(
+            "SELECT idx, pmid FROM discovery_pmid WHERE gene = ? ORDER BY idx, pmid",
+            (gene,),
+        ).fetchall()
+    pmids_by_idx: dict[int, list[str]] = {}
+    for r in pmid_rows:
+        pmids_by_idx.setdefault(r["idx"], []).append(str(r["pmid"]))
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["pmids"] = pmids_by_idx.get(d["idx"], [])
+        out.append(d)
+    return out
+
+
+def get_teleology(gene: str) -> list[dict[str, Any]]:
+    """Return the causal mechanistic-history timeline.
+
+    Each step is a dated answer to a specific mechanistic question, with
+    associated PMIDs and any open gaps the literature did not settle.
+    Sourced from `gene_teleology` + `teleology_pmid` + `teleology_gap`.
+    """
+    gene = gene.upper()
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT step_idx, year, claim, evidence, confidence "
+            "FROM gene_teleology WHERE gene = ? ORDER BY step_idx ASC",
+            (gene,),
+        ).fetchall()
+        pmid_rows = cur.execute(
+            "SELECT step_idx, pmid FROM teleology_pmid WHERE gene = ?",
+            (gene,),
+        ).fetchall()
+        gap_rows = cur.execute(
+            "SELECT step_idx, gap_idx, gap FROM teleology_gap WHERE gene = ? "
+            "ORDER BY step_idx, gap_idx",
+            (gene,),
+        ).fetchall()
+    pmids_by_step: dict[int, list[str]] = {}
+    for r in pmid_rows:
+        pmids_by_step.setdefault(r["step_idx"], []).append(str(r["pmid"]))
+    gaps_by_step: dict[int, list[str]] = {}
+    for r in gap_rows:
+        gaps_by_step.setdefault(r["step_idx"], []).append(r["gap"] or "")
+    return [
+        {
+            "step_idx": r["step_idx"],
+            "year": r["year"],
+            "claim": r["claim"] or "",
+            "evidence": r["evidence"] or "",
+            "confidence": r["confidence"] or "",
+            "pmids": pmids_by_step.get(r["step_idx"], []),
+            "gaps": gaps_by_step.get(r["step_idx"], []),
+        }
+        for r in rows
+    ]
+
+
+def get_mechanism_profile(gene: str) -> dict[str, Any]:
+    """Return controlled-vocabulary classification for the gene.
+
+    Aggregates `gene_term` (axis = molecular_activity / localization /
+    pathway), `gene_partner` (PPI free text), and `gene_complex` (CORUM
+    matches) into one dict suitable for downstream automation.
+    """
+    gene = gene.upper()
+    with cursor() as cur:
+        term_rows = cur.execute(
+            "SELECT axis, term_id, term_label, support_count "
+            "FROM gene_term WHERE gene = ? ORDER BY axis, support_count DESC",
+            (gene,),
+        ).fetchall()
+        partner_rows = cur.execute(
+            "SELECT partner FROM gene_partner WHERE gene = ? ORDER BY partner",
+            (gene,),
+        ).fetchall()
+        complex_rows = cur.execute(
+            "SELECT complex_name FROM gene_complex WHERE gene = ? ORDER BY complex_name",
+            (gene,),
+        ).fetchall()
+    by_axis: dict[str, list[dict[str, Any]]] = {
+        "molecular_activity": [], "localization": [], "pathway": []
+    }
+    for r in term_rows:
+        axis = r["axis"]
+        if axis in by_axis:
+            by_axis[axis].append({
+                "term_id": r["term_id"],
+                "term_label": r["term_label"] or "",
+                "support_count": r["support_count"] or 0,
+            })
+    return {
+        "gene": gene,
+        "molecular_activity": by_axis["molecular_activity"],
+        "localization": by_axis["localization"],
+        "pathway": by_axis["pathway"],
+        "partners": [r["partner"] for r in partner_rows],
+        "complexes": [r["complex_name"] for r in complex_rows],
+    }
+
+
+def get_paper(pmid: str, limit_genes: int = 100) -> Optional[dict[str, Any]]:
+    """Look up a paper by PMID across the entire corpus.
+
+    Returns the paper's metadata plus the list of genes whose corpus
+    includes it. Useful for cross-gene lookups (e.g. "what genes did
+    Affinage learn from this paper?").
+    """
+    pmid = str(pmid).strip()
+    if not pmid:
+        return None
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT gene, title, journal, year, citations, is_preprint "
+            "FROM gene_corpus_paper WHERE pmid = ? "
+            "ORDER BY citations DESC, year DESC LIMIT ?",
+            (pmid, max(1, min(int(limit_genes), 1000))),
+        ).fetchall()
+    if not rows:
+        return None
+    first = rows[0]
+    return {
+        "pmid": pmid,
+        "title": first["title"] or "",
+        "journal": first["journal"] or "",
+        "year": first["year"],
+        "citations": first["citations"],
+        "is_preprint": first["is_preprint"] or 0,
+        "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+        "in_n_genes": len(rows),
+        "genes": [r["gene"] for r in rows],
+    }
 
 
 def get_corpus(gene: str, limit: int = 50) -> list[dict[str, Any]]:

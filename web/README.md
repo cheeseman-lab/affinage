@@ -9,18 +9,23 @@ SQLite database. Public, no auth — Railway-deployable.
 |---|---|
 | Search landing page | `GET /` |
 | Per-gene HTML view | `GET /gene/{symbol}` |
+| Interactive API docs (Swagger) | `GET /docs` |
 | Full record JSON | `GET /api/gene/{symbol}` |
 | Open-model paragraph | `GET /api/open_model/{symbol}` |
 | UniProt summary | `GET /api/uniprot/{symbol}` |
-| Discovery timeline | `GET /api/discoveries/{symbol}` |
+| Discovery timeline (with PMIDs) | `GET /api/discoveries/{symbol}` |
+| Mechanistic-history teleology | `GET /api/teleology/{symbol}` |
+| Mechanism profile (terms, partners, complexes) | `GET /api/mechanism_profile/{symbol}` |
 | Corpus papers | `GET /api/corpus/{symbol}` |
+| Cross-gene paper lookup by PMID | `GET /api/paper/{pmid}` |
 | Search | `GET /api/search?q=…&limit=20` |
 | Round-2 retry rows | `GET /api/list?round2=true&rule=R3` |
 | Health | `GET /healthz` |
 | MCP transport | `*` under `/mcp` (FastMCP streamable HTTP) |
 
-MCP tools (7): `get_gene`, `get_open_model`, `get_discoveries`,
-`search_genes`, `list_round2_genes`, `get_uniprot`, `get_corpus`.
+**MCP tools (10):** `get_gene`, `get_open_model`, `get_discoveries`,
+`get_teleology`, `get_mechanism_profile`, `get_paper`, `get_corpus`,
+`get_uniprot`, `search_genes`, `list_round2_genes`.
 
 ## Local development
 

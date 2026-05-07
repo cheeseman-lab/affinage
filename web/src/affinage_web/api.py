@@ -22,8 +22,11 @@ from affinage_web.models import (
     CorpusPaper,
     DiscoveryRow,
     Health,
+    MechanismProfile,
+    PaperLookup,
     Round2Row,
     SearchHit,
+    TeleologyStep,
     UniProtSummary,
 )
 
@@ -155,6 +158,40 @@ def api_discoveries(symbol: str, limit: int = 10) -> list[DiscoveryRow]:
 def api_corpus(symbol: str, limit: int = 50) -> list[CorpusPaper]:
     rows = db.get_corpus(symbol, limit=limit)
     return [CorpusPaper(**r) for r in rows]
+
+
+@router.get("/api/teleology/{symbol}", response_model=list[TeleologyStep])
+def api_teleology(symbol: str) -> list[TeleologyStep]:
+    """Causal mechanistic-history timeline (Stage 2 narrative.teleology).
+
+    Each step answers a specific mechanistic question and lists the papers
+    that established it plus any unresolved gaps.
+    """
+    rows = db.get_teleology(symbol)
+    if not rows:
+        raise HTTPException(404, f"No teleology for {symbol}")
+    return [TeleologyStep(**r) for r in rows]
+
+
+@router.get("/api/mechanism_profile/{symbol}", response_model=MechanismProfile)
+def api_mechanism_profile(symbol: str) -> MechanismProfile:
+    """Controlled-vocabulary classification: GO/Reactome terms + interactors.
+
+    Useful for downstream automation that needs structured fields rather
+    than free text.
+    """
+    profile = db.get_mechanism_profile(symbol)
+    return MechanismProfile(**profile)
+
+
+@router.get("/api/paper/{pmid}", response_model=PaperLookup)
+def api_paper(pmid: str) -> PaperLookup:
+    """Cross-gene paper lookup. Returns the paper's metadata plus the
+    list of genes whose Affinage corpus includes it."""
+    rec = db.get_paper(pmid)
+    if rec is None:
+        raise HTTPException(404, f"PMID {pmid} not found in any gene corpus")
+    return PaperLookup(**rec)
 
 
 @router.get("/api/search", response_model=list[SearchHit])
