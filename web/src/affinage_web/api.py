@@ -187,5 +187,15 @@ def api_list(
 
 @router.get("/healthz", response_model=Health)
 def healthz() -> Health:
-    info = db.healthcheck()
-    return Health(status="ok", **info)
+    """Health probe.
+
+    Returns 200 in two states so the Railway pod stays up while the
+    persistent volume is being seeded on first deploy:
+      - "ok" with row counts when the DB is mounted and queryable.
+      - "db_missing" before `railway volume push` has run.
+    """
+    try:
+        info = db.healthcheck()
+        return Health(status="ok", **info)
+    except FileNotFoundError as e:
+        return Health(status="db_missing", db_path=str(e), genes=0, gene_open_model=0)
