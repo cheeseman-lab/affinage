@@ -1,0 +1,168 @@
+# affinage-web
+
+Read-only FastAPI + FastMCP service over the Affinage gene annotation
+SQLite database. Public, no auth — Railway-deployable.
+
+## What it serves
+
+| Surface | Endpoint |
+|---|---|
+| Search landing page | `GET /` |
+| Per-gene HTML view | `GET /gene/{symbol}` |
+| Full record JSON | `GET /api/gene/{symbol}` |
+| Open-model paragraph | `GET /api/open_model/{symbol}` |
+| UniProt summary | `GET /api/uniprot/{symbol}` |
+| Discovery timeline | `GET /api/discoveries/{symbol}` |
+| Corpus papers | `GET /api/corpus/{symbol}` |
+| Search | `GET /api/search?q=…&limit=20` |
+| Round-2 retry rows | `GET /api/list?round2=true&rule=R3` |
+| Health | `GET /healthz` |
+| MCP transport | `*` under `/mcp` (FastMCP streamable HTTP) |
+
+MCP tools (7): `get_gene`, `get_open_model`, `get_discoveries`,
+`search_genes`, `list_round2_genes`, `get_uniprot`, `get_corpus`.
+
+## Local development
+
+```bash
+cd /lab/barcheese01/mdiberna/affinage/web
+conda create -n affinage_web -c conda-forge python=3.11 uv pip -y
+eval "$(conda shell.bash hook)" && conda activate affinage_web
+uv pip install -e .
+
+# Point at the snapshot DB so we don't compete with the live pipeline:
+export AFFINAGE_DB_PATH=/lab/barcheese01/mdiberna/affinage/results/.snapshot_for_web.db
+
+# HTTP server (FastAPI + FastMCP both mounted on this process):
+uvicorn affinage_web.server:app --host 127.0.0.1 --port 8000
+
+# Or via the package CLI:
+affinage-web --http --port 8000
+```
+
+Smoke tests:
+
+```bash
+curl localhost:8000/healthz
+curl localhost:8000/api/gene/HJURP | jq '.gene'
+curl localhost:8000/api/gene/HJURP | jq '.narrative.open_model | length'
+curl 'localhost:8000/api/search?q=kinetochore&limit=5'
+curl localhost:8000/gene/HJURP | head
+```
+
+## MCP client setup
+
+### Claude Code (stdio, local)
+
+```jsonc
+// ~/.claude/mcp.json
+{
+  "mcpServers": {
+    "affinage": {
+      "command": "/path/to/conda/envs/affinage_web/bin/python",
+      "args": ["-m", "affinage_web.server"],
+      "env": {
+        "AFFINAGE_DB_PATH": "/lab/barcheese01/mdiberna/affinage/results/affinage.db"
+      }
+    }
+  }
+}
+```
+
+### claude.ai or any HTTP MCP client (after Railway deploy)
+
+Point your client at `https://<your-railway-app>.up.railway.app/mcp`.
+No auth headers — the service is public read-only.
+
+## Railway deploy
+
+The repository ships `web/Dockerfile` and `web/railway.json` so Railway
+builds the slim image directly. The DB lives on a 2 GB Railway volume
+mounted at `/data`, expected at `/data/affinage.db`.
+
+### Recommended: GitHub-integrated (matches `functional_genomics_mcp` pattern)
+
+Auto-deploy on `git push` to `main`. Once configured, you only touch the
+CLI to push the DB to the volume; everything else flows from git.
+
+**One-time setup:**
+
+1. **Push the `web/` directory to GitHub** (the existing
+   `cheeseman-lab/affinage` repo works):
+   ```bash
+   git add web/
+   git commit -m "feat(web): Railway-deployable FastAPI + MCP server"
+   git push origin main
+   ```
+
+2. **Create the Railway project from the GitHub repo:**
+   - Go to <https://railway.app/dashboard> → **New Project** →
+     **Deploy from GitHub repo** → pick `cheeseman-lab/affinage`.
+   - In the service's **Settings** tab, set:
+     - **Root Directory** = `web` (so Railway only builds from this subfolder)
+     - **Build Command** is read from `railway.json` automatically
+     - **Healthcheck Path** = `/healthz`
+
+3. **Add the persistent volume** (Railway dashboard → service → **Volumes**):
+   - Mount path: `/data`
+   - Size: 2 GB
+
+4. **Push the SQLite DB to the volume** (one-time + after each pipeline
+   re-run):
+   ```bash
+   railway login
+   railway link              # bind this local repo to the Railway project
+   # If Round 2 is still running, deploy with the snapshot:
+   railway volume push results/.snapshot_for_web.db /data/affinage.db
+   # Or once Round 2 has finished and persisted:
+   railway volume push results/affinage.db /data/affinage.db
+   ```
+
+5. **Trigger the first deploy:** push to `main` (or hit "Deploy" in the
+   dashboard). Railway builds `web/Dockerfile`, mounts the volume, runs
+   the Uvicorn `CMD`. Subsequent pushes auto-deploy.
+
+**Updating after a code change:** `git push` — Railway rebuilds + redeploys.
+
+**Updating after a DB change** (e.g., post-Round-2):
+```bash
+railway volume push results/affinage.db /data/affinage.db
+railway redeploy           # forces the running pod to remount the volume
+```
+
+### Alternative: CLI-only (no GitHub integration)
+
+If you want to skip GitHub and push code straight from your laptop:
+
+```bash
+cd /lab/barcheese01/mdiberna/affinage     # repo root
+railway login
+railway init                              # create a new project
+railway link                              # link this repo to the project
+railway volume add --mount-path /data --size 2
+railway volume push results/affinage.db /data/affinage.db
+railway up                                # builds web/Dockerfile, deploys
+```
+
+Updating: `railway up` for code, `railway volume push` for DB.
+
+The service binds `$PORT` automatically. Set no other env vars — the
+Dockerfile pins `AFFINAGE_DB_PATH=/data/affinage.db`.
+
+## Tested
+
+- Python 3.11
+- FastMCP via `mcp[cli]>=1.2.0`
+- SQLite read-only via URI mode (`mode=ro`)
+- Verified locally against the 19,291-gene snapshot DB.
+
+## Notes
+
+- **No auth.** The service is intentionally public.
+- **Read-only DB.** Connections open with `mode=ro` and the schema is
+  not initialized here — the source of truth is the upstream Affinage
+  pipeline at the repo root.
+- **No FTS.** Search uses SQL `LIKE` over `gene_open_model.open_model`
+  and `gene_uniprot.full_name`. Adding FTS5 is a follow-up if needed.
+- **`gene_round2` may be empty** in fresh DB snapshots until the Round 2
+  retry batch finishes persisting; the endpoint still works (returns []).

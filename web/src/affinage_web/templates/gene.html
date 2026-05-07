@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ gene }} &mdash; Affinage</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+           margin: 0; background: #fafafa; color: #1a1a1a; line-height: 1.55; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 32px 24px 60px; }
+    nav { font-size: 13px; margin-bottom: 18px; }
+    nav a { color: #4a6cf7; text-decoration: none; }
+    h1 { font-size: 32px; margin: 0 0 4px; letter-spacing: -0.01em; }
+    .full-name { color: #666; font-size: 15px; margin: 0 0 24px; }
+    h2 { font-size: 16px; text-transform: uppercase; letter-spacing: 0.06em;
+         color: #888; margin: 32px 0 12px; font-weight: 600; }
+    .open-model { background: white; border: 1px solid #eaeaea; border-radius: 6px;
+                  padding: 18px 22px; font-size: 15.5px; line-height: 1.65; }
+    .pmid-link { color: #4a6cf7; text-decoration: none; font-size: 0.92em;
+                 background: #eef2ff; padding: 1px 5px; border-radius: 3px; }
+    .pmid-link:hover { background: #dde4ff; }
+
+    .uniprot { background: white; border: 1px solid #eaeaea; border-radius: 6px;
+               padding: 14px 18px; font-size: 14px; }
+    .uniprot dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 16px;
+                  margin: 0; }
+    .uniprot dt { color: #888; font-weight: 500; }
+    .uniprot dd { margin: 0; }
+
+    table.discoveries { width: 100%; border-collapse: collapse; font-size: 14px;
+                        background: white; border: 1px solid #eaeaea; border-radius: 6px;
+                        overflow: hidden; }
+    table.discoveries th { text-align: left; padding: 10px 14px; font-weight: 600;
+                           background: #f4f4f4; color: #555; border-bottom: 1px solid #eaeaea;
+                           font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    table.discoveries td { padding: 12px 14px; vertical-align: top;
+                           border-bottom: 1px solid #f0f0f0; }
+    table.discoveries tr:last-child td { border-bottom: none; }
+    .conf-High { color: #1f7a3a; font-weight: 600; }
+    .conf-Medium { color: #b07700; font-weight: 600; }
+    .conf-Low { color: #999; font-weight: 600; }
+    .meta { color: #888; font-size: 13px; margin-top: 6px; }
+
+    .corpus { font-size: 13px; }
+    .corpus li { margin-bottom: 6px; }
+    .corpus a { color: #4a6cf7; text-decoration: none; }
+
+    footer { color: #aaa; font-size: 12px; margin-top: 40px; }
+    footer a { color: #888; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav><a href="/">&larr; Search</a></nav>
+
+    <h1>{{ gene }}</h1>
+    {% if uniprot.full_name %}
+      <p class="full-name">{{ uniprot.full_name }}{% if uniprot.accession %} &middot;
+        <a href="{{ uniprot.url }}" target="_blank" rel="noopener">UniProt {{ uniprot.accession }}</a>{% endif %}</p>
+    {% endif %}
+
+    {% if open_model_html %}
+      <h2>Consensus model</h2>
+      <div class="open-model">{{ open_model_html | safe }}</div>
+    {% else %}
+      <h2>Consensus model</h2>
+      <div class="open-model" style="color:#888"><em>No narrative available for this gene.</em></div>
+    {% endif %}
+
+    {% if uniprot.accession %}
+      <h2>UniProt</h2>
+      <div class="uniprot">
+        <dl>
+          {% if uniprot.full_name %}<dt>Full name</dt><dd>{{ uniprot.full_name }}</dd>{% endif %}
+          {% if uniprot.accession %}<dt>Accession</dt><dd>{{ uniprot.accession }}</dd>{% endif %}
+          {% if uniprot.length_aa %}<dt>Length</dt><dd>{{ uniprot.length_aa }} aa</dd>{% endif %}
+          {% if uniprot.mass_kda %}<dt>Mass</dt><dd>{{ "%.1f"|format(uniprot.mass_kda) }} kDa</dd>{% endif %}
+          {% if uniprot.subcellular_location %}<dt>Localization</dt><dd>{{ uniprot.subcellular_location }}</dd>{% endif %}
+          {% if uniprot.function_text %}<dt>Function</dt><dd>{{ uniprot.function_text }}</dd>{% endif %}
+        </dl>
+      </div>
+    {% endif %}
+
+    {% if discoveries %}
+      <h2>Mechanistic timeline ({{ discoveries|length }})</h2>
+      <table class="discoveries">
+        <thead>
+          <tr>
+            <th style="width: 70px;">Year</th>
+            <th>Finding</th>
+            <th style="width: 110px;">Confidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in discoveries %}
+            <tr>
+              <td>{{ d.year or "—" }}</td>
+              <td>
+                <div>{{ d.finding }}</div>
+                <div class="meta">{{ d.method }}{% if d.journal %} &middot; <em>{{ d.journal }}</em>{% endif %}</div>
+              </td>
+              <td><span class="conf-{{ d.confidence }}">{{ d.confidence }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+
+    {% if corpus %}
+      <h2>Top corpus papers ({{ corpus|length }})</h2>
+      <ol class="corpus">
+        {% for p in corpus %}
+          <li>
+            <a href="https://pubmed.ncbi.nlm.nih.gov/{{ p.pmid }}" target="_blank" rel="noopener">{{ p.title or "PMID:" + p.pmid|string }}</a>
+            {% if p.journal %} &mdash; {{ p.journal }}{% endif %}
+            {% if p.year %} ({{ p.year }}){% endif %}
+            {% if p.citations %} &middot; {{ p.citations }} citations{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+
+    <footer>
+      <a href="/api/gene/{{ gene }}">JSON</a> &middot;
+      Run date: {{ run_date or "unknown" }} &middot;
+      <a href="/">Search</a>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Affinage</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+           margin: 0; background: #fafafa; color: #1a1a1a; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 80px 24px 40px; }
+    h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.01em; }
+    .tag { color: #666; margin: 0 0 36px; font-size: 14px; }
+    form { display: flex; gap: 8px; margin-bottom: 18px; }
+    input[type=text] { flex: 1; padding: 10px 12px; font-size: 16px;
+                       border: 1px solid #ddd; border-radius: 4px; background: white; }
+    input[type=text]:focus { outline: none; border-color: #4a6cf7; }
+    button { padding: 10px 18px; font-size: 15px; background: #1a1a1a;
+             color: white; border: none; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #333; }
+    .stats { font-size: 13px; color: #888; margin-top: 24px; }
+    .results { margin-top: 16px; }
+    .hit { background: white; border: 1px solid #eee; border-radius: 4px;
+           padding: 14px 16px; margin-bottom: 8px; }
+    .hit a { font-weight: 600; color: #1a1a1a; text-decoration: none; }
+    .hit a:hover { color: #4a6cf7; }
+    .hit .name { color: #666; font-size: 13px; margin-left: 8px; }
+    .hit .snippet { color: #444; font-size: 14px; margin-top: 6px; line-height: 1.5; }
+    .examples { margin-top: 8px; font-size: 13px; color: #777; }
+    .examples a { color: #4a6cf7; text-decoration: none; margin-right: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Affinage</h1>
+    <p class="tag">LLM-generated gene annotations grounded in the published literature.</p>
+
+    <form action="javascript:void(0)" onsubmit="doSearch(); return false;">
+      <input type="text" id="q" placeholder="Search a gene symbol or phrase, e.g. HJURP, kinetochore" autofocus>
+      <button type="submit">Search</button>
+    </form>
+    <div class="examples">
+      Try:
+      <a href="/gene/HJURP">HJURP</a>
+      <a href="/gene/CENPA">CENPA</a>
+      <a href="/gene/BRCA1">BRCA1</a>
+      <a href="/gene/TP53">TP53</a>
+    </div>
+
+    <div class="results" id="results"></div>
+
+    <p class="stats">
+      Database: {{ stats.genes }} genes &middot; {{ stats.gene_open_model }} narratives
+    </p>
+  </div>
+
+<script>
+async function doSearch() {
+  const q = document.getElementById('q').value.trim();
+  const results = document.getElementById('results');
+  if (!q) { results.innerHTML = ''; return; }
+
+  // If the query looks like a gene symbol (uppercase, all letters/digits),
+  // try a direct lookup first.
+  if (/^[A-Z][A-Z0-9-]{1,15}$/.test(q.toUpperCase())) {
+    const r = await fetch('/api/uniprot/' + encodeURIComponent(q.toUpperCase()));
+    if (r.ok) { window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase()); return; }
+  }
+
+  results.innerHTML = '<p style="color:#888">Searching...</p>';
+  const r = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=20');
+  if (!r.ok) { results.innerHTML = '<p>Search failed.</p>'; return; }
+  const hits = await r.json();
+  if (!hits.length) { results.innerHTML = '<p style="color:#888">No matches.</p>'; return; }
+  results.innerHTML = hits.map(h => `
+    <div class="hit">
+      <a href="/gene/${encodeURIComponent(h.gene)}">${h.gene}</a>
+      <span class="name">${escapeHtml(h.full_name || '')}</span>
+      <div class="snippet">${escapeHtml(h.snippet || '')}</div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(s) {
+  return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>
