@@ -2,23 +2,45 @@
 
 Last updated: 2026-05-07.
 
-The pipeline, the live web service, and the paper draft are all done.
-What remains is the manual submission ceremony (DOI, tag, portal click)
-and a queue of post-submission analyses.
+The pipeline, the data, and the paper draft are done. Before
+submission we have one more pass on the public surface (UI tonal
+redesign + surface the flagged-gene list + polish the graph viewer),
+then a paper read-through, then the manual submission ceremony.
 
 ---
 
-## Submission ceremony — manual, user-driven
+## Pre-submission punch list — ordered
 
-- [ ] **Zenodo DOI on `results/affinage.db`** — login, upload, get DOI,
-      paste into the paper's data-availability section, rebuild PDF.
-- [ ] **GitHub release tag** (e.g. `v1.0-icml`) on
-      `cheeseman-lab/affinage` so reviewers can cite a frozen commit.
-- [ ] **ICML GenBio portal walkthrough** — anonymization check,
-      page-count check, upload PDF, submit.
+1. **UI tonal redesign** — current state reads as half-finished
+   (the previous iteration was over-decorated, this one over-corrected
+   into bare). Target: cleaner, scientifically grounded, no editorial
+   affectations. Pass driven by:
+   - A standalone spec at `web/UI_REDESIGN.md` (next step) that
+     describes the intended look + per-page behaviour without
+     prescribing CSS tokens.
+   - The `/frontend-design:frontend-design` tool consumes that spec
+     and produces the UI implementation.
 
-These are interactive steps; the autonomous pipeline cannot perform
-them. ~30 min total.
+2. **Flagged-gene index page** — the deterministic R4–R9 detector
+   flags 199 narratives; right now they only surface as a banner on
+   the per-gene page. Add an indexed view (sortable by tier / rule /
+   UniProt-band) so a reader can browse the full flagged set rather
+   than discovering it gene-by-gene.
+
+3. **Literature-graph viewer polish** — `/graph/{symbol}` works but
+   feels rough: layout twitches between cose-bilkent and concentric;
+   2-hop view easily produces a hairball; node labels overlap at
+   small zoom. Pass: better default layout for typical neighbourhood
+   sizes, label collision avoidance, smaller-default 1-hop.
+
+4. **Paper read-through end to end** — once the live viewer reads
+   well, do a final read of `paper/icml2026/affinage.tex` to catch
+   stale numbers and tonal residue from earlier iterations.
+
+5. **Submission ceremony** (manual, user-driven, ~30 min total):
+   - **Zenodo DOI on `results/affinage.db`** → paste into paper, rebuild PDF.
+   - **GitHub release tag** `v1.0-icml` on `cheeseman-lab/affinage`.
+   - **ICML GenBio portal upload** — anonymization + page-count check.
 
 ---
 
