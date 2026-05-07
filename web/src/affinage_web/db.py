@@ -81,6 +81,127 @@ def healthcheck() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Stats / aggregate queries (cheap; cached on first call)
+# ---------------------------------------------------------------------------
+
+
+_stats_cache: dict[str, Any] | None = None
+_stats_lock = threading.Lock()
+
+
+def get_site_stats() -> dict[str, Any]:
+    """Return cached aggregates for the home/stats pages.
+
+    Calls are O(N) over a few summary tables, so we cache once per process.
+    The data is read-only and only changes when the DB is replaced.
+    """
+    global _stats_cache
+    if _stats_cache is not None:
+        return _stats_cache
+    with _stats_lock:
+        if _stats_cache is not None:
+            return _stats_cache
+        with cursor() as cur:
+            n_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
+            n_disc = cur.execute("SELECT COUNT(*) FROM gene_discovery").fetchone()[0]
+            n_round2 = cur.execute("SELECT COUNT(*) FROM gene_round2").fetchone()[0]
+            n_papers = cur.execute("SELECT COUNT(DISTINCT pmid) FROM gene_corpus_paper").fetchone()[0]
+            r2_cost = cur.execute(
+                "SELECT COALESCE(SUM(cost_usd), 0) FROM gene_round2"
+            ).fetchone()[0]
+        # Round 1 cost is from the public paper. Round 2 cost is recorded.
+        cost_v1 = 3886.71
+        cost_total = cost_v1 + (r2_cost or 0)
+        _stats_cache = {
+            "genes": n_genes,
+            "discoveries": n_disc,
+            "round2": n_round2,
+            "papers": n_papers,
+            "cost_v1": cost_v1,
+            "cost_round2": r2_cost or 0.0,
+            "cost_total": cost_total,
+        }
+    return _stats_cache
+
+
+def get_verdict_distribution() -> list[dict[str, Any]]:
+    """Return rows from gene_judge grouped by verdict."""
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT verdict, COUNT(*) AS n FROM gene_judge GROUP BY verdict"
+        ).fetchall()
+    return [{"verdict": r["verdict"], "count": r["n"]} for r in rows]
+
+
+def get_confidence_distribution() -> list[dict[str, Any]]:
+    """Return rows from gene_discovery grouped by confidence."""
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT confidence, COUNT(*) AS n FROM gene_discovery GROUP BY confidence"
+        ).fetchall()
+    return [{"confidence": r["confidence"], "count": r["n"]} for r in rows]
+
+
+def get_year_histogram(min_year: int = 1980, max_year: int = 2026) -> list[dict[str, Any]]:
+    """Return per-year discovery counts for histogram."""
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT year, COUNT(*) AS n FROM gene_discovery "
+            "WHERE year >= ? AND year <= ? GROUP BY year ORDER BY year",
+            (min_year, max_year),
+        ).fetchall()
+    return [{"year": r["year"], "count": r["n"]} for r in rows]
+
+
+def get_round2_rule_distribution() -> list[dict[str, Any]]:
+    """Return rule frequency + recovery rate from gene_round2."""
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT rules_fired, COUNT(*) AS n, "
+            "SUM(CASE WHEN n_disc_v2 > 0 THEN 1 ELSE 0 END) AS recovered "
+            "FROM gene_round2 GROUP BY rules_fired ORDER BY n DESC"
+        ).fetchall()
+    return [
+        {"rules_fired": r["rules_fired"], "count": r["n"],
+         "recovered": r["recovered"] or 0}
+        for r in rows
+    ]
+
+
+def get_round2_status(gene: str) -> Optional[dict[str, Any]]:
+    """Return one row of gene_round2 for the given gene, or None."""
+    gene = gene.upper()
+    with cursor() as cur:
+        row = cur.execute(
+            "SELECT gene, rules_fired, n_disc_v1, n_disc_v2, note "
+            "FROM gene_round2 WHERE gene = ?",
+            (gene,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_omim_entries(gene: str) -> list[dict[str, Any]]:
+    """Return OMIM entries (mim_id, title, url) for a gene."""
+    gene = gene.upper()
+    with cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM gene_omim WHERE gene = ? LIMIT 10", (gene,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_specimen_no(gene: str) -> Optional[int]:
+    """Return the alphabetical rank of a gene as its 'specimen number'."""
+    gene = gene.upper()
+    with cursor() as cur:
+        row = cur.execute(
+            "SELECT COUNT(*) + 1 AS n FROM gene_open_model WHERE gene < ?",
+            (gene,),
+        ).fetchone()
+    return row["n"] if row else None
+
+
+# ---------------------------------------------------------------------------
 # Full-record read (mirrors affinage/db.py:get_record)
 # ---------------------------------------------------------------------------
 

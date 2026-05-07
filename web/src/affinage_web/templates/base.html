@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Affinage{% endblock %}</title>
+  <meta name="description" content="{% block description %}Affinage — LLM-powered mechanistic gene annotations for 19,291 genes, queryable as JSON or MCP.{% endblock %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/affinage.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23F2EDE4'/%3E%3Ctext x='50%25' y='62%25' font-family='Georgia,serif' font-style='italic' font-size='22' font-weight='600' text-anchor='middle' fill='%237A1F18'%3EA%3C/text%3E%3C/svg%3E">
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark"><em>A</em>ffin<em>a</em>g<span class="amp">e</span></span>
+        <span class="brand-sub">A literature atlas · {{ "{:,}".format(stats.genes) if stats and stats.genes else "19,291" }} genes</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/" class="{% if active == 'home' %}active{% endif %}">Index</a>
+        <a href="/stats" class="{% if active == 'stats' %}active{% endif %}">Stats</a>
+        <a href="/about" class="{% if active == 'about' %}active{% endif %}">About</a>
+        <a href="/docs" target="_blank" rel="noopener">API</a>
+      </nav>
+    </div>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <footer class="foot">
+    <div class="foot-inner">
+      <div class="foot-mark"><em>A</em>ffin<em>a</em>g<span class="amp">e</span></div>
+      <div class="foot-meta">
+        Stage 1 · Sonnet &nbsp;·&nbsp; Stage 2 · Opus &nbsp;·&nbsp; QC · Round 2
+      </div>
+      <div class="foot-links">
+        <a href="/about">About</a>
+        <a href="/stats">Stats</a>
+        <a href="/docs" target="_blank" rel="noopener">API</a>
+        <a href="/mcp" target="_blank" rel="noopener">MCP</a>
+      </div>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

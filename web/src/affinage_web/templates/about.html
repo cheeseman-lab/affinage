@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}About — Affinage{% endblock %}
+
+{% block content %}
+<main class="about-shell">
+  <div class="about-eyebrow"><span class="eyebrow"><span class="dot"></span>Colophon · No. I</span></div>
+  <h1 class="about-title">About <em>Affinage</em></h1>
+  <p class="about-lede">
+    A literature-grounded gene atlas, written by language models that read the
+    primary evidence and answered to it.
+  </p>
+
+  <div class="about-body">
+
+    <p>
+      Affinage retrieves the published mechanistic literature for every human
+      protein-coding gene, ranks the corpus by citation count, and runs a
+      two-stage language-model pipeline against it. <strong>Stage 1</strong> uses Claude
+      Sonnet to read titles and abstracts and extract dated experimental
+      findings — what was shown, by what method, with what confidence — each
+      one anchored to its source PMIDs. <strong>Stage 2</strong> uses Claude Opus to read
+      that timeline and synthesize a declarative consensus paragraph plus a
+      causally ordered mechanistic history. No human-curated function summaries
+      are passed in. The narrative is its own answer.
+    </p>
+
+    <p>
+      The full atlas covers <strong>{{ stats.genes|default(19291) }}&nbsp;genes</strong> from the HGNC
+      protein-coding universe and was generated end-to-end for under
+      <strong>$5,000</strong> of API spend at batch rates. Every record is
+      open: there is no login, no tracking, and the underlying SQLite
+      database is read-only.
+    </p>
+
+    <h2><span class="num">§ I</span>How to read it</h2>
+
+    <p>
+      Each gene page leads with a <strong>consensus model</strong> — two or three
+      sentences distilled from the literature, with inline PMID links.
+      Underneath, a <strong>mechanistic history</strong> traces the questions the
+      field has settled, year by year, and notes what each step does
+      <em>not</em> establish. A <strong>discoveries</strong> table lists the raw findings
+      Stage 1 extracted, expandable to method and rationale. A
+      <strong>mechanism profile</strong> gives a controlled-vocabulary classification —
+      GO molecular activity, localization, Reactome pathway, partners,
+      complexes — for downstream automation.
+    </p>
+
+    <p>
+      The right rail carries independently sourced reference data — UniProt,
+      DepMap, OpenCell, the Human Protein Atlas, AlphaFold, OMIM. None of it
+      is fed to the language models. It is here so a reader can cross-check
+      what Affinage wrote against external evidence the model never saw.
+    </p>
+
+    <h2><span class="num">§ II</span>Querying the atlas</h2>
+
+    <p>
+      Three ways to read it:
+    </p>
+    <ul>
+      <li>Browse the <a href="/">human interface</a> directly.</li>
+      <li>Hit the JSON endpoints under <code>/api/*</code> — every panel on a gene
+        page corresponds to a route. See <a href="/docs" target="_blank" rel="noopener">interactive API docs</a>.</li>
+      <li>Connect an MCP-aware agent to <code>/mcp</code> (FastMCP streamable HTTP);
+        ten read-only tools cover the same surface.</li>
+    </ul>
+
+    <p>
+      A typical agent workflow is to call <code>get_open_model("HJURP")</code> for a
+      one-paragraph summary, then <code>get_teleology("HJURP")</code> if it needs the
+      causal chain, then <code>get_corpus("HJURP")</code> if it needs to cite primary
+      sources directly.
+    </p>
+
+    <h2><span class="num">§ III</span>Quality control &amp; limitations</h2>
+
+    <div class="callout">
+      <strong>Round 2 retry.</strong> Six structural rules flag entries where Stage 1
+      either found nothing in a non-empty corpus, latched onto the wrong
+      protein under a shared symbol, or wrote a narrative that did not anchor
+      to UniProt's name. <strong>{{ stats.round2|default(6049) }}</strong> entries were
+      re-annotated under the corrected prompt and an augmented corpus.
+      Recovery rates: R1 (zero-discovery retry) ≈ 79%, R2 (identity check)
+      ≈ 99%, R3 (name-anchor) ≈ 98%. The resulting verdict distribution from
+      a separate LLM judge is published on <a href="/stats">the stats page</a>;
+      treat those numbers as internal QC measurements, not paper claims.
+    </div>
+
+    <p>
+      A small bright-line set — <strong>233 entries</strong> classified by the QC judge as
+      OFF_TOPIC or ALT_PRODUCT — comes through the pipeline with narratives
+      that describe a different gene or a non-coding product (e.g. an antisense
+      lncRNA). These are flagged in the database and disclosed in the paper;
+      they are kept in the index for transparency rather than silently dropped.
+      Do not treat any individual narrative as an authority over the primary
+      literature. Each is grounded in PMIDs; follow them.
+    </p>
+
+    <h2><span class="num">§ IV</span>Citation</h2>
+
+    <p>
+      Affinage was built by Matteo DiBernardo (Cheeseman lab, Whitehead Institute).
+      A short paper describes the pipeline, prompts, and Round 2 rescue results.
+      Source code, prompts, and the database itself are public.
+    </p>
+
+    <p style="text-align:center; margin-top: 2.5rem;">
+      <a href="https://github.com/mat10d/affinage" target="_blank" rel="noopener" style="display:inline-block; padding:0.7rem 1.4rem; border:1.5px solid var(--ink); color:var(--ink); font-family:var(--mono); font-size:0.78rem; letter-spacing:0.18em; text-transform:uppercase; box-shadow: 4px 4px 0 var(--ink); text-decoration:none;">
+        github.com/mat10d/affinage ↗
+      </a>
+    </p>
+
+  </div>
+</main>
+{% endblock %}

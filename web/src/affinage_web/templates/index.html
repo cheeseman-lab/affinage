@@ -1,88 +1,224 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Affinage</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-           margin: 0; background: #fafafa; color: #1a1a1a; }
-    .wrap { max-width: 760px; margin: 0 auto; padding: 80px 24px 40px; }
-    h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.01em; }
-    .tag { color: #666; margin: 0 0 36px; font-size: 14px; }
-    form { display: flex; gap: 8px; margin-bottom: 18px; }
-    input[type=text] { flex: 1; padding: 10px 12px; font-size: 16px;
-                       border: 1px solid #ddd; border-radius: 4px; background: white; }
-    input[type=text]:focus { outline: none; border-color: #4a6cf7; }
-    button { padding: 10px 18px; font-size: 15px; background: #1a1a1a;
-             color: white; border: none; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #333; }
-    .stats { font-size: 13px; color: #888; margin-top: 24px; }
-    .results { margin-top: 16px; }
-    .hit { background: white; border: 1px solid #eee; border-radius: 4px;
-           padding: 14px 16px; margin-bottom: 8px; }
-    .hit a { font-weight: 600; color: #1a1a1a; text-decoration: none; }
-    .hit a:hover { color: #4a6cf7; }
-    .hit .name { color: #666; font-size: 13px; margin-left: 8px; }
-    .hit .snippet { color: #444; font-size: 14px; margin-top: 6px; line-height: 1.5; }
-    .examples { margin-top: 8px; font-size: 13px; color: #777; }
-    .examples a { color: #4a6cf7; text-decoration: none; margin-right: 12px; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h1>Affinage</h1>
-    <p class="tag">LLM-generated gene annotations grounded in the published literature.</p>
+{% extends "base.html" %}
+{% block title %}Affinage — A mechanistic gene atlas{% endblock %}
 
-    <form action="javascript:void(0)" onsubmit="doSearch(); return false;">
-      <input type="text" id="q" placeholder="Search a gene symbol or phrase, e.g. HJURP, kinetochore" autofocus>
-      <button type="submit">Search</button>
-    </form>
-    <div class="examples">
-      Try:
-      <a href="/gene/HJURP">HJURP</a>
-      <a href="/gene/CENPA">CENPA</a>
-      <a href="/gene/BRCA1">BRCA1</a>
-      <a href="/gene/TP53">TP53</a>
+{% block content %}
+
+<section class="hero">
+  <div class="hero-inner">
+    <div>
+      <div class="hero-eyebrow">
+        <span class="eyebrow"><span class="dot"></span>An atlas of mechanism</span>
+        <span class="specimen-no">No. 001 — Vol. I</span>
+      </div>
+      <h1 class="hero-title">
+        A literature-grounded<br>
+        atlas of <em>what every gene<br>
+        actually does</em>.
+      </h1>
+      <p class="hero-pitch">
+        <strong>Affinage</strong> reads the published evidence for every human protein-coding gene
+        and writes a citation-anchored consensus paragraph, a year-by-year mechanistic timeline,
+        and a controlled-vocabulary classification — all queryable as JSON or via MCP.
+      </p>
     </div>
+    <aside class="hero-aside">
+      <p>
+        Two language models, fed only the literature: a Sonnet reads the corpus
+        and extracts dated discoveries; an Opus arranges them into causal history.
+        No human-curated summaries are passed in. The narrative is its own answer.
+      </p>
+      <span class="signoff">— Method, in brief</span>
+    </aside>
+  </div>
+</section>
 
-    <div class="results" id="results"></div>
+<!-- SEARCH -->
+<section class="search-block">
+  <label for="q" class="search-label">Search the atlas</label>
+  <div class="search-wrap" role="search">
+    <span class="glyph" aria-hidden="true">⌕</span>
+    <input
+      id="q" name="q" type="text"
+      class="search-input"
+      placeholder="HJURP, kinetochore, Holliday, …"
+      autocomplete="off" spellcheck="false" autofocus
+      aria-label="Search genes by symbol or narrative">
+    <span class="search-meta" id="search-meta">{{ "{:,}".format(stats.genes) }} entries</span>
+  </div>
+  <div id="typeahead" class="search-typeahead" role="listbox" aria-label="Search results"></div>
+</section>
 
-    <p class="stats">
-      Database: {{ stats.genes }} genes &middot; {{ stats.gene_open_model }} narratives
-    </p>
+<!-- STATS STRIP -->
+<section class="stats-strip" aria-label="Database summary">
+  <div class="stats-grid">
+    <div class="stat-cell">
+      <div class="specimen-no">i.</div>
+      <div class="stat-num">{{ "{:,}".format(stats.genes) }}</div>
+      <div class="stat-label">Genes annotated</div>
+    </div>
+    <div class="stat-cell">
+      <div class="specimen-no">ii.</div>
+      <div class="stat-num">{{ "{:,}".format(stats.discoveries) }}</div>
+      <div class="stat-label">Mechanistic discoveries</div>
+    </div>
+    <div class="stat-cell">
+      <div class="specimen-no">iii.</div>
+      <div class="stat-num"><em>{{ "{:,}".format(stats.round2) }}</em></div>
+      <div class="stat-label">Rescued under Round 2 QC</div>
+    </div>
+    <div class="stat-cell">
+      <div class="specimen-no">iv.</div>
+      <div class="stat-num">{{ "{:,}".format(stats.papers) }}</div>
+      <div class="stat-label">Papers in corpora</div>
+    </div>
+    <div class="stat-cell">
+      <div class="specimen-no">v.</div>
+      <div class="stat-num">${{ "{:,.0f}".format(stats.cost_total) }}</div>
+      <div class="stat-label">Total compute spend</div>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURED GENES -->
+<section class="featured" aria-labelledby="feat-h">
+  <div class="featured-head">
+    <h2 class="featured-title" id="feat-h">
+      <span class="num">§ I</span>Selected entries
+    </h2>
+    <span class="section-meta">Round 2 recovery exemplars</span>
   </div>
 
-<script>
-async function doSearch() {
-  const q = document.getElementById('q').value.trim();
-  const results = document.getElementById('results');
-  if (!q) { results.innerHTML = ''; return; }
+  <div class="featured-grid">
+    {% for f in featured %}
+    <a class="specimen-card" href="/gene/{{ f.gene }}">
+      <div class="sc-head">
+        <span class="sc-sym">{{ f.gene }}</span>
+        <span class="sc-no">№ {{ "{:04d}".format(loop.index) }}</span>
+      </div>
+      <div class="sc-name">{{ f.full_name or "—" }}</div>
+      <div class="sc-blurb">{{ f.blurb }}</div>
+      <div class="sc-foot">
+        <span>{{ f.tag }}</span>
+        <span class="sc-arrow">⇢ open</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
 
-  // If the query looks like a gene symbol (uppercase, all letters/digits),
-  // try a direct lookup first.
-  if (/^[A-Z][A-Z0-9-]{1,15}$/.test(q.toUpperCase())) {
-    const r = await fetch('/api/uniprot/' + encodeURIComponent(q.toUpperCase()));
-    if (r.ok) { window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase()); return; }
+<!-- AGENTS CALLOUT -->
+<section class="agents" aria-labelledby="agents-h">
+  <div class="agents-inner">
+    <div>
+      <div class="eyebrow"><span class="dot"></span>For agents &amp; pipelines</div>
+      <h2 class="agents-title" id="agents-h">
+        Read the atlas <em>like a database</em>.
+      </h2>
+      <p class="agents-pitch">
+        Every gene record is exposed at <code>/api/gene/{symbol}</code> and via a
+        FastMCP server at <code>/mcp</code>. Use the
+        <a href="/docs" target="_blank" rel="noopener">interactive API docs</a> to explore
+        the ten endpoints, or invoke the MCP tools from any client that speaks
+        the streamable-HTTP transport.
+      </p>
+    </div>
+    <pre class="agents-code"><code><span class="c"># bash</span>
+<span class="k">curl</span> <span class="s">https://affinage-production.up.railway.app/api/open_model/HJURP</span>
+
+<span class="c"># python</span>
+<span class="k">import</span> requests
+r = requests.get(<span class="s">"/api/teleology/CDC20"</span>).json()
+<span class="k">for</span> step <span class="k">in</span> r:
+    <span class="k">print</span>(step[<span class="s">"year"</span>], step[<span class="s">"claim"</span>])</code></pre>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const input = document.getElementById('q');
+  const ta = document.getElementById('typeahead');
+  const meta = document.getElementById('search-meta');
+  let active = -1;
+  let lastQuery = '';
+  let timer = null;
+  let abortController = null;
+
+  function hide() { ta.classList.remove('open'); ta.innerHTML = ''; active = -1; }
+  function escape(s) { return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  function render(hits, q) {
+    if (!hits.length) {
+      ta.innerHTML = '<div class="ta-empty">No matches for &ldquo;' + escape(q) + '&rdquo;.</div>';
+      ta.classList.add('open');
+      return;
+    }
+    ta.innerHTML = hits.map((h, i) => `
+      <a class="ta-row" href="/gene/${encodeURIComponent(h.gene)}" data-idx="${i}">
+        <span class="ta-sym">${escape(h.gene)}</span>
+        <div>
+          <div class="ta-name">${escape(h.full_name || '—')}</div>
+          ${h.snippet ? '<div class="ta-snippet">'+escape(h.snippet)+'</div>' : ''}
+        </div>
+      </a>
+    `).join('');
+    ta.classList.add('open');
   }
 
-  results.innerHTML = '<p style="color:#888">Searching...</p>';
-  const r = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=20');
-  if (!r.ok) { results.innerHTML = '<p>Search failed.</p>'; return; }
-  const hits = await r.json();
-  if (!hits.length) { results.innerHTML = '<p style="color:#888">No matches.</p>'; return; }
-  results.innerHTML = hits.map(h => `
-    <div class="hit">
-      <a href="/gene/${encodeURIComponent(h.gene)}">${h.gene}</a>
-      <span class="name">${escapeHtml(h.full_name || '')}</span>
-      <div class="snippet">${escapeHtml(h.snippet || '')}</div>
-    </div>
-  `).join('');
-}
+  async function doSearch(q) {
+    if (q === lastQuery) return;
+    lastQuery = q;
+    if (q.length < 2) { hide(); return; }
 
-function escapeHtml(s) {
-  return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
+    if (abortController) abortController.abort();
+    abortController = new AbortController();
+
+    try {
+      const r = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8',
+                            {signal: abortController.signal});
+      if (!r.ok) { hide(); return; }
+      const hits = await r.json();
+      render(hits, q);
+    } catch (e) { if (e.name !== 'AbortError') hide(); }
+  }
+
+  input.addEventListener('input', e => {
+    const q = e.target.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(() => doSearch(q), 130);
+  });
+
+  input.addEventListener('keydown', e => {
+    const rows = ta.querySelectorAll('.ta-row');
+    if (e.key === 'ArrowDown' && rows.length) {
+      e.preventDefault();
+      active = (active + 1) % rows.length;
+      rows.forEach((r, i) => r.classList.toggle('active', i === active));
+      rows[active].scrollIntoView({block: 'nearest'});
+    } else if (e.key === 'ArrowUp' && rows.length) {
+      e.preventDefault();
+      active = (active - 1 + rows.length) % rows.length;
+      rows.forEach((r, i) => r.classList.toggle('active', i === active));
+      rows[active].scrollIntoView({block: 'nearest'});
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (active >= 0 && rows[active]) {
+        window.location.href = rows[active].href;
+      } else if (q) {
+        // If it looks like a gene symbol, navigate directly.
+        window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase());
+      }
+    } else if (e.key === 'Escape') {
+      hide();
+    }
+  });
+
+  document.addEventListener('click', e => {
+    if (!ta.contains(e.target) && e.target !== input) hide();
+  });
+})();
 </script>
-</body>
-</html>
+{% endblock %}

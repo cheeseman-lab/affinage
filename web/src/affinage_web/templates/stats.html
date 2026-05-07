@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Stats — Affinage{% endblock %}
+
+{% block content %}
+<main class="stats-shell">
+  <header class="stats-head">
+    <div class="eyebrow"><span class="dot"></span>Internal QC measurements</div>
+    <h1 class="stats-title">By the numbers.</h1>
+    <p class="stats-lede">
+      Ledger of the run. Coverage, discovery distribution, Round 2 outcomes,
+      and total compute spend. The verdict figures below come from an LLM
+      judge applied <em>after</em> the main pipeline; they are internal QC
+      measurements, not validated paper claims.
+    </p>
+  </header>
+
+  <!-- Top numbers -->
+  <section style="margin-bottom: 2.5rem;">
+    <div class="cost-breakdown" style="grid-template-columns: repeat(4, 1fr);">
+      <div class="cost-cell">
+        <div class="cost-num">{{ "{:,}".format(stats.genes) }}</div>
+        <div class="cost-label">Genes annotated</div>
+        <div class="cost-detail">{{ "{:.2%}".format(stats.genes / 19296) }} of HGNC protein-coding universe (19,296)</div>
+      </div>
+      <div class="cost-cell">
+        <div class="cost-num">{{ "{:,}".format(stats.discoveries) }}</div>
+        <div class="cost-label">Mechanistic discoveries</div>
+        <div class="cost-detail">~{{ "%.1f"|format(stats.discoveries / stats.genes) }} per gene, citation-anchored</div>
+      </div>
+      <div class="cost-cell">
+        <div class="cost-num"><em>{{ "{:,}".format(stats.round2) }}</em></div>
+        <div class="cost-label">Round 2 retried</div>
+        <div class="cost-detail">{{ "{:.1%}".format(stats.round2 / stats.genes) }} flagged by structural QC</div>
+      </div>
+      <div class="cost-cell">
+        <div class="cost-num">${{ "{:,.0f}".format(stats.cost_total) }}</div>
+        <div class="cost-label">Total compute spend</div>
+        <div class="cost-detail">${{ "%.3f"|format(stats.cost_total / stats.genes) }}/gene at batch rates</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats-grid-2">
+
+    <!-- Verdict distribution -->
+    <div class="stats-panel">
+      <div class="stats-panel-h">Judge verdict distribution</div>
+      <div class="stats-panel-sub">Internal QC · LLM judge · {{ "{:,}".format(verdict_total) }} judged</div>
+      {% for v in verdicts %}
+      <div class="bar-row">
+        <span class="lbl">{{ v.label }}</span>
+        <div class="bar-track"><div class="bar-fill {{ v.cls }}" style="width: {{ v.pct }}%;"></div></div>
+        <span class="pct">{{ "{:,}".format(v.count) }} · {{ "%.1f"|format(v.pct) }}%</span>
+      </div>
+      {% endfor %}
+      <p style="font-size: 0.78rem; color: var(--ink-3); margin-top: 1rem; line-height:1.5;">
+        ON_TOPIC — narrative anchored to the correct gene.
+        MIXED — partially correct.
+        INSUFFICIENT — sparse evidence base.
+        OFF_TOPIC / ALT_PRODUCT — bright-line failures (subject mismatch or non-coding product); see <a href="/about#qc">about</a>.
+      </p>
+    </div>
+
+    <!-- Discovery confidence -->
+    <div class="stats-panel">
+      <div class="stats-panel-h">Discovery confidence</div>
+      <div class="stats-panel-sub">Tier × preponderance · {{ "{:,}".format(stats.discoveries) }} findings</div>
+      {% for c in confidences %}
+      <div class="bar-row">
+        <span class="lbl">{{ c.label }}</span>
+        <div class="bar-track"><div class="bar-fill {{ c.cls }}" style="width: {{ c.pct }}%;"></div></div>
+        <span class="pct">{{ "{:,}".format(c.count) }} · {{ "%.1f"|format(c.pct) }}%</span>
+      </div>
+      {% endfor %}
+      <p style="font-size: 0.78rem; color: var(--ink-3); margin-top: 1rem; line-height:1.5;">
+        Confidence is assigned per-finding by Stage 1 from method tier and weight of evidence
+        (High = direct biochemical/structural/genetic proof; Low = single-paper observational claim).
+      </p>
+    </div>
+
+    <!-- Round 2 outcomes -->
+    <div class="stats-panel" style="grid-column: span 2;">
+      <div class="stats-panel-h">Round 2 outcomes by rule</div>
+      <div class="stats-panel-sub">Recovery rate · re-annotated under stricter QC</div>
+      {% for r in round2_rules %}
+      <div class="bar-row">
+        <span class="lbl"><strong style="font-family:var(--mono);">{{ r.rule }}</strong> &nbsp;{{ r.desc }}</span>
+        <div class="bar-track"><div class="bar-fill {{ r.cls }}" style="width: {{ r.pct }}%;"></div></div>
+        <span class="pct">{{ "{:,}".format(r.count) }} · recov. {{ "%.0f"|format(r.recovery) }}%</span>
+      </div>
+      {% endfor %}
+      <p style="font-size: 0.78rem; color: var(--ink-3); margin-top: 1rem; line-height:1.5;">
+        R1: zero-discovery retry from non-empty corpus. R2: identity check (paper subject ≠ symbol).
+        R3: UniProt name anchor (open_model talks about wrong protein family). Recovery = fraction
+        of retried genes whose v2 annotation produced ≥ 1 discovery.
+      </p>
+    </div>
+
+    <!-- Year histogram -->
+    <div class="stats-panel" style="grid-column: span 2;">
+      <div class="stats-panel-h">Discovery year histogram</div>
+      <div class="stats-panel-sub">{{ "{:,}".format(year_total) }} dated findings · {{ year_min }} → {{ year_max }}</div>
+      <div class="histogram" role="img" aria-label="Histogram of discovery years">
+        {% for b in year_bins %}
+          <div class="hist-bar" data-tip="{{ b.year }}: {{ b.count }} findings" style="height: {{ b.height }}%;"></div>
+        {% endfor %}
+      </div>
+      <div class="hist-axis">
+        <span>{{ year_min }}</span>
+        <span>{{ ((year_min + year_max) / 2)|int }}</span>
+        <span>{{ year_max }}</span>
+      </div>
+    </div>
+
+    <!-- Cost ledger -->
+    <div class="stats-panel" style="grid-column: span 2;">
+      <div class="stats-panel-h">Compute ledger</div>
+      <div class="stats-panel-sub">USD · batch rates · April 2026 run + Round 2</div>
+      <div class="cost-breakdown">
+        <div class="cost-cell">
+          <div class="cost-num">${{ "{:,.0f}".format(stats.cost_v1) }}</div>
+          <div class="cost-label">Round 1 — full genome</div>
+          <div class="cost-detail">19,291 genes &middot; ~$0.20/gene at batch rates</div>
+        </div>
+        <div class="cost-cell">
+          <div class="cost-num">${{ "{:,.0f}".format(stats.cost_round2) }}</div>
+          <div class="cost-label">Round 2 — QC rescue</div>
+          <div class="cost-detail">{{ stats.round2 }} re-annotated under stricter prompt</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+{% endblock %}

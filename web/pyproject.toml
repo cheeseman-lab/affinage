@@ -43,7 +43,7 @@ affinage-web = "affinage_web.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-affinage_web = ["templates/*.html"]
+affinage_web = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.ruff]
 line-length = 100

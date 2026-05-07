@@ -295,7 +295,10 @@ def _build_app():
     FastAPI app and reuse the FastMCP app's lifespan so the session manager
     starts up.
     """
+    from pathlib import Path
+
     from fastapi import FastAPI
+    from fastapi.staticfiles import StaticFiles
 
     mcp_app = mcp.streamable_http_app()
 
@@ -305,6 +308,13 @@ def _build_app():
         version="0.1.0",
         lifespan=mcp_app.router.lifespan_context,
     )
+
+    # Static assets (CSS). Mount before the catch-all FastMCP mount so
+    # `/static/*` is dispatched here.
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.exists():
+        api_app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
     api_app.include_router(fastapi_router)
     # Mount the FastMCP ASGI app at root so its `/mcp` route stays at `/mcp`.
     # This lets the rest of FastAPI's routes win (FastAPI is dispatched first
