@@ -33,6 +33,16 @@ from affinage_web.models import (
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
 
+# Cache-bust the stylesheet via mtime so a deploy that changes affinage.css
+# never serves stale CSS against new HTML class names. Browsers will revalidate
+# on every URL change; the file mtime updates whenever the package is rebuilt.
+_STATIC_CSS = Path(__file__).parent / "static" / "affinage.css"
+try:
+    _ASSET_V = str(int(_STATIC_CSS.stat().st_mtime))
+except OSError:
+    _ASSET_V = "0"
+templates.env.globals["asset_v"] = _ASSET_V
+
 router = APIRouter()
 
 
