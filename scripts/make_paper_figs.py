@@ -47,7 +47,7 @@ def render_length(db_path: Path, out: Path) -> None:
     af_len = {
         r["gene"]: r["L"]
         for r in con.execute(
-            "SELECT gene, COALESCE(LENGTH(open_model), 0) AS L FROM gene_open_model"
+            "SELECT gene, COALESCE(LENGTH(mechanistic_narrative), 0) AS L FROM gene_mechanistic_narrative"
         )
     }
     n_disc = {r["gene"]: r["n"] for r in con.execute("SELECT gene, n_discoveries AS n FROM genes")}

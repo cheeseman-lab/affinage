@@ -167,7 +167,7 @@ def report(
     }
     has_narr = {
         r["gene"]
-        for r in con.execute("SELECT gene FROM gene_open_model WHERE length(open_model) > 100")
+        for r in con.execute("SELECT gene FROM gene_mechanistic_narrative WHERE length(mechanistic_narrative) > 100")
     }
     con.close()
 

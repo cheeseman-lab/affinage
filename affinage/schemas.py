@@ -48,7 +48,7 @@ class MechanismProfile(BaseModel):
 
 
 class Narrative(BaseModel):
-    open_model: str  # 2-3 sentence consensus with inline PMIDs
+    mechanistic_narrative: str  # 2-3 sentence consensus with inline PMIDs
     teleology: list[TeleologyStep]  # causally-ordered mechanistic history
     mechanism_profile: Optional[MechanismProfile] = None  # discrete slots for map substrate
 

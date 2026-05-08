@@ -154,7 +154,7 @@ The output-side R4–R9 detector adds **\$0** (regex + SQL only).
 
 1. **TMEM107-class refusal-text leakage** — when Round 2 declines, the
    placeholder string ("Parse failed", refusal-corpus message) lands in
-   `gene_open_model.open_model` for ~134 genes (caught as Tier 2 by R8).
+   `gene_mechanistic_narrative.mechanistic_narrative` for ~134 genes (caught as Tier 2 by R8).
    v2 fix: write a NULL or a structured refusal sentinel rather than
    the raw placeholder, so the viewer renders cleanly and downstream
    consumers don't ingest the error string as content.

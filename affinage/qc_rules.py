@@ -149,15 +149,15 @@ def r4_trigger_set(db_path: Path = DB_PATH) -> set[str]:
     """Genes whose Stage 2 narrative is the placeholder string written when
     Stage 2 schema validation failed. Currently the placeholder is a fixed
     short string written by affinage.synthesize / affinage.batch; we detect
-    it heuristically as ``length(open_model) < 60`` for genes that DO have
-    discoveries (so they should have produced a real narrative).
+    it heuristically as ``length(mechanistic_narrative) < 60`` for genes that
+    DO have discoveries (so they should have produced a real narrative).
     """
     with _ro(db_path) as con:
         rows = con.execute(
             """
             SELECT g.gene FROM genes g
-            JOIN gene_open_model o ON o.gene = g.gene
-            WHERE g.n_discoveries > 0 AND length(o.open_model) < 60
+            JOIN gene_mechanistic_narrative o ON o.gene = g.gene
+            WHERE g.n_discoveries > 0 AND length(o.mechanistic_narrative) < 60
             """
         ).fetchall()
     return {r["gene"] for r in rows}

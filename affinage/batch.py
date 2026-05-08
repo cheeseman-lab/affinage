@@ -227,7 +227,7 @@ def submit_stage2_batch(
             f"Gene: {gene}\n\n"
             f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
             f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
-            f"Produce the open_model, teleology, and mechanism_profile. Return JSON only."
+            f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
         )
         requests_list.append(
             Request(
@@ -431,11 +431,11 @@ def assemble_records(
         timeline, raw1, s1_usage = stage1_results[gene]
         if timeline.discoveries:
             narrative, raw2, s2_usage = stage2_results.get(
-                gene, (Narrative(open_model="Stage 2 failed", teleology=[]), "", empty_usage)
+                gene, (Narrative(mechanistic_narrative="Stage 2 failed", teleology=[]), "", empty_usage)
             )
         else:
             narrative = Narrative(
-                open_model="No mechanistic discoveries found in literature.", teleology=[]
+                mechanistic_narrative="No mechanistic discoveries found in literature.", teleology=[]
             )
             raw2 = ""
             s2_usage = empty_usage

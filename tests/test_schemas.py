@@ -19,7 +19,7 @@ def test_timeline_has_discoveries():
 
 def test_narrative_has_teleology():
     n = Narrative(
-        open_model="CDCA3 acts as SCF substrate receptor for Wee1",
+        mechanistic_narrative="CDCA3 acts as SCF substrate receptor for Wee1",
         teleology=[
             TeleologyStep(
                 year=2003,
@@ -32,12 +32,12 @@ def test_narrative_has_teleology():
         ],
     )
     assert len(n.teleology) == 1
-    assert n.open_model != ""
+    assert n.mechanistic_narrative != ""
 
 
 def test_gene_record_assembles():
     t = Timeline(discoveries=[], current_model="Unknown")
-    n = Narrative(open_model="Unknown", teleology=[])
+    n = Narrative(mechanistic_narrative="Unknown", teleology=[])
     r = GeneRecord(
         gene="CDCA3", timeline=t, narrative=n,
         prefetch_data={"uniprot": {"accession": "Q99618"}},

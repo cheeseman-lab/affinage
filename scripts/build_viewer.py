@@ -536,7 +536,7 @@ def build_html(records: list[dict]) -> str:
       {_db_grid(gene, prefetch)}
 
       <div class="consensus">
-        <div class="consensus-text">{_linkify_pmids(narr.get("open_model", ""))}</div>
+        <div class="consensus-text">{_linkify_pmids(narr.get("mechanistic_narrative", ""))}</div>
       </div>
 
       {up_block}

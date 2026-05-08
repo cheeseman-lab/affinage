@@ -17,18 +17,18 @@ Rules:
 
   R4 — alias collision in narrative
        Gene G has an HGNC alias A that is itself a current HGNC symbol,
-       AND A appears as a referenced symbol in G's `open_model` text.
+       AND A appears as a referenced symbol in G's `narrative_text` text.
        Indicates Pass~2 failed to suppress the alias's literature.
 
   R5 — cross-species homonym
-       The opening sentences of `open_model` frame the protein in a
+       The opening sentences of `narrative_text` frame the protein in a
        non-human organism (yeast, fly, plant, bacterial) without an
        explicit human anchor. Indicates the symbol is a homonym shared
        with a model-organism gene and the corpus was dominated by
        non-human literature.
 
   R6 — paralog opener
-       The first noun phrase of `open_model` is a *different* HGNC
+       The first noun phrase of `narrative_text` is a *different* HGNC
        symbol than the query. Catches cases like RHBDL3's narrative
        opening "RHBDL4 is..."
 
@@ -69,7 +69,7 @@ from typing import Iterable, Optional
 # Regex patterns. These are intentionally narrow and conservative.
 # ---------------------------------------------------------------------------
 
-# R5: model-organism mentions in the opening of open_model.
+# R5: model-organism mentions in the opening of narrative_text.
 _SPECIES_RE = re.compile(
     r"\b("
     r"yeast|Saccharomyces|S\.\s?cerevisiae|Schizosaccharomyces|S\.\s?pombe|"
@@ -190,7 +190,7 @@ def _symbol_density(symbol: str, text: str) -> int:
 
 def r4_alias_collision(
     gene: str,
-    open_model: str,
+    narrative_text: str,
     aliases: Iterable[str],
     universe: set[str],
 ) -> Optional[Flag]:
@@ -205,7 +205,7 @@ def r4_alias_collision(
     collision risk.
     """
     gene_u = gene.upper()
-    own_density = _symbol_density(gene, open_model)
+    own_density = _symbol_density(gene, narrative_text)
     for alias in aliases:
         au = (alias or "").upper()
         if not au or au == gene_u:
@@ -215,10 +215,10 @@ def r4_alias_collision(
         # or previous symbols of the *same* gene are not collisions.
         if au not in universe:
             continue
-        alias_density = _symbol_density(au, open_model)
+        alias_density = _symbol_density(au, narrative_text)
         if alias_density == 0:
             continue
-        opens_with_alias = bool(re.match(rf"^\s*{re.escape(au)}\b", open_model.upper()))
+        opens_with_alias = bool(re.match(rf"^\s*{re.escape(au)}\b", narrative_text.upper()))
         if opens_with_alias or alias_density >= max(3, 3 * own_density):
             return Flag(
                 rule="R4",
@@ -229,7 +229,7 @@ def r4_alias_collision(
     return None
 
 
-def r5_cross_species(gene: str, open_model: str) -> Optional[Flag]:
+def r5_cross_species(gene: str, narrative_text: str) -> Optional[Flag]:
     """Narrative is dominated by a non-human organism. Conservative
     pattern: the opening sentence is species-led
     ("Yeast Sla2p is...", "The Drosophila CER1...", "Plant ABI3
@@ -245,7 +245,7 @@ def r5_cross_species(gene: str, open_model: str) -> Optional[Flag]:
         r"Caenorhabditis[^,]*|C\.\s?elegans|"
         r"E\.\s?coli|Escherichia coli|bacterial|"
         r"zebrafish|Xenopus)\s+\S+",
-        open_model,
+        narrative_text,
         flags=re.IGNORECASE,
     )
     if species_lead:
@@ -258,7 +258,7 @@ def r5_cross_species(gene: str, open_model: str) -> Optional[Flag]:
 
 
 def r6_paralog_opener(
-    gene: str, open_model: str, aliases: Iterable[str], universe: set[str]
+    gene: str, narrative_text: str, aliases: Iterable[str], universe: set[str]
 ) -> Optional[Flag]:
     """First noun phrase is a *different* HGNC-shaped symbol than the
     query.
@@ -272,7 +272,7 @@ def r6_paralog_opener(
     RHBDL4, but RHBDL4 is also a canonical HGNC entry for a distinct
     gene, so opening with 'RHBDL4 is' is paralog drift).
     """
-    m = _OPENER_RE.match(open_model)
+    m = _OPENER_RE.match(narrative_text)
     if not m:
         return None
     named = m.group(1).upper()
@@ -291,12 +291,12 @@ def r6_paralog_opener(
     )
 
 
-def r7_alt_product(gene: str, open_model: str) -> Optional[Flag]:
+def r7_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     """Alt-product terminology in the *opening sentences* (first 200
     chars) — tightened so historical mentions like 'an antisense lncRNA
     has been reported at this locus' don't trigger when the narrative
     is otherwise about the protein."""
-    head = open_model[:200]
+    head = narrative_text[:200]
     if not _ALT_PRODUCT_RE.search(head):
         return None
     return Flag(rule="R7", subtype="alt_product", detail="alt-product term(s) in opening sentences")
@@ -304,13 +304,13 @@ def r7_alt_product(gene: str, open_model: str) -> Optional[Flag]:
 
 def r8_refusal_missed(
     gene: str,
-    open_model: str,
+    narrative_text: str,
     uniprot_chars: int,
 ) -> Optional[Flag]:
     """Narrative is a refusal/parse-failure but UniProt has substantive content."""
     if uniprot_chars < 200:
         return None
-    if _REFUSAL_RE.match(open_model):
+    if _REFUSAL_RE.match(narrative_text):
         return Flag(
             rule="R8",
             subtype="recall_miss",

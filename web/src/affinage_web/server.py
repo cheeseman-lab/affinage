@@ -34,17 +34,17 @@ SERVER_INSTRUCTIONS = """Affinage MCP — query the LLM-generated gene annotatio
 
 Affinage is an LLM-powered annotator that runs Stage 1 (Sonnet) over a
 literature corpus to extract dated mechanistic discoveries, then Stage 2
-(Opus) to synthesize a 2-3 sentence consensus narrative ("open_model")
+(Opus) to synthesize a 2-3 sentence consensus narrative ("mechanistic_narrative")
 with inline PMID citations. Coverage: ~19,291 HGNC protein-coding genes.
 
 Each gene record contains:
   - timeline: chronological discoveries (year, finding, method, confidence, PMIDs)
-  - narrative.open_model: declarative consensus paragraph with PMID links
+  - narrative.mechanistic_narrative: declarative consensus paragraph with PMID links
   - narrative.teleology: causal mechanistic history
   - prefetch_data: external metadata (UniProt, DepMap, OpenCell, HPA, OMIM, ...)
   - corpus_meta: ranked source papers
 
-Use `get_open_model(symbol)` for a quick, citation-anchored summary.
+Use `get_mechanistic_narrative(symbol)` for a quick, citation-anchored summary.
 Use `get_discoveries(symbol)` to see the evidence chain Stage 1 extracted (each row carries the PMIDs).
 Use `get_teleology(symbol)` for the causal narrative — how the mechanism was figured out, year by year, with open gaps.
 Use `get_mechanism_profile(symbol)` for the machine-readable classification (GO/Reactome terms, partners, complexes).
@@ -97,10 +97,10 @@ def _fmt(obj, limit: int = 12000) -> str:
 def get_gene(symbol: str) -> str:
     """Return the full Affinage GeneRecord JSON for a gene symbol.
 
-    Includes timeline (Stage 1 discoveries), narrative (Stage 2 open_model
+    Includes timeline (Stage 1 discoveries), narrative (Stage 2 mechanistic_narrative
     + teleology), prefetch_data (UniProt/DepMap/OpenCell/HPA/...), corpus_meta
     (ranked source papers), and per-stage cost breakdown. Use this when you
-    need everything; for a quick summary, prefer `get_open_model`.
+    need everything; for a quick summary, prefer `get_mechanistic_narrative`.
 
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".
@@ -114,20 +114,20 @@ def get_gene(symbol: str) -> str:
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
 )
-def get_open_model(symbol: str) -> str:
-    """Return the declarative consensus narrative paragraph (`open_model`) only.
+def get_mechanistic_narrative(symbol: str) -> str:
+    """Return the declarative consensus narrative paragraph (`mechanistic_narrative`) only.
 
-    The open_model is Affinage's flagship output: 2-3 sentences synthesizing
+    The mechanistic_narrative is Affinage's flagship output: 2-3 sentences synthesizing
     the mechanistic literature consensus, with inline PMID citations. Faster
     and cheaper than `get_gene` when you don't need the full record.
 
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".
     """
-    text = db.get_open_model(symbol)
+    text = db.get_mechanistic_narrative(symbol)
     if text is None:
         return json.dumps({"error": f"Gene not found: {symbol}"})
-    return _fmt({"gene": symbol.upper(), "open_model": text}, limit=20_000)
+    return _fmt({"gene": symbol.upper(), "mechanistic_narrative": text}, limit=20_000)
 
 
 @mcp.tool(
@@ -154,9 +154,9 @@ def get_discoveries(symbol: str, limit: int = 10) -> str:
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
 )
 def search_genes(query: str, limit: int = 20) -> str:
-    """Free-text search over the open_model narratives and UniProt full names.
+    """Free-text search over the mechanistic_narrative narratives and UniProt full names.
 
-    Returns hits ranked: UniProt full_name matches first, then open_model
+    Returns hits ranked: UniProt full_name matches first, then mechanistic_narrative
     matches. Each hit has {gene, full_name, snippet}. Uses SQL LIKE; not
     full-text. Two-character minimum query length.
 
@@ -218,7 +218,7 @@ def get_teleology(symbol: str) -> str:
 
     Each step is a year-stamped answer to a specific mechanistic question,
     with PMIDs that established it and any open gaps the literature has
-    not settled. Where `get_open_model` gives a synthesized paragraph and
+    not settled. Where `get_mechanistic_narrative` gives a synthesized paragraph and
     `get_discoveries` gives raw findings, `get_teleology` is the *story*
     of how the mechanism was figured out.
 
@@ -240,7 +240,7 @@ def get_mechanism_profile(symbol: str) -> str:
     Stage 2 also produces structured `mechanism_profile` output: lists of
     GO/Reactome terms grouped by axis (molecular_activity, localization,
     pathway), plus protein partners and complex memberships. This is the
-    machine-readable companion to the prose `open_model`.
+    machine-readable companion to the prose `mechanistic_narrative`.
 
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".

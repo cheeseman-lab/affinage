@@ -28,7 +28,7 @@
       </thead>
       <tbody>
         <tr><td><code>GET /api/gene/{symbol}</code></td><td>Full GeneRecord JSON</td></tr>
-        <tr><td><code>GET /api/open_model/{symbol}</code></td><td>Description paragraph</td></tr>
+        <tr><td><code>GET /api/mechanistic_narrative/{symbol}</code></td><td>Description paragraph</td></tr>
         <tr><td><code>GET /api/discoveries/{symbol}</code></td><td>Reading-pass per-paper findings</td></tr>
         <tr><td><code>GET /api/teleology/{symbol}</code></td><td>Synthesis-pass mechanistic history</td></tr>
         <tr><td><code>GET /api/mechanism_profile/{symbol}</code></td><td>Controlled-vocab terms</td></tr>
@@ -41,7 +41,7 @@
     </table>
 
     <h3 class="api-sub">Example</h3>
-    <pre class="code-block">curl https://affinage-production.up.railway.app/api/open_model/HJURP</pre>
+    <pre class="code-block">curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP</pre>
   </section>
 
   <section class="about-section">
@@ -69,7 +69,7 @@
       <li>Save and fully quit Claude Desktop, then reopen. The Affinage
         tools appear in the tool picker (the slider/wrench icon in the
         composer).</li>
-      <li>Try a query like “use Affinage to get the open_model for HJURP”.</li>
+      <li>Try a query like “use Affinage to get the mechanistic_narrative for HJURP”.</li>
     </ol>
 
 <pre class="code-block">{
@@ -92,7 +92,7 @@
     <h3 class="api-sub">Tool list</h3>
     <ul class="tool-list">
       <li><code>get_gene</code></li>
-      <li><code>get_open_model</code></li>
+      <li><code>get_mechanistic_narrative</code></li>
       <li><code>get_discoveries</code></li>
       <li><code>get_teleology</code></li>
       <li><code>get_mechanism_profile</code></li>

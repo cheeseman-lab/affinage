@@ -95,11 +95,11 @@ def _linkify_pmids(text: str) -> str:
     return out
 
 
-def _round2_badge(gene: str, open_model: str) -> Optional[dict[str, str]]:
+def _round2_badge(gene: str, mechanistic_narrative: str) -> Optional[dict[str, str]]:
     """Determine status badge from the round2 table.
 
     - "Round 2 corrected" if gene is in gene_round2 with n_disc_v2 > 0
-    - "Round 2 refusal" if n_disc_v2 == 0 and open_model starts with
+    - "Round 2 refusal" if n_disc_v2 == 0 and mechanistic_narrative starts with
       "No mechanistic" / "Insufficient"
     - None otherwise
     """
@@ -108,8 +108,8 @@ def _round2_badge(gene: str, open_model: str) -> Optional[dict[str, str]]:
         return None
     if row.get("n_disc_v2", 0) > 0:
         return {"label": "Round 2 corrected", "cls": "badge-r2-corrected"}
-    if open_model and (
-        open_model.startswith("No mechanistic") or open_model.startswith("Insufficient")
+    if mechanistic_narrative and (
+        mechanistic_narrative.startswith("No mechanistic") or mechanistic_narrative.startswith("Insufficient")
     ):
         return {"label": "Round 2 refusal", "cls": "badge-r2-refused"}
     return None
@@ -577,12 +577,12 @@ def gene_page(request: Request, symbol: str) -> Any:
     if record is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
 
-    open_model = ""
+    mechanistic_narrative = ""
     narrative = record.get("narrative") or {}
     if isinstance(narrative, dict):
-        open_model = narrative.get("open_model") or ""
-    if not open_model:
-        open_model = db.get_open_model(symbol) or ""
+        mechanistic_narrative = narrative.get("mechanistic_narrative") or ""
+    if not mechanistic_narrative:
+        mechanistic_narrative = db.get_mechanistic_narrative(symbol) or ""
 
     uniprot = db.get_uniprot(symbol) or {}
     corpus = db.get_corpus(symbol, limit=500)
@@ -591,7 +591,7 @@ def gene_page(request: Request, symbol: str) -> Any:
     mech = db.get_mechanism_profile(symbol)
     omim_entries = db.get_omim_entries(symbol)
     prefetch = record.get("prefetch_data") or {}
-    badge = _round2_badge(record["gene"], open_model)
+    badge = _round2_badge(record["gene"], mechanistic_narrative)
     audit_flag = _enrich_audit_flag(audit_flags.get_flag(record["gene"]))
 
     # Per spec §4.2: Mechanistic history shows ONLY year-backed teleology;
@@ -617,7 +617,7 @@ def gene_page(request: Request, symbol: str) -> Any:
             "active": "gene",
             "stats": db.get_site_stats(),
             "gene": record["gene"],
-            "open_model_html": _linkify_pmids(open_model) if open_model else "",
+            "mechanistic_narrative_html": _linkify_pmids(mechanistic_narrative) if mechanistic_narrative else "",
             "mech_history": mech_history,
             "forward_questions": forward_questions,
             "discoveries": discoveries,
@@ -652,12 +652,12 @@ def api_gene(symbol: str) -> JSONResponse:
     return JSONResponse(record)
 
 
-@router.get("/api/open_model/{symbol}")
-def api_open_model(symbol: str) -> dict[str, Any]:
-    text = db.get_open_model(symbol)
+@router.get("/api/mechanistic_narrative/{symbol}")
+def api_mechanistic_narrative(symbol: str) -> dict[str, Any]:
+    text = db.get_mechanistic_narrative(symbol)
     if text is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
-    return {"gene": symbol.upper(), "open_model": text}
+    return {"gene": symbol.upper(), "mechanistic_narrative": text}
 
 
 @router.get("/api/uniprot/{symbol}", response_model=UniProtSummary)
@@ -755,4 +755,4 @@ def healthz() -> Health:
         info = db.healthcheck()
         return Health(status="ok", **info)
     except FileNotFoundError as e:
-        return Health(status="db_missing", db_path=str(e), genes=0, gene_open_model=0)
+        return Health(status="db_missing", db_path=str(e), genes=0, gene_mechanistic_narrative=0)

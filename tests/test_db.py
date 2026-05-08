@@ -23,12 +23,12 @@ def _record(gene: str, n_disc: int = 1) -> GeneRecord:
             ],
             current_model="test model",
         ),
-        narrative=Narrative(open_model="open model text", teleology=[]),
+        narrative=Narrative(mechanistic_narrative="open model text", teleology=[]),
         corpus_meta=[{"pmid": "12345", "title": "A paper", "citation_count": 10}],
         cost={"total_usd": 0.25},
         run_date="2026-04-20T10:00:00",
         stage1_raw='{"discoveries": []}',
-        stage2_raw='{"open_model": ""}',
+        stage2_raw='{"mechanistic_narrative": ""}',
     )
 
 
@@ -40,7 +40,7 @@ def test_round_trip(db_path):
     assert result.gene == "BRCA1"
     assert result.run_date == rec.run_date
     assert len(result.timeline.discoveries) == 1
-    assert result.narrative.open_model == "open model text"
+    assert result.narrative.mechanistic_narrative == "open model text"
     assert result.corpus_meta[0]["pmid"] == "12345"
 
 

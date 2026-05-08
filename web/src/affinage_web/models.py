@@ -106,4 +106,4 @@ class Health(BaseModel):
     status: str
     db_path: str
     genes: int
-    gene_open_model: int
+    gene_mechanistic_narrative: int

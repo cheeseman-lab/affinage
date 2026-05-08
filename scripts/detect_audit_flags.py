@@ -73,12 +73,12 @@ def main() -> None:
     con.row_factory = sqlite3.Row
 
     # Two universes:
-    #   `annotated`  — genes Affinage produced an open_model for
+    #   `annotated`  — genes Affinage produced a mechanistic_narrative for
     #   `hgnc`       — full HGNC protein-coding symbol list (genes.txt)
     # R4/R6 use `hgnc` so we can tell whether a "named" symbol denotes
     # a real different gene (paralog drift) or a non-canonical synonym
     # of the same gene (e.g. previous symbol).
-    annotated = {r["gene"] for r in con.execute("SELECT gene FROM gene_open_model").fetchall()}
+    annotated = {r["gene"] for r in con.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()}
     if HGNC_LIST.exists():
         hgnc = {ln.strip().upper() for ln in HGNC_LIST.read_text().splitlines() if ln.strip()}
     else:
@@ -99,17 +99,17 @@ def main() -> None:
 
     for gene_row in con.execute(
         """
-        SELECT om.gene AS gene,
-               om.open_model AS open_model,
+        SELECT n.gene AS gene,
+               n.mechanistic_narrative AS narrative,
                COALESCE(LENGTH(u.function_text), 0) AS up_chars
-        FROM gene_open_model om
-        LEFT JOIN gene_uniprot u ON u.gene = om.gene
-        ORDER BY om.gene
+        FROM gene_mechanistic_narrative n
+        LEFT JOIN gene_uniprot u ON u.gene = n.gene
+        ORDER BY n.gene
         """
     ).fetchall():
         n_scanned += 1
         gene = gene_row["gene"]
-        text = gene_row["open_model"] or ""
+        text = gene_row["narrative"] or ""
         up_chars = gene_row["up_chars"]
 
         flags: list[audit_rules.Flag] = []

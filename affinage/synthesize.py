@@ -1,4 +1,4 @@
-"""Stage 2: Opus synthesizes Timeline + prefetch → Narrative (open_model + teleology)."""
+"""Stage 2: Opus synthesizes Timeline → Narrative (mechanistic_narrative + teleology)."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ Free-text caps (strict):
 - partners: up to 8 gene symbols of DIRECT PHYSICAL partners named in findings.
   Prefer partners that appear in ≥2 discoveries. Substrates, downstream targets,
   and transcriptional targets do NOT belong here — they are documented in
-  open_model.
+  mechanistic_narrative.
 - other_free_text: LEAVE EMPTY unless a first-order mechanism fact truly fits
   nowhere (axes, complexes, partners, narrative). Do not use as extra narrative.
 
@@ -93,7 +93,7 @@ Ground every claim in the timeline.
 
 Produce two outputs.
 
---- OUTPUT 1: open_model ---
+--- OUTPUT 1: mechanistic_narrative ---
 A synthesized functional summary answering: what does this gene do?
 Tone: authoritative, declarative — like a UniProt function comment or textbook entry.
 
@@ -149,10 +149,10 @@ For each step:
 
 PREPRINT HANDLING:
 - If the timeline contains >=8 High or Medium confidence discoveries from
-  peer-reviewed journals, do NOT cite preprints in open_model. Preprints may
+  peer-reviewed journals, do NOT cite preprints in mechanistic_narrative. Preprints may
   appear in teleology with "(preprint)" noted in the evidence field.
 - For poorly characterized genes (<4 discoveries total), preprints are acceptable
-  sources for open_model.
+  sources for mechanistic_narrative.
 
 If there are >10 discoveries, consolidate related findings into fewer teleology steps.
 Group findings that address the same mechanistic question.
@@ -169,7 +169,7 @@ timeline.
 
 Return a single JSON object:
 {
-  "open_model": str,
+  "mechanistic_narrative": str,
   "teleology": [
     {
       "year": int | null,
@@ -211,9 +211,9 @@ deubiquitinase but the canonical name is "Cysteine-rich DPF motif
 domain-containing protein"), DO NOT FABRICATE A NARRATIVE.
 
 In that case, output:
-  open_model = "Insufficient on-target evidence to synthesize a narrative
-                — discovery timeline does not match the canonical
-                {GENE_PLACEHOLDER} protein."
+  mechanistic_narrative = "Insufficient on-target evidence to synthesize a narrative
+                          — discovery timeline does not match the canonical
+                          {GENE_PLACEHOLDER} protein."
   teleology  = []
   mechanism_profile = empty arrays for every category.
 
@@ -355,7 +355,7 @@ def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None)
 
     if narrative is None:
         logger.warning(f"Narrative parse failed for {gene} — using fallback")
-        return Narrative(open_model="Parse failed — see logs", teleology=[])
+        return Narrative(mechanistic_narrative="Parse failed — see logs", teleology=[])
 
     if timeline is not None:
         narrative.mechanism_profile = validate_mechanism_profile(
@@ -384,7 +384,7 @@ def synthesize_narrative(
         f"Gene: {gene}\n\n"
         f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
         f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
-        f"Produce the open_model, teleology, and mechanism_profile. Return JSON only."
+        f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
     )
 
     t0 = time.time()

@@ -11,7 +11,7 @@ SQLite database. Public, no auth — Railway-deployable.
 | Per-gene HTML view | `GET /gene/{symbol}` |
 | Interactive API docs (Swagger) | `GET /docs` |
 | Full record JSON | `GET /api/gene/{symbol}` |
-| Open-model paragraph | `GET /api/open_model/{symbol}` |
+| Mechanistic narrative | `GET /api/mechanistic_narrative/{symbol}` |
 | UniProt summary | `GET /api/uniprot/{symbol}` |
 | Discovery timeline (with PMIDs) | `GET /api/discoveries/{symbol}` |
 | Mechanistic-history teleology | `GET /api/teleology/{symbol}` |
@@ -23,7 +23,7 @@ SQLite database. Public, no auth — Railway-deployable.
 | Health | `GET /healthz` |
 | MCP transport | `*` under `/mcp` (FastMCP streamable HTTP) |
 
-**MCP tools (10):** `get_gene`, `get_open_model`, `get_discoveries`,
+**MCP tools (10):** `get_gene`, `get_mechanistic_narrative`, `get_discoveries`,
 `get_teleology`, `get_mechanism_profile`, `get_paper`, `get_corpus`,
 `get_uniprot`, `search_genes`, `list_round2_genes`.
 
@@ -50,7 +50,7 @@ Smoke tests:
 ```bash
 curl localhost:8000/healthz
 curl localhost:8000/api/gene/HJURP | jq '.gene'
-curl localhost:8000/api/gene/HJURP | jq '.narrative.open_model | length'
+curl localhost:8000/api/gene/HJURP | jq '.narrative.mechanistic_narrative | length'
 curl 'localhost:8000/api/search?q=kinetochore&limit=5'
 curl localhost:8000/gene/HJURP | head
 ```
@@ -167,7 +167,7 @@ Dockerfile pins `AFFINAGE_DB_PATH=/data/affinage.db`.
 - **Read-only DB.** Connections open with `mode=ro` and the schema is
   not initialized here — the source of truth is the upstream Affinage
   pipeline at the repo root.
-- **No FTS.** Search uses SQL `LIKE` over `gene_open_model.open_model`
+- **No FTS.** Search uses SQL `LIKE` over `gene_mechanistic_narrative.mechanistic_narrative`
   and `gene_uniprot.full_name`. Adding FTS5 is a follow-up if needed.
 - **`gene_round2` may be empty** in fresh DB snapshots until the Round 2
   retry batch finishes persisting; the endpoint still works (returns []).

@@ -8,9 +8,9 @@ deubiquitinase but the canonical name is "Cysteine-rich DPF motif
 domain-containing protein"), DO NOT FABRICATE A NARRATIVE.
 
 In that case, output:
-  open_model = "Insufficient on-target evidence to synthesize a narrative
-                — discovery timeline does not match the canonical
-                {GENE_PLACEHOLDER} protein."
+  mechanistic_narrative = "Insufficient on-target evidence to synthesize a narrative
+                          — discovery timeline does not match the canonical
+                          {GENE_PLACEHOLDER} protein."
   teleology  = []
   mechanism_profile = empty arrays for every category.
 

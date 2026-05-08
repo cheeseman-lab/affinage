@@ -403,7 +403,7 @@ def _stage2_request(gene: str, timeline: Timeline, prep: dict) -> Request:
         f"Canonical UniProt name (identity anchor): {full_name}\n\n"
         f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
         f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
-        f"Produce open_model, teleology, and mechanism_profile. If the timeline "
+        f"Produce mechanistic_narrative, teleology, and mechanism_profile. If the timeline "
         f"does not match the canonical {gene} protein, output the refusal block "
         f"per the ROUND-2 IDENTITY ANCHOR. Return JSON only."
     )
@@ -594,7 +594,7 @@ def persist(
                         f"narrative was flagged by structural QC ({rules.get(gene, '')})."
                     )
                 )
-                empty_narrative = Narrative(open_model=refusal_text, teleology=[])
+                empty_narrative = Narrative(mechanistic_narrative=refusal_text, teleology=[])
                 updated = GeneRecord(
                     gene=gene,
                     timeline=Timeline(discoveries=[], current_model=refusal_text),

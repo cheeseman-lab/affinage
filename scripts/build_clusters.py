@@ -62,7 +62,7 @@ SEED = 42
 
 
 def build_graph(con: sqlite3.Connection) -> nx.Graph:
-    universe = {r[0] for r in con.execute("SELECT gene FROM gene_open_model").fetchall()}
+    universe = {r[0] for r in con.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()}
     g = nx.Graph()
     g.add_nodes_from(universe)
 

@@ -81,8 +81,8 @@
           </summary>
           <div class="gene-section-body">
             <p class="description-text">
-              {% if open_model_html %}
-                {{ open_model_html | safe }}
+              {% if narrative_html %}
+                {{ narrative_html | safe }}
               {% else %}
                 <em>No mechanistic narrative was synthesized for this entry.</em>
               {% endif %}

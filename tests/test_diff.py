@@ -17,7 +17,7 @@ def _make_record(gene: str, pmids: list[str], db_path: Path) -> GeneRecord:
             ],
             current_model="test model",
         ),
-        narrative=Narrative(open_model="test narrative", teleology=[]),
+        narrative=Narrative(mechanistic_narrative="test narrative", teleology=[]),
         corpus_meta=[{"pmid": p, "title": f"Paper {p}", "citation_count": 1} for p in pmids],
         cost={"total_usd": 0.10},
         run_date="2026-04-18T12:00:00",

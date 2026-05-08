@@ -232,7 +232,7 @@ def _reindex_gene_narrative_tables(conn: sqlite3.Connection, record: GeneRecord)
 
     # Delete prior rows for this gene from every table we'll repopulate.
     for tbl in (
-        "gene_open_model",
+        "gene_mechanistic_narrative",
         "gene_discovery",
         "discovery_pmid",
         "gene_teleology",
@@ -250,11 +250,15 @@ def _reindex_gene_narrative_tables(conn: sqlite3.Connection, record: GeneRecord)
             # init_db() pass at startup creates them.
             pass
 
-    # gene_open_model
-    om = (narrative or {}).get("open_model") if narrative else None
-    if om:
+    # gene_mechanistic_narrative — denormalized projection of
+    # narrative.mechanistic_narrative (the consensus paragraph).
+    nar = (narrative or {}).get("mechanistic_narrative") if narrative else None
+    if nar:
         try:
-            conn.execute("INSERT OR REPLACE INTO gene_open_model VALUES (?, ?)", (gene, om))
+            conn.execute(
+                "INSERT OR REPLACE INTO gene_mechanistic_narrative VALUES (?, ?)",
+                (gene, nar),
+            )
         except sqlite3.OperationalError:
             pass
 

@@ -414,7 +414,7 @@ Interactive docs: /docs (Swagger UI)
 [ Endpoint table ]
 Endpoint                              Returns
 GET /api/gene/{symbol}                Full GeneRecord JSON
-GET /api/open_model/{symbol}          Description paragraph
+GET /api/mechanistic_narrative/{symbol}          Description paragraph
 GET /api/discoveries/{symbol}         Reading-pass per-paper findings
 GET /api/teleology/{symbol}           Synthesis-pass mechanistic history
 GET /api/mechanism_profile/{symbol}   Controlled-vocab terms
@@ -426,7 +426,7 @@ GET /api/list?round2=true             Filtered gene listing
 GET /api/neighborhood/{symbol}?hops=N Graph neighborhood (cytoscape JSON)
 
 [ Curl example ]
-curl https://affinage-production.up.railway.app/api/open_model/HJURP
+curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP
 
 ═══════════════════════════════════════════════════════════════════
 MCP server
@@ -448,7 +448,7 @@ tools mirror the REST endpoints above. The tools accept typed arguments
 }
 
 [ Tool list ]
-get_gene · get_open_model · get_discoveries · get_teleology
+get_gene · get_mechanistic_narrative · get_discoveries · get_teleology
 get_mechanism_profile · get_uniprot · get_corpus · get_paper
 search_genes · list_round2_genes
 ```
@@ -461,7 +461,7 @@ search_genes · list_round2_genes
 
 | Schema field / model | Renamed in UI to |
 |---|---|
-| `open_model` (Pydantic field) | **Description** (section heading) |
+| `mechanistic_narrative` (Pydantic field) | **Description** (section heading) |
 | Stage 1 / Sonnet (model name) | **Reading pass** (section subscript) |
 | Stage 2 / Opus (model name) | **Synthesis pass** (section subscript) |
 | `teleology` with year | **Mechanistic history** (section heading) |
@@ -478,7 +478,7 @@ These names appear in section headings on the gene page, in API endpoint
 documentation strings on the /api page, and in the data-lineage subscripts
 on each gene-page section.
 
-The schema field names (`open_model`, `teleology`, etc.) **do not change
+The schema field names (`mechanistic_narrative`, `teleology`, etc.) **do not change
 in the database, the API, the MCP tools, or any internal code**. The
 rename is UI-surface only.
 

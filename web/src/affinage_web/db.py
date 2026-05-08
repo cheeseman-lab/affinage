@@ -9,7 +9,7 @@ The DB has both:
   - a denormalized blob table `genes` (timeline_json, narrative_json, ...)
     which we use for full-record reads and to mirror Affinage's `get_record()`
     JSON shape, and
-  - normalized projection tables (`gene_open_model`, `gene_uniprot`,
+  - normalized projection tables (`gene_mechanistic_narrative`, `gene_uniprot`,
     `gene_corpus_paper`, `gene_discovery`, `gene_round2`) which are far
     cheaper to query for search/listing endpoints.
 
@@ -75,8 +75,8 @@ def healthcheck() -> dict[str, Any]:
     """Verify DB connectivity. Returns counts; raises on failure."""
     with cursor() as cur:
         n_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
-        n_open = cur.execute("SELECT COUNT(*) FROM gene_open_model").fetchone()[0]
-    return {"genes": n_genes, "gene_open_model": n_open, "db_path": str(_db_path())}
+        n_open = cur.execute("SELECT COUNT(*) FROM gene_mechanistic_narrative").fetchone()[0]
+    return {"genes": n_genes, "gene_mechanistic_narrative": n_open, "db_path": str(_db_path())}
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ def get_specimen_no(gene: str) -> Optional[int]:
     gene = gene.upper()
     with cursor() as cur:
         row = cur.execute(
-            "SELECT COUNT(*) + 1 AS n FROM gene_open_model WHERE gene < ?",
+            "SELECT COUNT(*) + 1 AS n FROM gene_mechanistic_narrative WHERE gene < ?",
             (gene,),
         ).fetchone()
     return row["n"] if row else None
@@ -246,13 +246,13 @@ def get_full_record(gene: str) -> Optional[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def get_open_model(gene: str) -> Optional[str]:
+def get_mechanistic_narrative(gene: str) -> Optional[str]:
     gene = gene.upper()
     with cursor() as cur:
         row = cur.execute(
-            "SELECT open_model FROM gene_open_model WHERE gene = ?", (gene,)
+            "SELECT mechanistic_narrative FROM gene_mechanistic_narrative WHERE gene = ?", (gene,)
         ).fetchone()
-    return row["open_model"] if row else None
+    return row["mechanistic_narrative"] if row else None
 
 
 def get_uniprot(gene: str) -> Optional[dict[str, Any]]:
@@ -438,11 +438,11 @@ def get_corpus(gene: str, limit: int = 50) -> list[dict[str, Any]]:
 
 
 def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
-    """LIKE search over `gene_open_model.open_model` and `gene_uniprot.full_name`.
+    """LIKE search over `gene_mechanistic_narrative.mechanistic_narrative` and `gene_uniprot.full_name`.
 
-    Returns at most `limit` rows, each a dict with gene, open_model_snippet,
+    Returns at most `limit` rows, each a dict with gene, mechanistic_narrative_snippet,
     full_name. Uses two SELECTs unioned via Python so we can rank: name
-    matches first, then open_model matches.
+    matches first, then mechanistic_narrative matches.
     """
     query = (query or "").strip()
     if not query:
@@ -458,24 +458,24 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
         # full_name (CDC20's UniProt name is "Cell-division cycle protein 20").
         row = cur.execute(
             "SELECT om.gene AS gene, u.full_name AS full_name, "
-            "       om.open_model AS open_model "
-            "FROM gene_open_model om "
+            "       om.mechanistic_narrative AS mechanistic_narrative "
+            "FROM gene_mechanistic_narrative om "
             "LEFT JOIN gene_uniprot u ON u.gene = om.gene "
             "WHERE om.gene = ? COLLATE NOCASE LIMIT 1",
             (query,),
         ).fetchone()
         if row is not None:
             seen.add(row["gene"])
-            out.append(_search_hit(row["gene"], row["full_name"], row["open_model"], query))
+            out.append(_search_hit(row["gene"], row["full_name"], row["mechanistic_narrative"], query))
             if len(out) >= limit:
                 return out[:limit]
 
         # Pass 1: prefer matches in UniProt full_name (more specific signal).
         rows = cur.execute(
             "SELECT u.gene AS gene, u.full_name AS full_name, "
-            "       om.open_model AS open_model "
+            "       om.mechanistic_narrative AS mechanistic_narrative "
             "FROM gene_uniprot u "
-            "LEFT JOIN gene_open_model om ON om.gene = u.gene "
+            "LEFT JOIN gene_mechanistic_narrative om ON om.gene = u.gene "
             "WHERE u.full_name LIKE ? COLLATE NOCASE "
             "ORDER BY u.gene LIMIT ?",
             (like, limit),
@@ -484,18 +484,18 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
             if r["gene"] in seen:
                 continue
             seen.add(r["gene"])
-            out.append(_search_hit(r["gene"], r["full_name"], r["open_model"], query))
+            out.append(_search_hit(r["gene"], r["full_name"], r["mechanistic_narrative"], query))
         if len(out) >= limit:
             return out[:limit]
 
-        # Pass 2: matches in the open_model narrative.
+        # Pass 2: matches in the mechanistic_narrative narrative.
         remaining = limit - len(out)
         rows = cur.execute(
-            "SELECT om.gene AS gene, om.open_model AS open_model, "
+            "SELECT om.gene AS gene, om.mechanistic_narrative AS mechanistic_narrative, "
             "       u.full_name AS full_name "
-            "FROM gene_open_model om "
+            "FROM gene_mechanistic_narrative om "
             "LEFT JOIN gene_uniprot u ON u.gene = om.gene "
-            "WHERE om.open_model LIKE ? COLLATE NOCASE "
+            "WHERE om.mechanistic_narrative LIKE ? COLLATE NOCASE "
             "ORDER BY om.gene LIMIT ?",
             (like, remaining + len(seen)),
         ).fetchall()
@@ -503,18 +503,18 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
             if r["gene"] in seen:
                 continue
             seen.add(r["gene"])
-            out.append(_search_hit(r["gene"], r["full_name"], r["open_model"], query))
+            out.append(_search_hit(r["gene"], r["full_name"], r["mechanistic_narrative"], query))
             if len(out) >= limit:
                 break
     return out[:limit]
 
 
 def _search_hit(
-    gene: str, full_name: Optional[str], open_model: Optional[str], query: str
+    gene: str, full_name: Optional[str], mechanistic_narrative: Optional[str], query: str
 ) -> dict[str, Any]:
     snippet = ""
-    if open_model:
-        text = open_model
+    if mechanistic_narrative:
+        text = mechanistic_narrative
         idx = text.lower().find(query.lower())
         if idx >= 0:
             start = max(0, idx - 60)
@@ -548,13 +548,13 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
     with cursor() as cur:
         # Verify the center gene exists.
         center_row = cur.execute(
-            "SELECT gene FROM gene_open_model WHERE gene = ?", (gene,)
+            "SELECT gene FROM gene_mechanistic_narrative WHERE gene = ?", (gene,)
         ).fetchone()
         if center_row is None:
             return None
 
-        # Universe = every gene with an open_model. Used for in-universe flag.
-        universe = {r["gene"] for r in cur.execute("SELECT gene FROM gene_open_model").fetchall()}
+        # Universe = every gene with an mechanistic_narrative. Used for in-universe flag.
+        universe = {r["gene"] for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()}
 
         # Partner-popularity: how many distinct genes cite this partner.
         partner_pop = {

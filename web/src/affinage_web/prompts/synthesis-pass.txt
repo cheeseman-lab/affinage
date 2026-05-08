@@ -7,7 +7,7 @@ Ground every claim in the timeline.
 
 Produce two outputs.
 
---- OUTPUT 1: open_model ---
+--- OUTPUT 1: mechanistic_narrative ---
 A synthesized functional summary answering: what does this gene do?
 Tone: authoritative, declarative — like a UniProt function comment or textbook entry.
 
@@ -63,10 +63,10 @@ For each step:
 
 PREPRINT HANDLING:
 - If the timeline contains >=8 High or Medium confidence discoveries from
-  peer-reviewed journals, do NOT cite preprints in open_model. Preprints may
+  peer-reviewed journals, do NOT cite preprints in mechanistic_narrative. Preprints may
   appear in teleology with "(preprint)" noted in the evidence field.
 - For poorly characterized genes (<4 discoveries total), preprints are acceptable
-  sources for open_model.
+  sources for mechanistic_narrative.
 
 If there are >10 discoveries, consolidate related findings into fewer teleology steps.
 Group findings that address the same mechanistic question.
@@ -83,7 +83,7 @@ timeline.
 
 Return a single JSON object:
 {
-  "open_model": str,
+  "mechanistic_narrative": str,
   "teleology": [
     {
       "year": int | null,
