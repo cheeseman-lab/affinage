@@ -54,30 +54,32 @@
 \printAffiliationsAndNotice{}
 
 \begin{abstract}
-Interpreting hits from functional-genomics screens, GWAS loci, and
-drug-target campaigns requires up-to-date, mechanism-level annotation for
-every gene under consideration. Existing reference databases lag the
-literature and frequently lack the substrate-, partner-, and
-post-translational detail needed for target assessment. Offloading this
-annotation to an LLM gene by gene is possible but does not scale: each
-query requires a full retrieval session, provenance is unauditable, and
-costs grow linearly with the gene list.
+  Interpreting hits from functional-genomics screens, GWAS loci, and
+  drug-target campaigns requires up-to-date, mechanism-level annotation for
+  every gene under consideration. Manually-curated reference databases such
+  as UniProt lag the literature and frequently lack the substrate-, partner-,
+  and post-translational detail needed for target assessment. Offloading this
+  annotation to a large language model gene by gene is possible but does not
+  scale: each query requires a full retrieval session, provenance is
+  unauditable, and costs grow linearly with the gene list.
 
-We present Affinage, an LLM-driven pipeline that annotates any human
-protein-coding gene by reading only published literature (PubMed, Europe
-PMC, bioRxiv), extracting mechanism in a PMID-anchored discovery schema,
-and synthesizing a mechanistic narrative that consumes only the extraction
-output --- no reference-database text enters the synthesis.
-We applied Affinage to all 19{,}296 HGNC protein-coding genes in a
-two-pass pipeline: a genome-wide annotation pass followed by a
-deterministic structural-QC retry on 6{,}049 flagged genes (31.4\%) using
-an augmented corpus and identity-anchored prompt. The pipeline produced
-274{,}637 PMID-anchored discoveries, 178{,}710 mechanistic-history
-statements, and 17{,}065 structured mechanism profiles at \$4{,}934
-(\$0.256/gene) in $\sim$24~h. For 28\% of the genome, Affinage produces a
-substantive mechanistic narrative where UniProt's curated function field is
-empty or under 200 characters. All 19{,}291 gene records are available
-through a public REST API and MCP server.
+  Here, we present Affinage, an LLM-driven pipeline that annotates any human
+  protein-coding gene by reading only published literature (PubMed, Europe
+  PMC, and the pre-print server bioRxiv), extracting mechanism in a PubMed ID
+  (PMID)-anchored discovery schema, and synthesizing a mechanistic narrative
+  that consumes only the extraction output. Pre-existing database sources,
+  including UniProt, OMIM, and Gene Ontology, are not considered during
+  synthesis.
+  We applied Affinage to all 19{,}296 HGNC protein-coding genes in a
+  two-pass pipeline: a genome-wide annotation pass followed by a
+  deterministic structural-QC retry on 6{,}049 flagged genes (31.4\%) using
+  an augmented corpus and identity-anchored prompt. The pipeline produced
+  274{,}637 PMID-anchored discoveries, 178{,}710 mechanistic-history
+  statements, and 17{,}065 structured mechanism profiles at \$4{,}934
+  (\$0.256/gene) in $\sim$24~h. For 28\% of the genome, Affinage produces a
+  substantive mechanistic narrative where UniProt's curated function field is
+  empty or under 200 characters. All 19{,}291 gene records are available
+  through a public REST API and MCP server.
 \end{abstract}
 
 %==============================================================
@@ -91,35 +93,35 @@ its partners are, what mechanisms have been experimentally established, and
 how recent the evidence is. Currently this requires manual literature
 review, gene by gene, because no single database provides a comprehensive,
 up-to-date, literature-grounded mechanistic account. UniProt
-\citep{uniprot2023} captures the validated core as of its last curation
-cycle but leaves recently deorphaned genes and newly characterised
-mechanisms unrepresented; OMIM \citep{amberger2019omim} accumulates disease
-links faster than mechanism descriptions are updated; and Gene Ontology
+\citep{uniprot2023} remains the field-standard reference but is constrained
+by manual curation: well-studied proteins receive multi-year review cycles,
+while recently deorphaned genes and newly characterised mechanisms are often
+left unrepresented. OMIM \citep{amberger2019omim} accumulates disease
+links faster than mechanism descriptions are updated, and Gene Ontology
 \citep{ashburner2000go,go2023} cannot express the substrate, structural, or
 post-translational detail needed to reason about a particular gene. The
 result is costly manual reannotation at every stage of a discovery pipeline.
 
 Large language models have shown promise for gene-set interpretation
 \citep{maarouf2024geneset} and literature-based disease--gene association
-\citep{li2025lore}. However, simply
-handing each gene to an LLM and asking it to retrieve and summarise does
-not solve the annotation problem. At genome scale (19{,}000+ genes), this
-approach blows up inference budgets because every gene requires a
-long-context retrieval session; it cannot guarantee which literature the
-model actually consulted or whether a citation is real; and it does not
-produce a structured, auditable output. A pipeline that separates corpus
-assembly (deterministic, via PubMed APIs) from extraction (smaller model,
-structured schema) from synthesis (larger model, constrained to extraction
-output) makes each stage independently auditable and bounds cost per gene.
+\citep{li2025lore}. However, simply handing each gene to a large language
+model and asking it to retrieve and summarise does not solve the annotation
+problem at genome scale. With 19{,}000+ genes, this approach requires a
+full retrieval session per gene, cannot guarantee which literature the model
+actually consulted or whether a citation is real, and does not produce a
+structured, auditable output. A pipeline that separates corpus assembly
+(deterministic, via PubMed APIs) from extraction (smaller model, structured
+schema) from synthesis (larger model, constrained to extraction output)
+makes each stage independently auditable and bounds cost per gene.
 
-Here we present Affinage, which implements this separation. The system
+Here, we present Affinage, which implements this separation. The system
 reads only literature surfaced from PubMed \citep{sayers2022eutils}, Europe
-PMC \citep{europepmc2015}, and bioRxiv; extracts mechanism in a
-PMID-anchored discovery schema; and synthesises a mechanistic narrative
-that consumes the extraction alone. Pre-existing database sources --- UniProt,
-OMIM, or any external function description --- are never shown to the
-synthesis model. A nine-rule deterministic evaluation layer (R1--R9) audits
-the output with no LLM in the evidentiary chain.
+PMC \citep{europepmc2015}, and the pre-print server bioRxiv, and extracts
+mechanism in a PMID-anchored discovery schema. The resulting mechanistic
+narrative consumes the extraction alone. Pre-existing database sources,
+including UniProt, OMIM, and any external function description, are not
+considered during synthesis. A nine-rule deterministic evaluation layer
+(R1--R9) audits the output with no LLM in the evidentiary chain.
 
 %==============================================================
 \section{Methods}
