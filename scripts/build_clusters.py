@@ -266,19 +266,26 @@ def w_for(a: int, b: int, edges: list[dict]) -> float:
 def compute_layout(n_clusters: int, edges: list[dict]) -> dict[int, tuple[float, float]]:
     """Pre-compute meta-graph node positions with networkx.spring_layout.
 
-    The browser then uses preset positions, skipping the per-load layout
-    cost. Layout parameters tuned so 400-ish clusters spread cleanly:
-      - k bumped well above the 1/sqrt(N) default so nodes breathe
+    Skips nodes that have zero edges in the meta-graph (genuinely isolated
+    sub-clusters with no inter-cluster partner traffic) — the spring
+    algorithm pushes them to the boundary because they have nothing
+    pulling them in, which distorts the visible canvas. Isolated clusters
+    are dropped from the rendered map; they still appear in the directory
+    list below so users can find their members.
+
+    Layout parameters tuned so 400-ish clusters spread cleanly:
+      - k well above the 1/sqrt(N) default so nodes breathe
       - 500 iterations to settle dense regions
-      - coords scaled to ~1200px wide for the cytoscape canvas
+      - coords scaled to ~1800px wide for the cytoscape canvas
     """
     h = nx.Graph()
-    h.add_nodes_from(range(n_clusters))
     for e in edges:
         h.add_edge(e["a"], e["b"], weight=e["w"])
+    if h.number_of_nodes() == 0:
+        return {}
     pos = nx.spring_layout(
         h, weight="weight",
-        k=3.0 / max(1, n_clusters) ** 0.5,
+        k=3.0 / max(1, h.number_of_nodes()) ** 0.5,
         iterations=500, seed=SEED,
     )
     return {int(k): (round(float(v[0]) * 900, 1), round(float(v[1]) * 900, 1))
@@ -339,10 +346,19 @@ def main() -> int:
     # top-3 per node keeps the structural skeleton without crowding the canvas.
     meta_edges = prune_meta_edges(raw_meta, len(clusters), top_per_node=3)
     positions = compute_layout(len(clusters), meta_edges)
+    n_in_map = 0
     for c in clusters:
-        x, y = positions.get(c["id"], (0.0, 0.0))
-        c["x"], c["y"] = x, y
+        if c["id"] in positions:
+            c["x"], c["y"] = positions[c["id"]]
+            c["in_map"] = True
+            n_in_map += 1
+        else:
+            # Isolated cluster — no inter-cluster partner edges. Still listed
+            # in the directory but omitted from the rendered meta-graph so
+            # the spring layout fits cleanly to the connected component.
+            c["in_map"] = False
     print(f"      {len(meta_edges):,} pruned meta-edges (from {len(raw_meta):,} raw)")
+    print(f"      meta-graph: {n_in_map} clusters in map · {len(clusters) - n_in_map} isolated (directory only)")
 
     payload = {
         "n_nodes": g.number_of_nodes(),

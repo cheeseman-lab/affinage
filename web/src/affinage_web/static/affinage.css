@@ -220,6 +220,15 @@ code {
   border-bottom-color: var(--violet);
   font-weight: 500;
 }
+.nav-tag {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-4);
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  margin-left: 0.15rem;
+  font-weight: 400;
+}
 
 /* =========================================================================
    FOOTER

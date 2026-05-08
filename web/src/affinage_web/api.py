@@ -281,19 +281,24 @@ def api_clusters() -> JSONResponse:
     and inter-cluster edges weighted by partner+complex co-occurrence."""
     if _CLUSTERS is None:
         raise HTTPException(status_code=503, detail="Cluster data not built")
+    # Only render clusters that have at least one inter-cluster edge —
+    # genuinely isolated communities (zero edges to anyone) get listed
+    # in the directory but skipped on the map so the spring layout fits
+    # to the connected mass instead of the boundary outliers.
     nodes = [
         {
             "id": c["id"],
             "size": c["size"],
             "central": c["central"],
             "label": c["central"],
-            "x": c.get("x", 0.0),
-            "y": c.get("y", 0.0),
+            "x": c["x"],
+            "y": c["y"],
             "parent_id": c.get("parent_id", 0),
             "top_activity": [t["label"] for t in c["top_activity"][:2]],
             "top_localization": [t["label"] for t in c["top_localization"][:2]],
         }
         for c in _CLUSTERS["clusters"]
+        if c.get("in_map", True)
     ]
     return JSONResponse(
         {
