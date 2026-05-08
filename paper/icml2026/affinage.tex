@@ -124,7 +124,7 @@ title-restricted search across the canonical symbol plus HGNC aliases
 bioRxiv/medRxiv preprints via Europe PMC \citep{europepmc2015}; abstracts
 are ranked by their peer-review status first and then by NIH iCite citation count
 \citep{hutchins2016rcr}. \emph{Stage~1 (extraction)} feeds the ranked
-corpus to a smaller language model (Claude Sonnet~4.5 in the run reported
+corpus to a smaller language model (Claude Sonnet~4.6 in the run reported
 here; \citealt{anthropic2025claude}), which emits a strictly typed JSON
 timeline of discoveries --- each with year, finding, method, journal,
 two-axis confidence (method tier $\times$ evidence preponderance), and
@@ -132,7 +132,7 @@ supporting PMIDs. Genes returning zero discoveries from a non-empty corpus
 are re-run synchronously with a relaxed prompt that admits
 loss-of-function phenotypes alongside biochemical proof.
 \emph{Stage~2 (synthesis)} feeds the timeline \emph{alone} to a larger
-model (Claude Opus~4.5), which emits a declarative \texttt{open\_model}
+model (Claude Opus~4.6), which emits a declarative \texttt{open\_model}
 paragraph, a per-decision \texttt{teleology} block with explicit gaps,
 and a structured \texttt{mechanism\_profile} mapping the gene onto
 controlled vocabularies for molecular activity, localization, pathway,
@@ -190,7 +190,7 @@ orchestrator is \texttt{scripts/run\_round2.py}.
     function-field length and Affinage \texttt{open\_model} length, one
     observation per gene; both axes log-scaled. (B) Per-gene comparison;
     each point is one of 19{,}291 annotated genes, dashed line is
-    $y = x$. The shaded tan region (5{,}452 genes, 28.3\% of the
+    $y = x$. The shaded tan region (5{,}485 genes, 28.4\% of the
     genome) marks the coverage gap where UniProt has fewer than 200
     characters of curated function and Affinage produces $\ge$500
     characters of synthesized narrative. The red floor band
@@ -214,11 +214,11 @@ flagged gene (\$1{,}047 total), bringing the genome-amortized cost to
 cite literature from 2020 or later (\cref{app:fig:recency}), indicating
 that the system is surfacing --- not just rehashing --- recent biology.
 
-Of the annotated genes, 5{,}455 (28.3\%) carry an Affinage
+Of the annotated genes, 5{,}485 (28.4\%) carry an Affinage
 \texttt{open\_model} of $\ge$500 characters where UniProt has under 200
 (\cref{fig:length}). The distribution of discoveries per gene is
-long-tailed: 27.0\% of genes accumulate $\ge$20 discoveries each --- the
-well-studied core --- while 18\% return between one and four, where
+long-tailed: 27.1\% of genes accumulate $\ge$20 discoveries each --- the
+well-studied core --- while 14.7\% return between one and four, where
 Stage~2 emits a literature-faithful ``limited mechanism evidence''
 narrative rather than fabricating detail. A red floor band at $y=1$
 (\cref{fig:length}B) marks 1{,}599 genes (8.3\%) that returned zero
@@ -297,14 +297,15 @@ recently deorphaned genes, and a description of the
 A direct cross-tabulation of the 19{,}291 annotated genes against
 UniProt's curated function field \citep{uniprot2023}
 (\cref{fig:concordance}) bounds the resource's behavior against the
-field-standard reference. Joint coverage --- both resources describe
-the gene with substantive content --- accounts for 11{,}345 genes
-(58.8\%). Pure Affinage wins, where UniProt has nothing and Affinage
-produces a $\ge$500-character narrative, account for 1{,}355 genes
-(7.0\%). Affinage upgrades over a sparse UniProt entry
-($<$200 characters) add another 4{,}097 genes (21.2\%). Concordant
-orphans, where both agree the literature is thin, account for 1{,}228
-genes (6.4\%). The cell that warrants direct examination is
+field-standard reference. Joint coverage --- UniProt has $\ge$200
+characters of curated function and Affinage returns at least one
+discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
+Pure Affinage wins, where UniProt has no function entry and Affinage
+produces a discovery-anchored narrative, account for 1{,}770 genes
+(9.2\%). Affinage upgrades over a sparse UniProt entry
+($<$200 characters) add another 4{,}427 genes (22.9\%). Concordant
+orphans, where UniProt is sparse-or-empty and Affinage returns no
+discoveries, account for 1{,}481 genes (7.7\%). The cell that warrants direct examination is
 UniProt-rich ($\ge$200 characters) and Affinage no-discovery:
 \textbf{118 genes (0.61\%)}. The interpretation here matters. Of these
 118, the majority arise from Pass~2 \emph{explicitly refusing} on a
@@ -333,11 +334,12 @@ did not extract. Adding a full-text path through PMC OAI-PMH or a
 paywalled-text service is the most impactful direction for v2.
 
 To surface residual concordance failures after Pass~2 we extended the
-deterministic-rule layer with five output-side rules
+deterministic-rule layer with six output-side rules
 (\cref{app:audit}): \textbf{R4} (alias-collision domination in narrative
 text), \textbf{R5} (species-led narrative opener), \textbf{R6}
 (paralog-symbol opener), \textbf{R7} (alt-product term in narrative
-head), and \textbf{R8} (refusal placeholder against rich UniProt).
+head), \textbf{R8} (refusal placeholder against rich UniProt), and
+\textbf{R9} (narrative-corpus disjointness against gene2pubmed).
 Like R1/R2/R3 these are evaluated on the database alone --- no LLM is
 invoked --- so flag assignments are reproducible by re-running
 \texttt{scripts/detect\_audit\_flags.py}. The detector flags
@@ -363,7 +365,7 @@ genome-scale orchestrator, the structural-QC rules
 released with the paper. Pass~1 executed 2026-04-28/29 against the
 HGNC 2026-04 protein-coding snapshot; Pass~2 executed 2026-05-06; both
 are reproducible with the released code under the same gene list and
-model identifiers (Sonnet 4.5, Opus 4.5).
+model identifiers (Sonnet 4.6, Opus 4.6).
 
 \bibliography{affinage}
 \bibliographystyle{icml2026}
@@ -435,8 +437,8 @@ partner, and PTM detail accumulated in mechanism papers since.
 \section{Ten ``UniProt empty'' wins}\label{app:wins}
 %==============================================================
 
-Drawn from the 1{,}848 genes whose UniProt curated function field is
-empty and for which Affinage produced a substantive narrative
+Drawn from the 1{,}770 genes whose UniProt curated function field is
+empty and for which Affinage produced a discovery-anchored narrative
 (\cref{fig:concordance}, green-bordered cell), ranked by combined
 length and recent-discovery score. Each summary is faithful to the
 PMID-anchored \texttt{open\_model}; for brevity we cite a representative
@@ -614,9 +616,10 @@ resolved and open questions with the papers attached --- and we expect it
 to be useful both for graduate training and for prioritization of
 mechanistic experiments. The \texttt{mechanism\_profile}
 (\cref{app:fig:activity}) places each gene on controlled vocabularies:
-17{,}065 of 19{,}291 genes (88.5\%) carry at least one molecular-activity
-term; the median gene has five named partners and at least one
-localization term. The vocabulary is GO-derived
+17{,}065 of 19{,}291 genes (88.5\%) carry at least one structured term
+across the molecular-activity, localization, or pathway axes; the
+median gene has six named partners and at least one localization
+term. The vocabulary is GO-derived
 \citep{ashburner2000go,go2023} where appropriate but admits free-text
 where GO is too coarse, e.g.\ for specific kinase or E3-ligase activities.
 Genome-scale exploration of this layer --- clustering deorphans by
@@ -708,16 +711,16 @@ intervention.
 \section{Operating cost and incremental maintenance}\label{app:cost}
 %==============================================================
 
-The 2026-04-29 Pass~1 run used Claude Sonnet~4.5 in Stage~1 (1.4~B
-input plus 195~M output tokens, \$1{,}146) and Claude Opus~4.5 in
-Stage~2 (1.0~B input plus 123~M output tokens, \$2{,}741) at
+The 2026-04-29 Pass~1 run used Claude Sonnet~4.6 in Stage~1 (442~M
+input plus 64~M output tokens, \$1{,}146) and Claude Opus~4.6 in
+Stage~2 (123~M input plus 48~M output tokens, \$2{,}741) at
 Anthropic batch rates (50\% of on-demand;
 \citealt{anthropic2025claude}). The synthesis stage dominates spend
 ($\sim$70\%); per-gene cost scales with corpus richness, with the
 p95 Pass-1 gene at \$0.41. The 2026-05-06 Pass~2 added \$1{,}047.27
 across 6{,}049 flagged genes (\$0.173 per flagged gene), recovering
 4{,}450 narratives at \$0.235 per recovered narrative. The
-output-side concordance detector (R4--R8, \cref{app:audit}) is
+output-side concordance detector (R4--R9, \cref{app:audit}) is
 regex-only and adds no API spend; it runs in $\sim$30~seconds against
 the read-only database. Total LLM spend: \$4{,}934
 (\$0.256/gene amortized).
@@ -755,11 +758,11 @@ small fraction of genes with genuinely new mechanism literature.
       & R1$\cup$R2$\cup$R3-flagged genes whose Pass~1 corpus was structurally suspect; augmented title$\cup$gene2pubmed corpus + identity-anchored prompt produced a clean narrative.\\
     Pass~2 explicit refusal & 1{,}599 (8.3\%)
       & Flagged genes for which the augmented corpus also lacked on-target mechanism literature; Pass~2 overwrote the Pass~1 narrative with a refusal rather than retain a hallucination.\\
-    Output-side concordance flags (R4--R8) & 199 (1.03\%)
-      & Deterministic post-pass detector (\cref{app:audit}): 17 tier-1 (paralog opener / alias-collision domination), 134 tier-2 (refusal with rich UniProt), 48 tier-3 (alt-product narrative). Reproducible from \texttt{affinage.db} alone.\\
+    Output-side concordance flags (R4--R9) & 199 (1.03\%)
+      & Deterministic post-pass detector (\cref{app:audit}): 17 tier-1 (paralog opener / alias-collision domination / narrative-corpus disjoint), 134 tier-2 (refusal with rich UniProt), 48 tier-3 (alt-product narrative). Reproducible from \texttt{affinage.db} alone.\\
     Hard miss vs.\ UniProt-rich & 118 (0.61\%)
       & UniProt has $\ge 200$~chars of curated function but Affinage returned zero discoveries; majority are Pass~2 explicit refusals on structurally-flagged corpora rather than extraction failures.\\
-    Stage~2 schema-validation failure & 27 (0.14\%)
+    Stage~2 schema-validation failure & 59 (0.31\%)
       & Opus emitted JSON that failed schema validation; the discovery timeline and structured mechanism profile are still saved, only the synthesized narrative is replaced with a placeholder.\\
     Cluster-sentinel exclusion & 3 (0.02\%)
       & The three protocadherin cluster sentinels violate the batch \texttt{custom\_id} regex.\\
@@ -774,11 +777,11 @@ small fraction of genes with genuinely new mechanism literature.
 \end{table}
 
 %==============================================================
-\section{Output-side concordance rules (R4--R8)}\label{app:audit}
+\section{Output-side concordance rules (R4--R9)}\label{app:audit}
 %==============================================================
 
 The structural rules R1/R2/R3 (\cref{sec:pass2}) are evaluated upstream
-of the LLM and gate Pass~2. We complement them with a five-rule
+of the LLM and gate Pass~2. We complement them with a six-rule
 \emph{output-side} layer that scans the synthesized narrative and
 flags concordance failures the two-pass pipeline did not eliminate.
 Like R1--R3, every rule is regex- and SQL-based; no LLM is invoked,
@@ -819,13 +822,22 @@ small whitelist of regex patterns) AND UniProt's curated function
 field has $\ge 200$~characters. Indicates the gene has knowable
 mechanism but Affinage declined to synthesize.
 
+\textbf{R9 (narrative-corpus disjointness)}: \texttt{open\_model}
+cites $\ge 3$~PMIDs but $\le 5\%$ of those PMIDs appear in the gene's
+NCBI-curated gene2pubmed set, conditional on gene2pubmed having
+$\ge 5$~PMIDs. R9 is a mirror of R3 evaluated on the narrative's own
+citations rather than on the [Title] corpus, and corroborates an R4 or
+R6 wrong-gene flag when text-based evidence alone is ambiguous.
+
 \paragraph{Tier assignment.} A gene that fires no rule is not flagged.
-Otherwise we map the firing rule(s) to one of three remediation tiers:
-R4/R6 $\rightarrow$ \emph{tier 1: rewrite}; R7 $\rightarrow$
+Otherwise we map the firing rule(s) to one of four remediation tiers:
+R4/R6/R9 $\rightarrow$ \emph{tier 1: rewrite}; R7 $\rightarrow$
 \emph{tier 3: alt-product}; R8 $\rightarrow$ \emph{tier 2: rerun};
-R5 alone $\rightarrow$ \emph{tier 5: cross-species}. R7 takes
-priority over R5/R6 when multiple rules fire on the same gene
-because alt-product is the more actionable signal.
+R5 alone $\rightarrow$ \emph{tier 5: cross-species} (no genes in the
+2026-04 run). R7 takes priority over R5/R6 when multiple rules fire on
+the same gene because alt-product is the more actionable signal; R9
+alone is treated as too noisy and only confirms a tier-1 classification
+when it co-fires with R4 or R6.
 
 \begin{table}[h]
   \caption{\textbf{Output-side concordance flags across 19{,}291 genes.}}
@@ -839,9 +851,10 @@ because alt-product is the more actionable signal.
     \toprule
     \textbf{Tier} & \textbf{Rule(s)} & \textbf{Action} & \textbf{Genes}\\
     \midrule
-    1 & R4, R6  & rewrite (wrong gene)               & 17\\
+    1 & R4, R6, R9 & rewrite (wrong gene)            & 17\\
     2 & R8      & rerun (refusal w/ rich UniProt)    & 134\\
     3 & R7      & flag (alt-product narrative)       & 48\\
+    5 & R5 alone & cross-species (defensible)        & 0\\
     \midrule
     \multicolumn{3}{l}{\textbf{Total flagged}} & \textbf{199 (1.03\%)}\\
     \bottomrule
@@ -884,10 +897,10 @@ prediction.
 %==============================================================
 
 Three genome-scale derivatives fall out of the run that we expect to be
-independently useful. The mechanism profile contains roughly 82{,}700
+independently useful. The mechanism profile contains 82{,}684
 named partner mentions across 15{,}698 genes (a partner-graph;
-\cref{app:graph}), median five partners per
-gene), constituting a large LLM-extracted interactome view that --- being
+\cref{app:graph}), median six partners per partner-having gene,
+constituting a large LLM-extracted interactome view that --- being
 PMID-anchored --- is auditable in a way that string-matched co-mention
 networks are not. The teleology \texttt{gaps} field, expressed across all
 178{,}710 entries, forms a structured ``what is unknown'' corpus per

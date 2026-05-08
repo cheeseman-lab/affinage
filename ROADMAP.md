@@ -2,45 +2,119 @@
 
 Last updated: 2026-05-07.
 
-The pipeline, the data, and the paper draft are done. Before
-submission we have one more pass on the public surface (UI tonal
-redesign + surface the flagged-gene list + polish the graph viewer),
-then a paper read-through, then the manual submission ceremony.
+**ICML GenBio 2026 short-paper submission deadline: 2026-05-08 AoE
+(tomorrow).** Pipeline, data, and paper draft are done; the remaining
+pre-submission work is a UI tonal pass, a paper writing pass
+(workshop-fit reshaping — see below), and the manual submission
+ceremony.
 
 ---
 
 ## Pre-submission punch list — ordered
 
-1. **UI tonal redesign** — current state reads as half-finished
-   (the previous iteration was over-decorated, this one over-corrected
-   into bare). Target: cleaner, scientifically grounded, no editorial
-   affectations. Pass driven by:
-   - A standalone spec at `web/UI_REDESIGN.md` (next step) that
-     describes the intended look + per-page behaviour without
-     prescribing CSS tokens.
-   - The `/frontend-design:frontend-design` tool consumes that spec
-     and produces the UI implementation.
+1. **UI tonal redesign** — IN PROGRESS in a parallel session. Current
+   state reads as half-finished (the previous iteration was
+   over-decorated, this one over-corrected into bare). Target: cleaner,
+   scientifically grounded, no editorial affectations. Driven by the
+   approved spec at `web/UI_REDESIGN.md`; `/frontend-design:frontend-design`
+   consumes that spec and produces the UI implementation.
 
-2. **Flagged-gene index page** — the deterministic R4–R9 detector
-   flags 199 narratives; right now they only surface as a banner on
-   the per-gene page. Add an indexed view (sortable by tier / rule /
-   UniProt-band) so a reader can browse the full flagged set rather
-   than discovering it gene-by-gene.
+2. **Paper read-through** — split into two halves.
+   - **(a) Numbers pass — DONE 2026-05-07.** Every quantitative claim
+     re-verified against `results/affinage.db` (post-Pass-2 state) and
+     the regenerated `paper/fig*.png`; ~21 fixes applied to
+     `paper/icml2026/affinage.tex` (model versions, Stage 1/2 token
+     totals, fig-1 tan-region count, 1..4-discovery bucket, the entire
+     §Concordance binning, App.wins lede, R9 documentation, audit-flag
+     tier table, schema-fail count, partner-mention exact total).
+   - **(b) Writing pass — TODO, Operon.** Hand-off via the
+     Workshop-fit reshaping section below. Numbers are now stable; the
+     writing pass should not touch quantitative claims.
 
-3. **Literature-graph viewer polish** — `/graph/{symbol}` works but
-   feels rough: layout twitches between cose-bilkent and concentric;
-   2-hop view easily produces a hairball; node labels overlap at
-   small zoom. Pass: better default layout for typical neighbourhood
-   sizes, label collision avoidance, smaller-default 1-hop.
-
-4. **Paper read-through end to end** — once the live viewer reads
-   well, do a final read of `paper/icml2026/affinage.tex` to catch
-   stale numbers and tonal residue from earlier iterations.
-
-5. **Submission ceremony** (manual, user-driven, ~30 min total):
+3. **Submission ceremony** (manual, user-driven, ~30 min total):
    - **Zenodo DOI on `results/affinage.db`** → paste into paper, rebuild PDF.
    - **GitHub release tag** `v1.0-icml` on `cheeseman-lab/affinage`.
-   - **ICML GenBio portal upload** — anonymization + page-count check.
+   - **ICML GenBio portal upload** — anonymization + page-count check
+     (currently 12 PDF pages, body ends mid-page-3, well under 4-page
+     short-paper budget; submission-mode `\usepackage{icml2026}` already
+     anonymizes the cover to `Anonymous Authors`).
+
+### Descoped / deferred to post-submission
+
+- **Flagged-gene index page.** Per `web/UI_REDESIGN.md` §4.3, flagged
+  genes surface only via the per-gene chip + banner; no separate
+  `/flagged` route.
+- **Literature-graph viewer polish.** Per `web/UI_REDESIGN.md` §4.4,
+  out of scope for this UI pass; only the cose-bilkent → built-in cose
+  layout-extension fix is folded in.
+
+---
+
+## Workshop-fit reshaping (open decision before edit pass)
+
+The ICML 2026 GenBio workshop (submission deadline 2026-05-08 AoE) is
+framed around **two paradigms — Generative AI and Agentic AI — and
+explicitly asks how they relate**. The current draft never uses the
+words "agent" or "agentic"; it reads as a static-pipeline resource
+paper. Affinage is in fact an agentic system (multi-stage tool-using
+LLM workflow with a deterministic self-correction gate and an
+LLM-judge-free evaluation layer), but that framing is not surfaced.
+The numbers, methods, case study, and concordance analysis do not need
+to change.
+
+**Listed workshop topics that map cleanly onto Affinage as already
+built:**
+
+- *Agent-based systems for hypothesis generation, experimental
+  planning, and closed-loop wet-lab integration* — Stage 0 corpus
+  assembly + Stage 1 keep/exclude classifier + Stage 2 identity-anchored
+  synthesis + R1∪R2∪R3-gated Pass 2 retry is a closed-loop agentic
+  workflow on the literature side, with the live MCP server already
+  exposing per-gene narratives to downstream agents.
+- *Benchmarks and evaluation frameworks for autonomous scientific
+  systems* — R1–R3 (structural QC) and R4–R8 (output-side concordance)
+  are an LLM-judge-free, fully reproducible evaluation framework for
+  an LLM scientific agent. This is the strongest topic-fit and is
+  currently buried as "audit rules."
+- *Human-AI collaboration paradigms in biological research* — the
+  audit-flag banner on the live viewer is a concrete human-AI
+  collaboration affordance: the agent surfaces its own flagged outputs
+  to the human reader rather than silently dropping them.
+
+**Workshop framing questions the paper could answer in a sentence
+each, currently doesn't:**
+
+- *In what biological problems is agentic AI necessary?* — Pass 2 is
+  the answer: agent corpus assembly is fragile under symbol collisions
+  (CDPF1 / p21); the agent + deterministic gate + augmented retry is
+  what closes the 247 → 118 hard-miss gap.
+- *How should we evaluate AI agents that participate in biological
+  discovery?* — R1–R8: deterministic, regex+SQL, zero LLM in the
+  evidentiary chain, reproducible from `affinage.db`.
+- *What is the role of human scientists in an era of AI-driven
+  hypothesis generation?* — the audit-flag banner answer above.
+
+**Edit scope to add this framing without breaking the read-through
+or the page budget** (estimate +200–300 words, removable from existing
+descriptive text):
+
+- **Title:** add an agentic angle (working option:
+  *"Affinage: An Agentic LLM Pipeline for Genome-Scale, Mechanism-Grounded
+  Gene Annotation with a Deterministic Evaluation Layer"*).
+- **Abstract:** one sentence framing the system as agentic and one
+  sentence framing R1–R8 as the evaluation layer.
+- **Introduction:** one paragraph positioning against agentic AI for
+  scientific discovery; cite the workshop framing questions in
+  passing.
+- **§Pass 2 (Methods):** one sentence reframing the structural gate
+  as an agentic self-correction loop.
+- **§Limitations:** rename / reframe the R4–R8 paragraph as an
+  *evaluation framework* contribution rather than an audit afterthought.
+- **§Conclusion (new, ~3 sentences):** answer the three workshop
+  framing questions explicitly.
+
+What we explicitly will *not* do in this pass: rewrite methods,
+re-run any data, change figures, or expand beyond 4 body pages.
 
 ---
 
