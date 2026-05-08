@@ -15,164 +15,136 @@
   .map-summary strong { color: var(--ink); font-weight: 600; }
 
   .meta-cy {
-    width: 100%; height: 580px;
+    width: 100%; height: 600px;
     background: var(--paper);
     border: 1px solid var(--rule-soft); border-radius: 4px;
-    margin-bottom: 1rem;
+    margin-bottom: 0.6rem;
+    position: relative;
   }
+
   .map-help {
     margin: 0 0 1.25rem;
     font-size: 0.82rem; color: var(--ink-3); line-height: 1.5;
   }
   .map-help strong { color: var(--ink); font-weight: 600; }
 
-  .map-foot {
-    margin: 0 0 2rem; font-size: 0.85rem; color: var(--ink-3);
-    line-height: 1.55; max-width: 70ch;
+  /* Compartment legend — color key mapping the dot palette to GO CC buckets. */
+  .map-legend {
+    display: flex; flex-wrap: wrap; gap: 0.4rem 1rem;
+    align-items: center;
+    margin: 0.7rem 0 1.5rem;
+    font-size: 0.78rem; color: var(--ink-2);
   }
-  .map-foot a { color: var(--violet); }
+  .map-legend .lk {
+    font-family: var(--mono); font-size: 0.62rem;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--ink-3); margin-right: 0.5rem;
+  }
+  .map-legend-item {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 0.8rem;
+  }
+  .map-legend-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 1px solid rgba(11, 1, 51, 0.3);
+  }
 
-  /* Cluster directory list — flat clickable rows that open the modal. */
-  .cluster-list {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-    gap: 0.5rem;
-    margin-top: 1rem;
-  }
-  .cluster-card {
-    display: flex; flex-direction: column; gap: 0.35rem;
-    padding: 0.7rem 0.9rem;
-    border: 1px solid var(--rule-soft);
-    border-left: 3px solid transparent;
-    border-radius: 3px;
+  /* Selected-community panel — shows below the canvas after a click. */
+  .map-selected {
+    margin: 0 0 1.25rem;
+    padding: 0.95rem 1.1rem;
     background: var(--paper);
-    cursor: pointer; text-align: left;
-    font-family: inherit;
-    transition: border-color 0.12s, background 0.12s;
+    border: 1px solid var(--rule-soft);
+    border-left: 3px solid var(--violet);
+    border-radius: 0 4px 4px 0;
+    display: none;
   }
-  .cluster-card:hover {
-    background: var(--paper-2);
-    border-color: var(--violet);
-  }
-  .cluster-card:focus-visible {
-    outline: 2px solid var(--violet); outline-offset: 1px;
-  }
-  .cc-head {
-    display: flex; align-items: baseline; gap: 0.6rem;
+  .map-selected.open { display: block; }
+  .ms-head {
+    display: flex; align-items: baseline; gap: 0.7rem;
     flex-wrap: wrap;
+    margin-bottom: 0.5rem;
   }
-  .cc-id {
-    font-family: var(--mono); font-size: 0.66rem;
+  .ms-id {
+    font-family: var(--mono); font-size: 0.7rem;
     color: var(--ink-4); font-weight: 600;
   }
-  .cc-central {
-    font-family: var(--mono); font-weight: 600; font-size: 0.92rem;
-    color: var(--ink); letter-spacing: -0.005em;
+  .ms-central {
+    font-family: var(--mono); font-weight: 700; font-size: 1.05rem;
+    color: var(--ink);
   }
-  .cc-size {
+  .ms-size {
+    font-family: var(--mono); font-size: 0.76rem; color: var(--ink-3);
+  }
+  .ms-reset {
     margin-left: auto;
-    font-family: var(--mono); font-size: 0.7rem; color: var(--ink-3);
+    background: none; border: 0; padding: 0.25rem 0.55rem;
+    color: var(--ink-3); cursor: pointer;
+    font-family: var(--mono); font-size: 0.72rem;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
   }
-  .cc-tags {
-    display: flex; flex-wrap: wrap; gap: 0.25rem;
-    font-size: 0.74rem;
+  .ms-reset:hover { color: var(--ink); border-color: var(--ink); }
+  .ms-meta {
+    display: grid; grid-template-columns: 110px 1fr;
+    gap: 0.35rem 1rem; font-size: 0.85rem; color: var(--ink-2);
+    margin-bottom: 0.65rem;
   }
-  .cc-tag {
+  .ms-meta dt {
+    font-family: var(--mono); font-size: 0.62rem;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--ink-3); align-self: center;
+  }
+  .ms-meta dd { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; }
+  .ms-tag {
     padding: 0.08rem 0.4rem;
     background: var(--paper-2);
     border: 1px solid var(--rule-soft);
     border-radius: 2px;
     color: var(--ink-2);
+    font-size: 0.78rem;
   }
-
-  /* Modal overlay: full-viewport backdrop with a centered card. Hidden
-     by default; .open class flips display + transitions. ESC + backdrop
-     click + the X button all close. */
-  .map-modal {
-    position: fixed; inset: 0;
-    background: rgba(11, 1, 51, 0.55);
-    display: none;
-    align-items: center; justify-content: center;
-    z-index: 100;
-    padding: 2rem var(--gutter);
+  .ms-neighbors {
+    margin-top: 0.45rem;
+    display: flex; flex-wrap: wrap; gap: 0.35rem;
+    font-size: 0.78rem;
   }
-  .map-modal.open { display: flex; }
-  .modal-card {
-    background: var(--paper);
-    border-radius: 6px;
-    box-shadow: 0 24px 60px -16px rgba(11, 1, 51, 0.45);
-    width: 100%;
-    max-width: 920px;
-    max-height: calc(100vh - 4rem);
-    display: flex; flex-direction: column;
-    overflow: hidden;
-  }
-  .modal-head {
-    display: flex; align-items: baseline; gap: 1rem;
-    padding: 1rem 1.2rem 0.85rem;
-    border-bottom: 1px solid var(--rule-soft);
-  }
-  .modal-id {
-    font-family: var(--mono); font-size: 0.7rem;
-    color: var(--ink-4); font-weight: 600;
-  }
-  .modal-central {
-    font-family: var(--mono); font-weight: 600; font-size: 1.05rem;
-    color: var(--ink);
-  }
-  .modal-size {
-    font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3);
-  }
-  .modal-close {
-    margin-left: auto;
-    background: none; border: 0; padding: 0.25rem 0.5rem;
-    font-family: var(--sans); font-size: 1.4rem; color: var(--ink-3);
-    cursor: pointer; line-height: 1;
-  }
-  .modal-close:hover { color: var(--violet); }
-  .modal-body {
-    padding: 0.85rem 1.2rem 1.2rem;
-    overflow-y: auto;
-  }
-  .modal-meta {
-    display: grid; grid-template-columns: 110px 1fr;
-    gap: 0.4rem 1rem; font-size: 0.85rem; color: var(--ink-2);
-    margin-bottom: 0.85rem;
-  }
-  .modal-meta dt {
+  .ms-neighbors-label {
     font-family: var(--mono); font-size: 0.62rem;
     text-transform: uppercase; letter-spacing: 0.1em;
     color: var(--ink-3); align-self: center;
+    margin-right: 0.3rem;
   }
-  .modal-meta dd { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; }
-  .modal-meta dd .cc-tag .n {
-    font-family: var(--mono); font-size: 0.62rem;
-    color: var(--ink-3); margin-left: 0.3rem;
-  }
-  .modal-cy {
-    width: 100%; height: 480px;
-    background: var(--paper);
-    border: 1px solid var(--rule-soft);
+  .ms-neighbor {
+    background: var(--violet-bg);
+    color: var(--violet-deep);
+    border: 1px solid var(--violet-bg-2);
+    padding: 0.1rem 0.45rem;
     border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    cursor: pointer;
   }
-  .modal-loading {
-    height: 480px; display: flex; align-items: center; justify-content: center;
-    color: var(--ink-3); font-style: italic; font-size: 0.9rem;
+  .ms-neighbor:hover {
+    background: var(--violet);
+    color: var(--paper);
   }
-  .modal-trunc {
-    margin: 0 0 0.7rem;
-    padding: 0.45rem 0.7rem;
-    background: var(--amber-bg);
-    border-left: 2px solid var(--amber);
-    border-radius: 0 3px 3px 0;
-    font-size: 0.8rem; color: var(--ink-2);
-  }
-  .modal-trunc strong { color: var(--amber-text); }
-  .modal-foot {
+  .ms-foot {
     margin-top: 0.7rem;
-    font-family: var(--mono); font-size: 0.74rem; color: var(--ink-3);
+    font-size: 0.85rem; color: var(--ink-2);
   }
-  .modal-foot strong { color: var(--ink); font-weight: 600; }
-  .modal-foot a { color: var(--violet); }
+  .ms-foot a { color: var(--violet); }
+
+  .map-foot {
+    margin: 0 0 1rem; font-size: 0.82rem; color: var(--ink-3);
+    line-height: 1.55; max-width: 70ch;
+  }
+  .map-foot a { color: var(--violet); }
+  .map-foot code {
+    background: var(--paper-2); padding: 0.04em 0.3em;
+    border-radius: 2px; color: var(--violet);
+  }
 </style>
 {% endblock %}
 
@@ -183,112 +155,122 @@
     <h1 class="page-h1">Map</h1>
     <p class="page-lede">
       A genome-wide view of the Affinage partner graph, partitioned into
-      communities by Louvain. Each node is a community of tightly-connected
-      genes; edges are weighted by partner + complex co-occurrence between
-      communities. Click a community to drill in.
+      communities by Louvain. Each dot is a community of ~30 genes (median);
+      edges show inter-community partner traffic. Click a dot to zoom in
+      and see what it connects to.
     </p>
   </header>
 
   <section class="map-summary">
-    <span><strong>{{ "{:,}".format(summary.n_nodes) }}</strong> genes</span>
-    <span><strong>{{ "{:,}".format(summary.n_edges) }}</strong> edges</span>
+    <span><strong>{{ "{:,}".format(summary.n_nodes) }}</strong> genes total</span>
+    <span><strong>{{ "{:,}".format(summary.covered) }}</strong> assigned to a community ({{ "%.1f%%"|format(summary.covered / summary.n_nodes * 100) }})</span>
     <span><strong>{{ summary.n_clusters }}</strong> communities</span>
-    <span><strong>{{ "{:,}".format(summary.covered) }}</strong> covered ({{ "%.1f%%"|format(summary.covered / summary.n_nodes * 100) }})</span>
     <span>modularity <strong>Q = {{ "%.3f"|format(summary.modularity) }}</strong></span>
   </section>
 
   <p class="map-help">
-    <strong>How to read this:</strong> each dot is a community of ≤ 50 genes
-    (median 29). Color groups sub-clusters of the same first-pass Louvain
-    community. Edges show inter-community partner traffic, top-3 strongest
-    per community kept. Click a dot or a card below to inspect a community's
-    members.
+    <strong>How to read this:</strong> each dot is a community of tightly-connected
+    genes; the label is its highest-degree member. Color marks the community's
+    primary subcellular compartment (legend below). Edges are the top-3 strongest
+    inter-community partner connections. Click a community to focus it; click
+    empty space to reset.
   </p>
+
+  <div class="map-legend" id="map-legend"></div>
 
   <div class="meta-cy" id="meta-cy" role="img" aria-label="Genome-wide community meta-graph"></div>
 
+  <div class="map-selected" id="map-selected">
+    <div class="ms-head">
+      <span class="ms-id" id="ms-id"></span>
+      <span class="ms-central" id="ms-central"></span>
+      <span class="ms-size" id="ms-size"></span>
+      <button class="ms-reset" id="ms-reset" aria-label="Reset view">reset</button>
+    </div>
+    <dl class="ms-meta" id="ms-meta"></dl>
+    <div class="ms-neighbors" id="ms-neighbors"></div>
+    <p class="ms-foot" id="ms-foot"></p>
+  </div>
+
   <p class="map-foot">
-    Edges are the union of (a) partner mentions Opus extracted in each gene's
-    <code>mechanism_profile</code> and (b) shared complex membership materialized
-    as a clique. Source for this view: <code>scripts/build_clusters.py</code>.
+    Edges are the union of partner mentions Opus extracted in each gene's
+    <code>mechanism_profile</code> and shared complex membership materialized
+    as a clique. Source: <code>scripts/build_clusters.py</code>. Map shows
+    {{ summary.n_in_map }} of {{ summary.n_clusters }} communities;
+    {{ summary.n_isolated }} fully-isolated micro-communities are skipped
+    because they have zero inter-cluster partner traffic.
   </p>
 
-  <h2 class="about-section-h" style="margin-top: 1.5rem;">Communities</h2>
-
-  <div class="cluster-list">
-    {% for c in clusters %}
-    <button class="cluster-card" data-cluster-id="{{ c.id }}" type="button">
-      <div class="cc-head">
-        <span class="cc-id">#{{ c.id }}</span>
-        <span class="cc-central">{{ c.central }}</span>
-        <span class="cc-size">{{ c.size }} genes</span>
-      </div>
-      <div class="cc-tags">
-        {% for t in c.top_activity[:1] %}<span class="cc-tag">{{ t.label }}</span>{% endfor %}
-        {% for t in c.top_localization[:1] %}<span class="cc-tag">{{ t.label }}</span>{% endfor %}
-        {% for t in c.top_pathway[:1] %}<span class="cc-tag">{{ t.label }}</span>{% endfor %}
-      </div>
-    </button>
-    {% endfor %}
-  </div>
-
 </main>
-
-<div class="map-modal" id="cluster-modal" role="dialog" aria-modal="true" aria-labelledby="modal-central">
-  <div class="modal-card" role="document">
-    <header class="modal-head">
-      <span class="modal-id" id="modal-id"></span>
-      <span class="modal-central" id="modal-central"></span>
-      <span class="modal-size" id="modal-size"></span>
-      <button class="modal-close" id="modal-close" aria-label="Close">×</button>
-    </header>
-    <div class="modal-body">
-      <div id="modal-trunc-slot"></div>
-      <dl class="modal-meta" id="modal-meta"></dl>
-      <div class="modal-cy" id="modal-cy">
-        <div class="modal-loading">loading subgraph…</div>
-      </div>
-      <div class="modal-foot" id="modal-foot"></div>
-    </div>
-  </div>
-</div>
 {% endblock %}
 
 {% block scripts %}
 <script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
 <script>
 (function() {
-  // Color palette grouping sub-clusters of the same top-level Louvain
-  // community visually.
-  const palette = [
-    '#3704FF', '#5F36FF', '#8768FF', '#160266',
-    '#2F6B45', '#A33A2E', '#A07A1F', '#2C3E66',
-  ];
+  // Subcellular-compartment palette (matches the api._loc_category buckets).
+  const LOC_PALETTE = {
+    'nuclear':       { color: '#3704FF', label: 'Nuclear'        },
+    'cytosol':       { color: '#2F6B45', label: 'Cytosolic'      },
+    'membrane':      { color: '#A33A2E', label: 'Plasma membrane'},
+    'extracellular': { color: '#A07A1F', label: 'Extracellular'  },
+    'mitochondrion': { color: '#D86B2C', label: 'Mitochondrial'  },
+    'secretory':     { color: '#2C3E66', label: 'Secretory · ER · Golgi · vesicle' },
+    'cytoskeleton':  { color: '#6F4FA0', label: 'Cytoskeleton · cilium' },
+    'other':         { color: '#8A8693', label: 'Other / unclassified' },
+  };
+
+  // Render the legend.
+  const legendEl = document.getElementById('map-legend');
+  legendEl.innerHTML =
+    '<span class="lk">Color = compartment</span>' +
+    Object.entries(LOC_PALETTE).map(([k, v]) =>
+      `<span class="map-legend-item"><span class="map-legend-dot" style="background:${v.color};"></span>${v.label}</span>`
+    ).join('');
+
   const escapeHtml = s => String(s||'').replace(/[&<>"']/g, c =>
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  // --------- Meta-graph (cluster of clusters) ----------
+  // Selected-panel DOM hooks.
+  const panel = document.getElementById('map-selected');
+  const psId = document.getElementById('ms-id');
+  const psCentral = document.getElementById('ms-central');
+  const psSize = document.getElementById('ms-size');
+  const psMeta = document.getElementById('ms-meta');
+  const psNeighbors = document.getElementById('ms-neighbors');
+  const psFoot = document.getElementById('ms-foot');
+  const psReset = document.getElementById('ms-reset');
+
+  let cy = null;
+  let nodesById = {};
+  let neighborsById = {};
+
   fetch('/api/clusters')
     .then(r => r.json())
     .then(p => {
       const sizeMin = Math.min(...p.nodes.map(n => n.size));
       const sizeMax = Math.max(...p.nodes.map(n => n.size));
-      // Tighten visual size variance so mega- and mini-clusters read as
-      // comparable points on the map.
       const scale = s => 14 + 28 * Math.sqrt((s - sizeMin) / Math.max(1, sizeMax - sizeMin));
       const wMax = Math.max(...p.edges.map(e => e.w), 1);
-      const parents = [...new Set(p.nodes.map(n => n.parent_id))].sort((a,b)=>a-b);
-      const colorOf = pid => palette[parents.indexOf(pid) % palette.length];
 
-      cytoscape({
+      // Index nodes for the click handler.
+      p.nodes.forEach(n => nodesById[n.id] = n);
+      p.edges.forEach(e => {
+        (neighborsById[e.a] = neighborsById[e.a] || []).push(e.b);
+        (neighborsById[e.b] = neighborsById[e.b] || []).push(e.a);
+      });
+
+      cy = cytoscape({
         container: document.getElementById('meta-cy'),
         elements: {
           nodes: p.nodes.map(n => ({
             data: {
               id: 'c' + n.id,
+              cid: n.id,
               label: n.central,
               size: scale(n.size),
-              color: colorOf(n.parent_id),
+              color: (LOC_PALETTE[n.loc_category] || LOC_PALETTE.other).color,
+              loc: n.loc_category,
             },
             position: { x: n.x, y: n.y },
           })),
@@ -296,7 +278,7 @@
             data: {
               id: 'me' + i,
               source: 'c' + e.a, target: 'c' + e.b,
-              w_norm: 0.4 + 2.6 * (e.w / wMax),
+              w_norm: 0.7 + 3.0 * (e.w / wMax),
             }
           })),
         },
@@ -318,16 +300,8 @@
               'text-outline-width': 2,
               'border-width': 1,
               'border-color': '#160266',
-              'border-opacity': 0.4,
+              'border-opacity': 0.45,
               'min-zoomed-font-size': 11,
-            }
-          },
-          {
-            selector: 'node:active, node:selected',
-            style: {
-              'border-width': 2.5,
-              'border-color': '#160266',
-              'border-opacity': 1,
             }
           },
           {
@@ -336,165 +310,127 @@
               'curve-style': 'haystack',
               'haystack-radius': 0,
               'width': 'data(w_norm)',
-              'line-color': '#C7C2D2',
-              'opacity': 0.32,
+              'line-color': '#9B95B0',
+              'opacity': 0.55,
+            }
+          },
+          {
+            selector: '.dim',
+            style: { 'opacity': 0.12 }
+          },
+          {
+            selector: 'node.focus',
+            style: {
+              'border-width': 3,
+              'border-color': 'data(color)',
+              'border-opacity': 1,
+              'overlay-color': 'data(color)',
+              'overlay-opacity': 0.15,
+              'overlay-padding': 4,
+              'z-index': 10,
+              'font-size': 12,
+              'font-weight': 700,
+              'min-zoomed-font-size': 0,
+            }
+          },
+          {
+            selector: 'node.neighbor',
+            style: {
+              'border-width': 1.6,
+              'border-color': '#160266',
+              'border-opacity': 0.85,
+              'z-index': 5,
+              'min-zoomed-font-size': 0,
+              'font-size': 10,
+            }
+          },
+          {
+            selector: 'edge.focus',
+            style: {
+              'line-color': '#3704FF',
+              'opacity': 0.85,
+              'width': 2.4,
+              'z-index': 8,
             }
           },
         ],
         layout: { name: 'preset', fit: true, padding: 40 },
         wheelSensitivity: 0.25,
         minZoom: 0.25,
-        maxZoom: 4,
-      }).on('tap', 'node', evt => {
-        const id = evt.target.data('id').slice(1);
-        openCluster(parseInt(id, 10));
+        maxZoom: 6,
       });
+
+      cy.on('tap', 'node', evt => focusCluster(evt.target.data('cid')));
+      cy.on('tap', evt => { if (evt.target === cy) resetView(); });
     })
     .catch(err => {
       document.getElementById('meta-cy').textContent = 'Failed to load: ' + err.message;
     });
 
-  // --------- Modal drill-in ----------
-  const modal = document.getElementById('cluster-modal');
-  const modalId = document.getElementById('modal-id');
-  const modalCentral = document.getElementById('modal-central');
-  const modalSize = document.getElementById('modal-size');
-  const modalMeta = document.getElementById('modal-meta');
-  const modalCy = document.getElementById('modal-cy');
-  const modalTruncSlot = document.getElementById('modal-trunc-slot');
-  const modalFoot = document.getElementById('modal-foot');
-  const modalClose = document.getElementById('modal-close');
-  let currentCid = null;
+  function focusCluster(cid) {
+    if (!cy) return;
+    const n = nodesById[cid];
+    if (!n) return;
 
-  function openCluster(cid) {
-    if (cid === currentCid && modal.classList.contains('open')) return;
-    currentCid = cid;
-    modal.classList.add('open');
-    document.body.style.overflow = 'hidden';
-    modalId.textContent = '#' + cid;
-    modalCentral.textContent = '…';
-    modalSize.textContent = '';
-    modalMeta.innerHTML = '';
-    modalTruncSlot.innerHTML = '';
-    modalFoot.innerHTML = '';
-    modalCy.innerHTML = '<div class="modal-loading">loading subgraph…</div>';
+    cy.elements().removeClass('focus neighbor dim');
+    const node = cy.getElementById('c' + cid);
+    const edges = node.connectedEdges();
+    const neighbors = node.neighborhood('node');
 
-    fetch('/api/cluster/' + cid)
-      .then(r => r.json())
-      .then(p => {
-        if (cid !== currentCid) return; // user clicked another while loading
-        modalCentral.textContent = p.central;
-        modalSize.textContent = p.size + ' genes';
-        const tagRow = (label, items, n3 = 3) => {
-          if (!items || !items.length) return '';
-          const chips = items.slice(0, n3).map(t =>
-            `<span class="cc-tag">${escapeHtml(t.label)}<span class="n">${t.n}</span></span>`
-          ).join('');
-          return `<dt>${label}</dt><dd>${chips}</dd>`;
-        };
-        modalMeta.innerHTML =
-          tagRow('Activity', p.top_activity) +
-          tagRow('Localization', p.top_localization) +
-          tagRow('Pathway', p.top_pathway) +
-          tagRow('Complexes', p.top_complexes);
-        modalFoot.innerHTML =
-          `<strong>Central:</strong> ${escapeHtml(p.central)} · ` +
-          `<a href="/gene/${escapeHtml(p.central)}">/gene/${escapeHtml(p.central)}</a> · ` +
-          `<a href="/graph/${escapeHtml(p.central)}">/graph/${escapeHtml(p.central)}</a>`;
-        if (p.truncated) {
-          modalTruncSlot.innerHTML =
-            `<div class="modal-trunc"><strong>Showing the ${p.shown} highest-degree genes</strong> ` +
-            `out of ${p.size} cluster members; the rest exceed the layout cap.</div>`;
-        }
-        modalCy.innerHTML = '';
-        cytoscape({
-          container: modalCy,
-          elements: {
-            nodes: p.nodes.map(n => ({
-              data: {
-                id: n.id, label: n.id,
-                is_central: n.is_central ? 1 : 0,
-              }
-            })),
-            edges: p.edges.map((e, i) => ({
-              data: { id: 'e' + i, source: e.source, target: e.target }
-            })),
-          },
-          style: [
-            {
-              selector: 'node',
-              style: {
-                'background-color': '#5F36FF',
-                'label': 'data(label)',
-                'width': 14, 'height': 14,
-                'font-family': 'JetBrains Mono, monospace',
-                'font-size': 9, 'font-weight': 600,
-                'color': '#0E0A1A',
-                'text-valign': 'bottom', 'text-margin-y': 3,
-                'text-outline-color': '#FBFAFD', 'text-outline-width': 2,
-                'border-width': 1, 'border-color': '#160266',
-                'border-opacity': 0.5,
-              }
-            },
-            {
-              selector: 'node[is_central = 1]',
-              style: {
-                'background-color': '#3704FF',
-                'width': 26, 'height': 26,
-                'font-size': 12, 'font-weight': 700,
-                'border-width': 2.5,
-              }
-            },
-            {
-              selector: 'edge',
-              style: {
-                'curve-style': 'bezier',
-                'width': 1.0,
-                'line-color': '#C7C2D2',
-                'target-arrow-color': '#C7C2D2',
-                'target-arrow-shape': 'triangle',
-                'arrow-scale': 0.6,
-                'opacity': 0.5,
-              }
-            },
-          ],
-          layout: {
-            name: 'cose',
-            animate: false,
-            nodeRepulsion: 4500,
-            idealEdgeLength: 55,
-            gravity: 0.3,
-          },
-          wheelSensitivity: 0.3,
-        }).on('tap', 'node', evt => {
-          window.location.href = '/gene/' + evt.target.data('id');
-        });
-      })
-      .catch(err => {
-        modalCy.innerHTML = '<div class="modal-loading">Failed: ' + escapeHtml(err.message) + '</div>';
-      });
+    cy.elements().addClass('dim');
+    node.removeClass('dim').addClass('focus');
+    edges.removeClass('dim').addClass('focus');
+    neighbors.removeClass('dim').addClass('neighbor');
+
+    cy.fit(node.union(neighbors), 90);
+
+    // Update side panel.
+    psId.textContent = '#' + n.id;
+    psCentral.textContent = n.central;
+    psSize.textContent = n.size + ' genes · ' + (LOC_PALETTE[n.loc_category] || LOC_PALETTE.other).label;
+    const tagRow = (k, items) => {
+      if (!items || !items.length) return '';
+      const chips = items.map(s => `<span class="ms-tag">${escapeHtml(s)}</span>`).join('');
+      return `<dt>${k}</dt><dd>${chips}</dd>`;
+    };
+    psMeta.innerHTML =
+      tagRow('Activity', n.top_activity) +
+      tagRow('Localization', n.top_localization) +
+      tagRow('Pathway', n.top_pathway) +
+      tagRow('Complexes', n.top_complexes);
+
+    // Neighbor chips.
+    const neighborIds = (neighborsById[cid] || []).slice(0, 12);
+    if (neighborIds.length) {
+      psNeighbors.innerHTML =
+        '<span class="ms-neighbors-label">Connects to</span>' +
+        neighborIds.map(nid => {
+          const nb = nodesById[nid];
+          return `<button class="ms-neighbor" data-cid="${nid}">${escapeHtml(nb ? nb.central : '#'+nid)}</button>`;
+        }).join('');
+      psNeighbors.querySelectorAll('button').forEach(b =>
+        b.addEventListener('click', () => focusCluster(parseInt(b.dataset.cid, 10)))
+      );
+    } else {
+      psNeighbors.innerHTML = '';
+    }
+
+    psFoot.innerHTML =
+      `<a href="/gene/${escapeHtml(n.central)}">/gene/${escapeHtml(n.central)}</a> · ` +
+      `<a href="/graph/${escapeHtml(n.central)}">/graph/${escapeHtml(n.central)}</a>`;
+    panel.classList.add('open');
   }
 
-  function closeCluster() {
-    modal.classList.remove('open');
-    document.body.style.overflow = '';
-    currentCid = null;
-    modalCy.innerHTML = '<div class="modal-loading">loading subgraph…</div>';
+  function resetView() {
+    if (!cy) return;
+    cy.elements().removeClass('focus neighbor dim');
+    cy.fit(null, 40);
+    panel.classList.remove('open');
   }
 
-  modalClose.addEventListener('click', closeCluster);
-  modal.addEventListener('click', e => {
-    if (e.target === modal) closeCluster();   // backdrop click
-  });
+  psReset.addEventListener('click', resetView);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && modal.classList.contains('open')) closeCluster();
-  });
-
-  // Cluster directory cards
-  document.querySelectorAll('.cluster-card').forEach(card => {
-    card.addEventListener('click', () => {
-      openCluster(parseInt(card.dataset.clusterId, 10));
-    });
+    if (e.key === 'Escape' && panel.classList.contains('open')) resetView();
   });
 })();
 </script>

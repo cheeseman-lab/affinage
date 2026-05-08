@@ -256,10 +256,13 @@ def api_page(request: Request) -> Any:
 def clusters_page(request: Request) -> Any:
     if _CLUSTERS is None:
         raise HTTPException(status_code=503, detail="Cluster data not built")
+    n_in_map = sum(1 for c in _CLUSTERS["clusters"] if c.get("in_map", True))
     summary = {
         "n_nodes": _CLUSTERS["n_nodes"],
         "n_edges": _CLUSTERS["n_edges"],
         "n_clusters": _CLUSTERS["n_clusters"],
+        "n_in_map": n_in_map,
+        "n_isolated": _CLUSTERS["n_clusters"] - n_in_map,
         "modularity": _CLUSTERS["modularity"],
         "covered": sum(c["size"] for c in _CLUSTERS["clusters"]),
     }
@@ -275,16 +278,57 @@ def clusters_page(request: Request) -> Any:
     )
 
 
+# Bucket primary localization labels into a fixed-size palette so the
+# meta-graph reads as a cell-compartment heatmap instead of an opaque
+# pattern of parent-id colors. Buckets cover the GO_CC_SLIM labels that
+# actually appear as a cluster's top localization.
+_LOC_BUCKETS = {
+    # nuclear
+    "nucleus": "nuclear",
+    "chromosome": "nuclear",
+    "nuclear envelope": "nuclear",
+    "nucleolus": "nuclear",
+    # cytosolic
+    "cytosol": "cytosol",
+    # plasma membrane / cell surface
+    "plasma membrane": "membrane",
+    # extracellular / secreted
+    "extracellular region": "extracellular",
+    # mitochondrial
+    "mitochondrion": "mitochondrion",
+    # secretory pathway / endolysosomal
+    "endoplasmic reticulum": "secretory",
+    "Golgi apparatus": "secretory",
+    "endosome": "secretory",
+    "cytoplasmic vesicle": "secretory",
+    "lysosome": "secretory",
+    "peroxisome": "secretory",
+    # cytoskeleton / cilium / MTOC
+    "cytoskeleton": "cytoskeleton",
+    "cilium": "cytoskeleton",
+    "microtubule organizing center": "cytoskeleton",
+    # other
+    "ribosome": "other",
+}
+
+
+def _loc_category(top_loc: list[dict]) -> str:
+    if not top_loc:
+        return "other"
+    return _LOC_BUCKETS.get(top_loc[0].get("label", ""), "other")
+
+
 @router.get("/api/clusters")
 def api_clusters() -> JSONResponse:
     """Meta-graph payload: clusters as nodes (id, size, central, top labels)
-    and inter-cluster edges weighted by partner+complex co-occurrence."""
+    and inter-cluster edges weighted by partner+complex co-occurrence.
+
+    Each node carries a `loc_category` derived from its top localization,
+    so the renderer can paint the map by primary subcellular compartment
+    rather than by the (less interpretable) parent-community id.
+    """
     if _CLUSTERS is None:
         raise HTTPException(status_code=503, detail="Cluster data not built")
-    # Only render clusters that have at least one inter-cluster edge —
-    # genuinely isolated communities (zero edges to anyone) get listed
-    # in the directory but skipped on the map so the spring layout fits
-    # to the connected mass instead of the boundary outliers.
     nodes = [
         {
             "id": c["id"],
@@ -293,9 +337,11 @@ def api_clusters() -> JSONResponse:
             "label": c["central"],
             "x": c["x"],
             "y": c["y"],
-            "parent_id": c.get("parent_id", 0),
+            "loc_category": _loc_category(c.get("top_localization", [])),
             "top_activity": [t["label"] for t in c["top_activity"][:2]],
             "top_localization": [t["label"] for t in c["top_localization"][:2]],
+            "top_pathway": [t["label"] for t in c.get("top_pathway", [])[:2]],
+            "top_complexes": [t["label"] for t in c.get("top_complexes", [])[:2]],
         }
         for c in _CLUSTERS["clusters"]
         if c.get("in_map", True)
