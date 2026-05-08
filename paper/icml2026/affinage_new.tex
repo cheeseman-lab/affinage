@@ -95,7 +95,7 @@ review, gene by gene, because no single database provides a comprehensive,
 up-to-date, literature-grounded mechanistic account. UniProt
 \citep{uniprot2023} remains the field-standard reference but is constrained
 by manual curation: well-studied proteins receive multi-year review cycles,
-while recently deorphaned genes and newly characterised mechanisms are often
+while recently deorphaned genes and newly characterized mechanisms are often
 left unrepresented. OMIM \citep{amberger2019omim} accumulates disease
 links faster than mechanism descriptions are updated, and Gene Ontology
 \citep{ashburner2000go,go2023} cannot express the substrate, structural, or
@@ -156,7 +156,7 @@ Claude Sonnet~4.6 \citep{anthropic2025claude}, which is instructed to
 extract \emph{only} findings where a direct experiment established
 something about how the protein works --- substrates, binding partners,
 enzymatic activities, structures with functional validation, pathway
-positions, post-translational modifications, and localisation. The model
+positions, post-translational modifications, and localization. The model
 emits a strictly typed JSON timeline: each discovery carries a year,
 finding, experimental method, journal, two-axis confidence score
 (method tier $\times$ evidence preponderance), and supporting PMIDs. The
@@ -170,7 +170,7 @@ mechanistic narrative (hard-capped at 3--4 sentences depending on evidence
 depth), a per-discovery mechanistic history recording what each study
 established and what remained unresolved, and a structured mechanism
 profile mapping the gene onto controlled vocabularies for molecular
-activity, localisation, pathway, named complexes, and named partners. The
+activity, localization, pathway, named complexes, and named partners. The
 prompt bans hedging language and epistemic qualifiers; claims are stated as
 facts with citations. Prefetched reference data (UniProt, DepMap, OpenCell,
 HPA, HGNC, AlphaFold) is attached for the viewer but is never shown to the
@@ -218,7 +218,7 @@ paragraph itself is not shown, preserving Pass~1's no-paraphrase invariant.
     $y = x$. The shaded tan region (5{,}485 genes, 28.4\% of the
     genome) marks the coverage gap where UniProt has fewer than 200
     characters of curated function and Affinage produces $\ge$500
-    characters of synthesised narrative. The red floor band
+    characters of synthesized narrative. The red floor band
     (1{,}599 genes, 8.3\%) is the population for which Affinage
     returned zero discoveries after Pass~2 --- a mix of literature-thin
     genes and Pass~2 explicit refusals on structurally-flagged
@@ -230,7 +230,7 @@ Affinage processed 19{,}291 of 19{,}296 HGNC protein-coding genes
 (99.97\%) on 2026-04-28/29 in $\sim$19~h wall time at \$0.201 per gene
 mean for Pass~1. The subsequent Pass~2 (\cref{sec:pass2}) re-annotated
 6{,}049 structurally flagged genes in $\sim$5~h at \$0.173 per
-flagged gene (\$1{,}047 total), bringing the genome-amortised cost to
+flagged gene (\$1{,}047 total), bringing the genome-amortized cost to
 \$0.256 per gene (\$4{,}934 total). The output database contains
 274{,}637 mechanism discoveries (median 11, mean 14.2, max 67),
 178{,}710 mechanistic-history statements, and 17{,}065 mechanism profiles
@@ -281,10 +281,10 @@ SARS-CoV-2, HCMV, influenza, and lipid-nanoparticle-delivered mRNA. Its
 catalytic ex-PIN/NYN domain is a Mn$^{2+}$-dependent single-stranded RNA
 endonuclease with preferential cleavage at ApC/ApA/UpA dinucleotides; its
 C-terminal CUBAN domain mediates both NEDD8 binding and CRM1-dependent
-nuclear export required for cytoplasmic localisation and ZC3HAV1
+nuclear export required for cytoplasmic localization and ZC3HAV1
 interaction; and its non-canonical ex-diKH domain mediates a
 protein--protein interaction essential for antiviral activity rather than
-RNA binding. ZC3HAV1 directly binds CpG-containing RNA, TRIM25 promotes
+RNA binding. ZC3HAV1 binds directly to CpG-containing RNA, TRIM25 promotes
 complex assembly, and KHNYN is recruited via its C-terminal domain to
 cleave the target; TUT4/7 uridylates and DIS3L2 degrades the 5$'$
 fragment while XRN1 degrades the 3$'$ fragment. A researcher screening for
@@ -293,12 +293,12 @@ would find nothing in UniProt but a complete, PMID-anchored mechanistic
 account in Affinage.
 
 \paragraph{Literature partner graph.} Because Stage~2 emits named partners
-normalised to canonical HGNC symbols, the database is itself a directed
+normalized to canonical HGNC symbols, the database is itself a directed
 gene--partner graph: 82{,}684 edges across 15{,}698 genes. The graph is
 constructed entirely from the mechanistic narratives --- each edge means
 that the narrative for gene $A$ names gene $B$ as a partner, with the
 supporting PMIDs traceable from the discovery timeline.
-\cref{fig:khnyn_graph} shows the two-hop neighbourhood for KHNYN,
+\cref{fig:khnyn_graph} shows the two-hop neighborhood for KHNYN,
 revealing the full ZC3HAV1--KHNYN--TRIM25 antiviral axis and its
 connections to the RNA decay machinery (DIS3L2, TUT7, XRN1) and the NEDD8
 conjugation system. The graph is browsable per gene at
@@ -318,7 +318,7 @@ click-through to its own Affinage record.
 \end{figure}
 
 \paragraph{EEPD1} (16 discoveries, 11 from 2020+). UniProt has no function
-entry. Affinage identifies a dual-function protein: in the nucleus, EEPD1
+entry. Affinage identifies EEPD1 as a dual-function protein: in the nucleus, EEPD1
 forms a constitutive complex with Exo1 and BLM to protect stalled
 replication forks and promote homologous-recombination restart; at the
 plasma membrane, N-terminal myristoylation and palmitoylation anchor it to
@@ -341,8 +341,8 @@ function entry. Affinage describes ANKRD22 as an N-myristoylated
 metabolic--immune integrator: it drives PDK1-mediated glycolytic
 reprogramming, binds MAVS to activate IRF3 in macrophages, and binds NIK
 to suppress noncanonical NF-$\kappa$B in dendritic cells. Nearly all of
-its mechanism has been published since 2020 --- a gene whose biology exists
-in no reference database.
+its mechanism has been defined over the last five years --- a gene whose
+biology exists in no reference database.
 
 %==============================================================
 \section{Concordance with UniProt}
@@ -364,7 +364,7 @@ in no reference database.
 
 A direct cross-tabulation of the 19{,}291 annotated genes against
 UniProt's curated function field \citep{uniprot2023}
-(\cref{fig:concordance}) bounds the resource's behaviour against the
+(\cref{fig:concordance}) bounds the resource's behavior against the
 field-standard reference. Joint coverage --- UniProt has $\ge$200
 characters of curated function and Affinage returns at least one
 discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
@@ -419,7 +419,7 @@ have an expert-curated benchmark to bound residual subtler failures.
 
 Affinage demonstrates that a multi-pass LLM pipeline with deterministic
 self-correction can produce genome-scale, literature-grounded mechanistic
-annotation at practical cost (\$0.26/gene). For 28\% of the human genome
+annotation at practical cost (\$0.26/gene). For 28\% of the human genome,
 Affinage produces a substantive mechanistic narrative where UniProt has
 fewer than 200 characters. The resource --- 19{,}291 narratives,
 274{,}637 PMID-anchored discoveries, and 82{,}684 literature-derived
@@ -443,7 +443,7 @@ structured, citation-anchored layer that can be queried programmatically.
 All 19{,}291 gene records are available through a public web service at
 \url{https://affinage-production.up.railway.app} with a REST API (11
 endpoints including per-gene narrative, discoveries, mechanism profile,
-corpus, paper lookup, narrative search, and graph neighbourhood; Swagger
+corpus, paper lookup, narrative search, and graph neighborhood; Swagger
 documentation at \texttt{/docs}) and an MCP server for integration with
 LLM agents. A literature partner graph viewer at
 \texttt{/graph/\{symbol\}} exposes 82{,}684 named-partner edges across
@@ -507,7 +507,7 @@ across 6{,}049 flagged genes (\$0.173 per flagged gene), recovering
 output-side concordance detector (R4--R9, \cref{app:audit}) is
 regex-only and adds no API spend; it runs in $\sim$30~seconds against
 the read-only database. Total LLM spend: \$4{,}934
-(\$0.256/gene amortised).
+(\$0.256/gene amortized).
 
 For ongoing maintenance, the pipeline supports an incremental mode. On a
 rerun, a per-gene diff reads the prior record's PMID set, re-fetches the
@@ -535,7 +535,7 @@ disciplined; Stage~0 had handed it the wrong corpus.
 
 \paragraph{Outcomes by rule.} Of 6{,}049 flagged genes, 4{,}450
 recovered a clean narrative and 1{,}599 refused; outcomes by
-triggering rule are summarised in \cref{app:tab:r2outcomes}.
+triggering rule are summarized in \cref{app:tab:r2outcomes}.
 
 \begin{table}[h]
   \caption{\textbf{Pass~2 outcomes by triggering structural rule.}}
@@ -572,7 +572,7 @@ off-target corpus.
 
 The structural rules R1--R3 (\cref{sec:pass2}) are evaluated upstream
 of the LLM and gate Pass~2. We complement them with a six-rule
-output-side layer that scans the synthesised narrative and
+output-side layer that scans the synthesized narrative and
 flags concordance failures the two-pass pipeline did not eliminate.
 Like R1--R3, every rule is regex- and SQL-based; no LLM is invoked,
 and the flag assignment is reproducible from the database
@@ -661,7 +661,7 @@ share $\le 5\%$ overlap with gene2pubmed.
 \end{figure}
 
 Each gene record exposes three layers. The \texttt{mechanistic\_narrative}
-is the declarative synthesis described in the body --- the closest analogue
+is the declarative synthesis described in the body --- the closest analog
 to a UniProt function field, but with per-clause PMIDs and recent biology
 integrated. The \texttt{teleology} block is a per-discovery record of what
 each finding established and what remained unresolved; in effect a
@@ -669,18 +669,18 @@ structured study guide for each gene with papers attached. The
 \texttt{mechanism\_profile}
 (\cref{app:fig:activity}) places each gene on controlled vocabularies:
 17{,}065 of 19{,}291 genes (88.5\%) carry at least one structured term
-across the molecular-activity, localisation, or pathway axes; the
-median gene has six named partners and at least one localisation
+across the molecular-activity, localization, or pathway axes; the
+median gene has six named partners and at least one localization
 term.
 
 \subsection{Literature partner graph}\label{app:graph}
 
-Because Affinage's named-partner mentions are normalised to canonical
+Because Affinage's named-partner mentions are normalized to canonical
 HGNC symbols, the database is itself a directed gene--partner graph:
 82{,}684 edges across 15{,}698 genes. Partner-popularity
 is heavy-tailed --- TP53, CTNNB1, STAT3, EGFR, HDAC1 each appear as a
 named partner for $\ge$270 distinct genes. The public web service
-exposes this graph as a per-gene neighbourhood viewer at
+exposes this graph as a per-gene neighborhood viewer at
 \texttt{/graph/\{symbol\}}, with partners that have their own Affinage
 record click-throughable so a reader can walk the literature graph
 directly.
