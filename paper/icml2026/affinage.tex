@@ -32,52 +32,52 @@
 \begin{document}
 
 \twocolumn[
-  \icmltitle{Affinage: Genome-Scale Mechanistic Gene Annotation\\from the Published Literature}
+ \icmltitle{Affinage: Genome-Scale Mechanistic Gene Annotation\\from the Published Literature}
 
-  \begin{icmlauthorlist}
-    \icmlauthor{Matteo Di Bernardo}{wi,mit}
-    \icmlauthor{Iain M. Cheeseman}{wi,mit}
-  \end{icmlauthorlist}
+ \begin{icmlauthorlist}
+ \icmlauthor{Matteo Di Bernardo}{wi,mit}
+ \icmlauthor{Iain M. Cheeseman}{wi,mit}
+ \end{icmlauthorlist}
 
-  \icmlaffiliation{wi}{Whitehead Institute for Biomedical Research, Cambridge, MA, USA}
-  \icmlaffiliation{mit}{Department of Biology, Massachusetts Institute of Technology, Cambridge, MA, USA}
+ \icmlaffiliation{wi}{Whitehead Institute for Biomedical Research, Cambridge, MA, USA}
+ \icmlaffiliation{mit}{Department of Biology, Massachusetts Institute of Technology, Cambridge, MA, USA}
 
-  \icmlcorrespondingauthor{Matteo Di Bernardo}{matteo.dibernardo@gmail.com}
-  \icmlcorrespondingauthor{Iain M. Cheeseman}{icheese@wi.mit.edu}
+ \icmlcorrespondingauthor{Matteo Di Bernardo}{matteo.dibernardo@gmail.com}
+ \icmlcorrespondingauthor{Iain M. Cheeseman}{icheese@wi.mit.edu}
 
-  \icmlkeywords{LLM, gene annotation, mechanism, UniProt, PubMed,
-    biomedical NLP, agentic biology}
+ \icmlkeywords{LLM, gene annotation, mechanism, UniProt, PubMed,
+ biomedical NLP, agentic biology}
 
-  \vskip 0.3in
+ \vskip 0.3in
 ]
 
 \printAffiliationsAndNotice{}
 
 \begin{abstract}
-  Large language models are increasingly central to biological research,
-  both as tools that individual researchers use to understand gene function
-  and as components of computational pipelines that require faithful
-  per-gene representations. In both settings, the quality of the result
-  depends on the quality of the underlying annotation. For a biologist
-  asking an LLM about a gene of interest, a literature-grounded answer
-  requires an expensive retrieval session per gene; without retrieval, the
-  response may be incomplete or out of date. For a computational group
-  embedding gene descriptions into a model, the default sources --- UniProt,
-  NCBI gene summaries --- lag the literature and lack mechanistic detail.
+ Large language models are increasingly central to biological research,
+ both as tools that individual researchers use to understand gene function
+ and as components of computational pipelines that require faithful
+ per-gene representations. In both settings, the quality of the result
+ depends on the quality of the underlying annotation. For a biologist
+ asking an LLM about a gene of interest, a literature-grounded answer
+ requires an expensive retrieval session per gene; without retrieval, the
+ response may be incomplete or out of date. For a computational group
+ embedding gene descriptions into a model, the default sources --- UniProt,
+ NCBI gene summaries --- lag the literature and lack mechanistic detail.
 
-  Here, we present Affinage, an LLM pipeline that performs literature
-  retrieval and mechanistic reasoning once per gene and stores the result
-  as a reusable, structured, PubMed ID (PMID)-anchored annotation. A
-  biologist-designed reading pass extracts only direct experimental evidence
-  of mechanism; a synthesis pass produces a mechanistic narrative, a
-  per-finding mechanistic history with open questions, and a structured
-  mechanism profile. Pre-existing database sources are not considered during
-  synthesis. Applied genome-wide to all human protein-coding genes, Affinage
-  produces a substantive mechanistic narrative for 92\% of annotated genes,
-  including 28\% of the genome where UniProt's curated function field is
-  empty or under 200 characters. All records are available through a public
-  REST API and MCP server, designed as a stackable base layer for downstream
-  agentic systems.
+ Here, we present Affinage, an LLM pipeline that performs literature
+ retrieval and mechanistic reasoning once per gene and stores the result
+ as a reusable, structured, PubMed ID (PMID)-anchored annotation. A
+ biologist-designed reading pass extracts only direct experimental evidence
+ of mechanism; a synthesis pass produces a mechanistic narrative, a
+ per-finding mechanistic history with open questions, and a structured
+ mechanism profile. Pre-existing database sources are not considered during
+ synthesis. Applied genome-wide to all human protein-coding genes, Affinage
+ produces a substantive mechanistic narrative for 92\% of annotated genes,
+ including 28\% of the genome where UniProt's curated function field is
+ empty or under 200 characters. All records are available through a public
+ REST API and MCP server, designed as a stackable base layer for downstream
+ agentic systems.
 \end{abstract}
 
 %==============================================================
@@ -224,79 +224,54 @@ paragraph itself is not shown, preserving Pass~1's no-paraphrase invariant.
 %==============================================================
 
 \begin{figure*}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig1_length.png}
-  \caption{\textbf{Affinage extends per-gene description coverage relative
-    to UniProt.} (A) Marginal distributions of UniProt curated
-    function-field length and Affinage mechanistic narrative length, one
-    observation per gene; both axes log-scaled. (B) Per-gene comparison;
-    each point is one of 19{,}291 annotated genes, dashed line is
-    $y = x$. The shaded tan region (5{,}485 genes, 28.4\% of the
-    genome) marks the coverage gap where UniProt has fewer than 200
-    characters of curated function and Affinage produces $\ge$500
-    characters of synthesized narrative. The red floor band
-    (1{,}599 genes, 8.3\%) marks genes that returned zero discoveries
-    after Pass~2. This floor is intentionally higher than a single-pass
-    baseline would produce: Pass~2 overwrites Pass~1 narratives that the
-    structural rules flagged as corpus-contaminated with explicit refusals
-    rather than retaining a potentially hallucinated narrative. The
-    population is a mix of genuinely literature-thin genes and Pass~2
-    refusals on structurally-flagged corpora.}
-  \label{fig:length}
+ \centering
+ \includegraphics[width=\linewidth]{../fig1_length.png}
+ \caption{\textbf{Affinage extends per-gene description coverage relative
+ to UniProt.} (A) Marginal distributions of UniProt curated
+ function-field length and Affinage mechanistic narrative length, one
+ observation per gene; both axes log-scaled. (B) Per-gene comparison;
+ each point is one of 19{,}291 annotated genes, dashed line is
+ $y = x$. The shaded tan region (5{,}485 genes, 28.4\% of the
+ genome) marks the coverage gap where UniProt has fewer than 200
+ characters of curated function and Affinage produces $\ge$500
+ characters of synthesized narrative. The red floor band
+ (1{,}599 genes, 8.3\%) marks genes that returned zero discoveries
+ after Pass~2. This floor is intentionally higher than a single-pass
+ baseline would produce: Pass~2 overwrites Pass~1 narratives that the
+ structural rules flagged as corpus-contaminated with explicit refusals
+ rather than retaining a potentially hallucinated narrative. The
+ population is a mix of genuinely literature-thin genes and Pass~2
+ refusals on structurally-flagged corpora.}
+ \label{fig:length}
 \end{figure*}
 
 Affinage processed 19{,}291 of 19{,}296 HGNC protein-coding genes
-(99.97\%) on 2026-04-28/29 in $\sim$19~h wall time at \$0.201 per gene
-mean for Pass~1. The subsequent Pass~2 (\cref{sec:pass2}) re-annotated
-6{,}049 structurally flagged genes in $\sim$5~h at \$0.173 per
-flagged gene (\$1{,}047 total), bringing the genome-amortized cost to
-\$0.256 per gene (\$4{,}934 total). The output database contains
-274{,}637 mechanism discoveries (median 11, mean 14.2, max 67),
-178{,}710 mechanistic-history statements, and 17{,}065 mechanism profiles
-(88.5\% of annotated genes). Of all discoveries, 79{,}748 (29.0\%)
-cite literature from 2020 or later (\cref{app:fig:recency}), indicating
-that the system surfaces recent biology, not just established knowledge.
+(99.97\%). Pass~1 annotated the full genome; Pass~2
+(\cref{sec:pass2}) re-annotated 6{,}049 structurally flagged genes
+(31.4\%) under an augmented corpus and identity-anchored prompt, bringing
+the genome-amortized cost to \$0.256 per gene (\$4{,}934 total;
+\cref{app:cost}). The output database contains 274{,}637 mechanism
+findings (median 11 per gene, max 67), 178{,}710 mechanistic history
+entries with open questions, and 17{,}065 mechanism profiles (88.5\% of
+annotated genes). Of all findings, 29\% cite literature from 2020 or later
+(\cref{app:fig:recency}), confirming that the system captures recent
+biology.
 
-Of the annotated genes, 5{,}485 (28.4\%) carry a mechanistic narrative
-of $\ge$500 characters where UniProt has under 200
-(\cref{fig:length}). The distribution of discoveries per gene is
-long-tailed: 27.1\% of genes accumulate $\ge$20 discoveries each --- the
-well-studied core --- while 14.7\% return between one and four, where
-the synthesis emits a literature-faithful ``limited mechanism evidence''
-narrative rather than fabricating detail.
-
-\paragraph{Pass~2 outcomes.} Of the 6{,}049 flagged genes,
-4{,}450 (73.6\%) recovered a substantive narrative under the augmented
-corpus and identity-anchored prompt; 1{,}599 (26.4\%) refused. Outcomes
-break down sharply by triggering rule: R3-only genes recover 98.1\% of
-the time because once gene2pubmed PMIDs are unioned in, the corpus contains
-the right literature; R1-only genes refuse 79.0\% of the time, confirming
-genuinely absent on-target literature. R3's trigger count fell from
-3{,}756 genes pre-Pass~2 to 163 post-Pass~2 --- a 95.7\% reduction on a
-rule defined to detect ``the title corpus is the wrong gene,'' verifiable
-without any LLM judge.
+Of the annotated genes, 5{,}485 (28.4\%) carry a mechanistic narrative of
+$\ge$500 characters where UniProt has under 200 (\cref{fig:length}).
+Of the 6{,}049 Pass~2 flagged genes, 4{,}450 (73.6\%) recovered a
+substantive narrative; 1{,}599 (26.4\%) refused --- predominantly genes
+with genuinely absent on-target literature. R3's trigger count (corpus
+disjointness) fell from 3{,}756 pre-Pass~2 to 163 post-Pass~2, a
+95.7\% reduction verifiable without any LLM judge.
 
 %==============================================================
 \section{Comparison with UniProt}
 %==============================================================
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig4_concordance.png}
-  \caption{\textbf{Comparison with UniProt curated function.} Rows:
-    UniProt function-field length buckets. Columns: Affinage outcomes.
-    Green border marks the ``pure Affinage win'' cell (UniProt empty,
-    Affinage produced a narrative). Red border marks the ``Affinage
-    no-discovery despite UniProt rich'' cell --- 118 genes, 0.61\% of
-    the genome, the majority being Pass~2 explicit refusals on
-    structurally-flagged corpora rather than extraction failures
-    (\cref{sec:pass2}).}
-  \label{fig:concordance}
-\end{figure}
-
 A direct cross-tabulation of the 19{,}291 annotated genes against
 UniProt's curated function field \citep{uniprot2023}
-(\cref{fig:concordance}) bounds the resource's behavior against the
+bounds the resource's behavior against the
 field-standard reference. Joint coverage --- UniProt has $\ge$200
 characters of curated function and Affinage returns at least one
 discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
@@ -316,14 +291,14 @@ gene2pubmed-curated literature and overwriting Pass~1 narratives that
 the augmented corpus did not support. \cref{app:misses} gives the full
 breakdown.
 
-
 \section{Case studies}
 %==============================================================
 
-\paragraph{LENG8} (5 discoveries, all from 2025--2026). UniProt lists
-LENG8 as ``Leukocyte receptor cluster member 8'' with no function entry ---
-the gene's mechanistic biology has been entirely defined in the last 18
-months. Affinage resolves LENG8 as a conserved nuclear RNA quality-control
+\paragraph{LENG8} (5 findings, all from 2025--2026). UniProt lists LENG8
+as ``Leukocyte receptor cluster member 8'' with no function entry. All
+five mechanistic papers were published in the last 18 months, making
+this a gene whose biology postdates any curated database. Affinage
+resolves LENG8 as a conserved nuclear RNA quality-control
 factor that enforces retention and degradation of misprocessed mRNAs and
 noncoding RNAs. It assembles with PCID2 and SEM1 into the REX (TREX-2.1)
 complex, structurally analogous to the canonical TREX-2 export complex but
@@ -412,18 +387,12 @@ literature.
 %==============================================================
 
 All 19{,}291 gene records are available through a public web service at
-\url{https://affinage-production.up.railway.app} with a REST API (11
-endpoints including per-gene narrative, discoveries, mechanism profile,
-corpus, paper lookup, narrative search, and graph neighborhood; Swagger
-documentation at \texttt{/docs}) and an MCP server for integration with
-LLM agents. A literature partner graph viewer at
-\texttt{/graph/\{symbol\}} exposes 82{,}684 named-partner edges across
-15{,}698 genes. Source code, the genome-scale orchestrator, the structural
-QC rules, and the Pass~2 orchestrator are released at
-\texttt{github.com/cheeseman-lab/affinage}. Pass~1 executed 2026-04-28/29
-against the HGNC 2026-04 protein-coding snapshot; Pass~2 executed
-2026-05-06; both are reproducible with the released code under the same
-gene list and model identifiers (Sonnet~4.6, Opus~4.6).
+\url{https://affinage.wi.mit.edu} with a REST API and MCP server for
+integration with LLM agents. Source code is released at
+\texttt{github.com/cheeseman-lab/affinage}. Both passes executed in
+May~2026 against the HGNC protein-coding snapshot and are reproducible
+with the released code under the same gene list and model identifiers
+(Sonnet~4.6, Opus~4.6).
 
 % Acknowledgements are suppressed in double-blind submission mode.
 % Uncomment for camera-ready with \usepackage[accepted]{icml2026}.
@@ -441,7 +410,6 @@ gene list and model identifiers (Sonnet~4.6, Opus~4.6).
 
 \bibliography{affinage}
 \bibliographystyle{icml2026}
-
 
 \appendix
 \onecolumn
@@ -516,26 +484,26 @@ recovered a clean narrative and 1{,}599 refused; outcomes by
 triggering rule are summarized in \cref{app:tab:r2outcomes}.
 
 \begin{table}[h]
-  \caption{\textbf{Pass~2 outcomes by triggering structural rule.}}
-  \label{app:tab:r2outcomes}
-  \vskip 0.05in
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{6pt}
-  \renewcommand{\arraystretch}{1.20}
-  \begin{tabular}{@{}l r r r@{}}
-    \toprule
-    \textbf{Rule(s) fired} & \textbf{Flagged} & \textbf{Recovered} & \textbf{Refused}\\
-    \midrule
-    R3 only & 3{,}608 & 3{,}541 (98.1\%) & 67 (1.9\%)\\
-    R1 only & 1{,}921 & 403 (21.0\%) & 1{,}518 (79.0\%)\\
-    R2 only & 353 & 351 (99.4\%) & 2 (0.6\%)\\
-    R2,R3 & 148 & 142 (95.9\%) & 6 (4.1\%)\\
-    R1,R2 & 19 & 13 (68.4\%) & 6 (31.6\%)\\
-    \midrule
-    \textbf{Total} & \textbf{6{,}049} & \textbf{4{,}450 (73.6\%)} & \textbf{1{,}599 (26.4\%)}\\
-    \bottomrule
-  \end{tabular}
+ \caption{\textbf{Pass~2 outcomes by triggering structural rule.}}
+ \label{app:tab:r2outcomes}
+ \vskip 0.05in
+ \centering
+ \footnotesize
+ \setlength{\tabcolsep}{6pt}
+ \renewcommand{\arraystretch}{1.20}
+ \begin{tabular}{@{}l r r r@{}}
+ \toprule
+ \textbf{Rule(s) fired} & \textbf{Flagged} & \textbf{Recovered} & \textbf{Refused}\\
+ \midrule
+ R3 only & 3{,}608 & 3{,}541 (98.1\%) & 67 (1.9\%)\\
+ R1 only & 1{,}921 & 403 (21.0\%) & 1{,}518 (79.0\%)\\
+ R2 only & 353 & 351 (99.4\%) & 2 (0.6\%)\\
+ R2,R3 & 148 & 142 (95.9\%) & 6 (4.1\%)\\
+ R1,R2 & 19 & 13 (68.4\%) & 6 (31.6\%)\\
+ \midrule
+ \textbf{Total} & \textbf{6{,}049} & \textbf{4{,}450 (73.6\%)} & \textbf{1{,}599 (26.4\%)}\\
+ \bottomrule
+ \end{tabular}
 \end{table}
 
 \paragraph{Residual misses.} The post-Pass-2 hard-miss cell
@@ -570,108 +538,85 @@ and UniProt has $\ge 200$ characters.
 share $\le 5\%$ overlap with gene2pubmed.
 
 \begin{table}[h]
-  \caption{\textbf{Output-side concordance flags across 19{,}291 genes.}}
-  \label{app:tab:audit}
-  \vskip 0.05in
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{6pt}
-  \renewcommand{\arraystretch}{1.20}
-  \begin{tabular}{@{}l r l r@{}}
-    \toprule
-    \textbf{Tier} & \textbf{Rule(s)} & \textbf{Action} & \textbf{Genes}\\
-    \midrule
-    1 & R4, R6, R9 & rewrite (wrong gene)            & 17\\
-    2 & R8      & rerun (refusal w/ rich UniProt)    & 134\\
-    3 & R7      & flag (alt-product narrative)       & 48\\
-    5 & R5 alone & cross-species (defensible)        & 0\\
-    \midrule
-    \multicolumn{3}{l}{\textbf{Total flagged}} & \textbf{199 (1.03\%)}\\
-    \bottomrule
-  \end{tabular}
+ \caption{\textbf{Output-side concordance flags across 19{,}291 genes.}}
+ \label{app:tab:audit}
+ \vskip 0.05in
+ \centering
+ \footnotesize
+ \setlength{\tabcolsep}{6pt}
+ \renewcommand{\arraystretch}{1.20}
+ \begin{tabular}{@{}l r l r@{}}
+ \toprule
+ \textbf{Tier} & \textbf{Rule(s)} & \textbf{Action} & \textbf{Genes}\\
+ \midrule
+ 1 & R4, R6, R9 & rewrite (wrong gene) & 17\\
+ 2 & R8 & rerun (refusal w/ rich UniProt) & 134\\
+ 3 & R7 & flag (alt-product narrative) & 48\\
+ 5 & R5 alone & cross-species (defensible) & 0\\
+ \midrule
+ \multicolumn{3}{l}{\textbf{Total flagged}} & \textbf{199 (1.03\%)}\\
+ \bottomrule
+ \end{tabular}
 \end{table}
 
 \subsection{Quantified failure modes}
 
 \begin{table}[h]
-  \caption{\textbf{Quantified failure modes after Pass~2.}
-    The hard-miss cell (UniProt-rich, Affinage no-discovery)
-    falls from 247 in Pass~1 alone to 118 after Pass~2.}
-  \label{app:tab:limits}
-  \vskip 0.05in
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{6pt}
-  \renewcommand{\arraystretch}{1.25}
-  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.30\textwidth} r >{\raggedright\arraybackslash}p{0.48\textwidth}@{}}
-    \toprule
-    \textbf{Failure mode} & \textbf{Genes (\%)} & \textbf{Cause}\\
-    \midrule
-    Pass~2 recovered & 4{,}450 (23.1\%)
-      & R1$\cup$R2$\cup$R3-flagged genes whose augmented corpus + identity-anchored prompt produced a clean narrative.\\
-    Pass~2 explicit refusal & 1{,}599 (8.3\%)
-      & Augmented corpus also lacked on-target literature; Pass~2 overwrote with a refusal.\\
-    Output-side flags (R4--R9) & 199 (1.03\%)
-      & 17 tier-1, 134 tier-2, 48 tier-3. Reproducible from database alone.\\
-    Hard miss vs.\ UniProt-rich & 118 (0.61\%)
-      & Majority are Pass~2 explicit refusals rather than extraction failures.\\
-    Schema-validation failure & 59 (0.31\%)
-      & Opus emitted JSON that failed validation; timeline saved, narrative replaced with placeholder.\\
-    Symmetric-alias hallucination & 11 $\rightarrow$ 2 (0.01\%)
-      & 82\% reduction on a deterministic marker.\\
-    \bottomrule
-  \end{tabular}
+ \caption{\textbf{Quantified failure modes after Pass~2.}
+ The hard-miss cell (UniProt-rich, Affinage no-discovery)
+ falls from 247 in Pass~1 alone to 118 after Pass~2.}
+ \label{app:tab:limits}
+ \vskip 0.05in
+ \centering
+ \footnotesize
+ \setlength{\tabcolsep}{6pt}
+ \renewcommand{\arraystretch}{1.25}
+ \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.30\textwidth} r >{\raggedright\arraybackslash}p{0.48\textwidth}@{}}
+ \toprule
+ \textbf{Failure mode} & \textbf{Genes (\%)} & \textbf{Cause}\\
+ \midrule
+ Pass~2 recovered & 4{,}450 (23.1\%)
+ & R1$\cup$R2$\cup$R3-flagged genes whose augmented corpus + identity-anchored prompt produced a clean narrative.\\
+ Pass~2 explicit refusal & 1{,}599 (8.3\%)
+ & Augmented corpus also lacked on-target literature; Pass~2 overwrote with a refusal.\\
+ Output-side flags (R4--R9) & 199 (1.03\%)
+ & 17 tier-1, 134 tier-2, 48 tier-3. Reproducible from database alone.\\
+ Hard miss vs.\ UniProt-rich & 118 (0.61\%)
+ & Majority are Pass~2 explicit refusals rather than extraction failures.\\
+ Schema-validation failure & 59 (0.31\%)
+ & Opus emitted JSON that failed validation; timeline saved, narrative replaced with placeholder.\\
+ Symmetric-alias hallucination & 11 $\rightarrow$ 2 (0.01\%)
+ & 82\% reduction on a deterministic marker.\\
+ \bottomrule
+ \end{tabular}
 \end{table}
 
 %==============================================================
 \section{The resource}\label{app:resource}
 %==============================================================
 
-\subsection{Three readable layers and the mechanism profile}\label{app:layers}
+\subsection{Output layers}\label{app:layers}
 
-\begin{figure}[h]
-  \centering
-  \includegraphics[width=0.6\linewidth]{../fig3_activities.png}
-  \caption{\textbf{Top molecular-activity assignments.} Counts of genes
-    receiving each top-12 GO-derived term \citep{go2023} across the
-    17{,}065 genes with a structured mechanism profile.}
-  \label{app:fig:activity}
-\end{figure}
-
-Each gene record exposes three layers. The \texttt{mechanistic\_narrative}
+Each gene record exposes four layers. The \texttt{mechanistic\_narrative}
 is the declarative synthesis described in the body --- the closest analog
 to a UniProt function field, but with per-clause PMIDs and recent biology
-integrated. The \texttt{teleology} block is a per-discovery record of what
-each finding established and what remained unresolved; in effect a
-structured study guide for each gene with papers attached. The
-\texttt{mechanism\_profile}
-(\cref{app:fig:activity}) places each gene on controlled vocabularies:
+integrated. The \texttt{teleology} block is a per-entry mechanistic history
+recording what each finding established, together with explicit
+\texttt{gaps} (open questions at the time of each finding). The
+\texttt{mechanism\_profile} places each gene on controlled vocabularies:
 17{,}065 of 19{,}291 genes (88.5\%) carry at least one structured term
 across the molecular-activity, localization, or pathway axes; the
-median gene has six named partners and at least one localization
-term.
-
-\subsection{Literature partner graph}\label{app:graph}
-
-Because Affinage's named-partner mentions are normalized to canonical
-HGNC symbols, the database is itself a directed gene--partner graph:
-82{,}684 edges across 15{,}698 genes. Partner-popularity
-is heavy-tailed --- TP53, CTNNB1, STAT3, EGFR, HDAC1 each appear as a
-named partner for $\ge$270 distinct genes. The public web service
-exposes this graph as a per-gene neighborhood viewer at
-\texttt{/graph/\{symbol\}}, with partners that have their own Affinage
-record click-throughable so a reader can walk the literature graph
-directly.
+median gene has six named partners and at least one localization term.
 
 \subsection{Discovery-year distribution}\label{app:recency}
 
 \begin{figure}[h]
-  \centering
-  \includegraphics[width=0.6\linewidth]{../fig2_recency.png}
-  \caption{\textbf{Discovery year distribution.} All 274{,}637 mechanism
-    discoveries by publication year. Bars from 2020 onward (red) account
-    for 29\% of the timeline.}
-  \label{app:fig:recency}
+ \centering
+ \includegraphics[width=0.6\linewidth]{../fig2_recency.png}
+ \caption{\textbf{Discovery year distribution.} All 274{,}637 mechanism
+ discoveries by publication year. Bars from 2020 onward (red) account
+ for 29\% of the timeline.}
+ \label{app:fig:recency}
 \end{figure}
 
 \end{document}
