@@ -423,6 +423,73 @@ code {
   margin-right: 0.7rem;
 }
 
+/* Homepage stats strip — 4 cells under the intro paragraph. Sets up the
+   "this is a real resource" first impression before the search box. */
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--rule-soft);
+  border: 1px solid var(--rule-soft);
+  border-radius: 3px;
+  margin: 2rem 0 1rem;
+  overflow: hidden;
+}
+.hs-cell {
+  background: var(--paper);
+  padding: 0.85rem 1rem;
+}
+.hs-num {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(1.4rem, 2.4vw, 1.8rem);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.hs-lbl {
+  margin-top: 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--ink-3);
+}
+
+/* Homepage qualitative blurbs — three columns, small headings + body. */
+.home-blurbs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 2rem 0 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule-soft);
+}
+.blurb { min-width: 0; }
+.blurb-h {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--ink);
+  letter-spacing: -0.005em;
+  margin-bottom: 0.4rem;
+}
+.blurb-h-link {
+  color: var(--violet);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-style: dotted;
+}
+.blurb-h-link:hover { color: var(--violet-2); }
+.blurb p {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ink-2);
+  margin: 0;
+}
+
 /* Homepage pipeline diagram — four steps + arrows. CSS-only, scales down
    to a vertical stack on narrow viewports. */
 .home-pipeline {
@@ -475,14 +542,7 @@ code {
   user-select: none;
 }
 
-.home-meta {
-  margin-top: 2rem;
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--ink-4);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
+/* (.home-meta retired — replaced by the stats strip's "Build" cell.) */
 .home-example {
   font-family: var(--mono);
   font-weight: 500;
@@ -1582,6 +1642,8 @@ code {
   .gene-head-right { text-align: left; }
   .gene-head-right dl { justify-content: start; }
   .headline-row { grid-template-columns: repeat(2, 1fr); }
+  .home-stats { grid-template-columns: repeat(2, 1fr); }
+  .home-blurbs { grid-template-columns: 1fr; gap: 1rem; }
   .ledger-row { grid-template-columns: 1fr; }
   .masthead-search { display: none; }
 }
@@ -1592,5 +1654,6 @@ code {
   .gene-symbol { font-size: 2.2rem; }
   .history-step { grid-template-columns: 80px 1fr; gap: 0.7rem; }
   .headline-row { grid-template-columns: 1fr; }
+  .home-stats { grid-template-columns: 1fr; }
   .home-search-meta { display: none; }
 }

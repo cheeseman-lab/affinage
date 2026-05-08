@@ -15,6 +15,27 @@
     </p>
   </section>
 
+  {% set _papers_compact = "{:,}".format(stats.papers) if stats.papers < 1000000 else "%.2fM"|format(stats.papers / 1e6) %}
+  {% set _disc_compact = "{:,}".format(stats.discoveries) if stats.discoveries < 1000000 else "%.2fM"|format(stats.discoveries / 1e6) %}
+  <section class="home-stats" aria-label="Build summary">
+    <div class="hs-cell">
+      <div class="hs-num">{{ "{:,}".format(stats.genes) }}</div>
+      <div class="hs-lbl">Genes</div>
+    </div>
+    <div class="hs-cell">
+      <div class="hs-num">{% if stats.papers >= 1000000 %}{{ "%.2f"|format(stats.papers / 1e6) }}M{% elif stats.papers >= 10000 %}{{ (stats.papers / 1000)|round|int }}k{% else %}{{ "{:,}".format(stats.papers) }}{% endif %}</div>
+      <div class="hs-lbl">PMIDs indexed</div>
+    </div>
+    <div class="hs-cell">
+      <div class="hs-num">{% if stats.discoveries >= 1000000 %}{{ "%.2f"|format(stats.discoveries / 1e6) }}M{% elif stats.discoveries >= 10000 %}{{ (stats.discoveries / 1000)|round|int }}k{% else %}{{ "{:,}".format(stats.discoveries) }}{% endif %}</div>
+      <div class="hs-lbl">Findings</div>
+    </div>
+    <div class="hs-cell">
+      <div class="hs-num">{{ stats.last_run_short or "—" }}</div>
+      <div class="hs-lbl">Build</div>
+    </div>
+  </section>
+
   <section class="home-hero">
     <form class="home-search" role="search" action="/" method="get" autocomplete="off">
       <div class="home-search-wrap">
@@ -54,16 +75,19 @@
     </ol>
   </section>
 
-  <section class="home-intro home-intro-after">
-    <p>
-      Two language-model passes produce these records, fed only the
-      literature. Reference databases like UniProt are never shown to the
-      model — every claim traces back to a PMID. The pipeline re-runs as
-      the literature expands, so downstream tools, agents, and
-      screen-interpretation pipelines can call Affinage's representation
-      directly via the <a href="/api">API</a> rather than re-paraphrasing
-      the same papers.
-    </p>
+  <section class="home-blurbs">
+    <article class="blurb">
+      <h3 class="blurb-h">Citation-anchored</h3>
+      <p>Every sentence in a profile resolves to one or more PubMed IDs. No claim floats free.</p>
+    </article>
+    <article class="blurb">
+      <h3 class="blurb-h"><a class="blurb-h-link" href="https://www.cheeseprofessor.com/blog/affinage-101-aging-cheese" target="_blank" rel="noopener" title="Affinage — French for the art of aging cheese">Aged</a> year by year</h3>
+      <p>A reading pass extracts dated findings; a synthesis pass arranges them into a mechanistic history.</p>
+    </article>
+    <article class="blurb">
+      <h3 class="blurb-h">Structured for tools</h3>
+      <p>Molecular activities, partners, and complex memberships exposed over a <a href="/api">simple JSON API</a>.</p>
+    </article>
   </section>
 
   <section class="home-examples">
@@ -71,8 +95,6 @@
     {% set _examples = ['HJURP', 'CDC20', 'INF2', 'BRCA1', 'VIRMA'] %}
     {% for sym in _examples %}<a class="home-example" href="/gene/{{ sym }}">{{ sym }}</a>{% if not loop.last %}<span class="home-example-sep">·</span>{% endif %}{% endfor %}
   </section>
-
-  <p class="home-meta">Last updated {{ stats.last_run_short }} · {{ "{:,}".format(stats.genes) }} genes annotated</p>
 
 </main>
 {% endblock %}
