@@ -4,15 +4,45 @@
 
 {% block head_extra %}
 <style>
-  .map-shell { max-width: 1180px; margin: 0 auto; padding: 2rem var(--gutter) 4rem; }
-  .map-summary {
-    display: flex; gap: 1.5rem; flex-wrap: wrap;
-    margin-bottom: 1.5rem;
-    font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3);
-    border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft);
+  .map-shell { max-width: 1180px; margin: 0 auto; padding: 2rem var(--gutter) 0; }
+  /* Edge-to-edge bands above the map (summary stats) and below it (foot
+     prose). Each band has a horizontal rule running the full viewport
+     width; the inner .map-summary / .map-foot keeps the content
+     constrained to the same max-width as the rest of the page. */
+  .map-summary-band {
+    border-top: 1px solid var(--rule-soft);
+    border-bottom: 1px solid var(--rule-soft);
+    margin: 0 0 1.5rem;
     padding: 0.7rem 0;
   }
+  .map-summary {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 var(--gutter);
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+    font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3);
+  }
   .map-summary strong { color: var(--ink); font-weight: 600; }
+
+  .map-foot-band {
+    border-top: 1px solid var(--rule-soft);
+    border-bottom: 1px solid var(--rule-soft);
+    margin: 0 0 2.5rem;
+    padding: 0.95rem 0;
+    background: var(--paper);
+  }
+  .map-foot {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 var(--gutter);
+    font-size: 0.82rem; color: var(--ink-3);
+    line-height: 1.55;
+  }
+  .map-foot a { color: var(--violet); }
+  .map-foot code {
+    background: var(--paper-2); padding: 0.04em 0.3em;
+    border-radius: 2px; color: var(--violet);
+  }
 
   .meta-cy {
     width: 100%; height: 600px;
@@ -136,14 +166,21 @@
   }
   .ms-foot a { color: var(--violet); }
 
-  .map-foot {
-    margin: 0 0 1rem; font-size: 0.82rem; color: var(--ink-3);
-    line-height: 1.55; max-width: 70ch;
+  /* Mobile: shrink the canvas, stack the details panel meta grid. */
+  @media (max-width: 720px) {
+    .meta-cy { height: 460px; }
+    .ms-meta { grid-template-columns: 1fr; gap: 0.2rem 0; }
+    .ms-meta dt { margin-top: 0.5rem; }
+    .ms-meta dd { padding-left: 0; }
+    .ms-head { gap: 0.45rem 0.7rem; }
+    .ms-reset { margin-left: 0; }
+    .map-summary { font-size: 0.72rem; gap: 0.5rem 1rem; }
+    .map-help, .map-foot { font-size: 0.78rem; }
   }
-  .map-foot a { color: var(--violet); }
-  .map-foot code {
-    background: var(--paper-2); padding: 0.04em 0.3em;
-    border-radius: 2px; color: var(--violet);
+  @media (max-width: 480px) {
+    .meta-cy { height: 380px; }
+    .map-legend-item { font-size: 0.72rem; }
+    .ms-neighbors-label { display: block; width: 100%; margin-bottom: 0.25rem; }
   }
 </style>
 {% endblock %}
@@ -161,11 +198,13 @@
     </p>
   </header>
 
-  <section class="map-summary">
-    <span><strong>{{ "{:,}".format(summary.n_nodes) }}</strong> genes total</span>
-    <span><strong>{{ "{:,}".format(summary.covered) }}</strong> assigned to a community ({{ "%.1f%%"|format(summary.covered / summary.n_nodes * 100) }})</span>
-    <span><strong>{{ summary.n_clusters }}</strong> communities</span>
-    <span>modularity <strong>Q = {{ "%.3f"|format(summary.modularity) }}</strong></span>
+  <section class="map-summary-band">
+    <div class="map-summary">
+      <span><strong>{{ "{:,}".format(summary.n_nodes) }}</strong> genes total</span>
+      <span><strong>{{ "{:,}".format(summary.covered) }}</strong> assigned to a community ({{ "%.1f%%"|format(summary.covered / summary.n_nodes * 100) }})</span>
+      <span><strong>{{ summary.n_clusters }}</strong> communities</span>
+      <span>modularity <strong>Q = {{ "%.3f"|format(summary.modularity) }}</strong></span>
+    </div>
   </section>
 
   <p class="map-help">
@@ -192,6 +231,9 @@
     <p class="ms-foot" id="ms-foot"></p>
   </div>
 
+</main>
+
+<section class="map-foot-band">
   <p class="map-foot">
     Edges are the union of partner mentions Opus extracted in each gene's
     <code>mechanism_profile</code> and shared complex membership materialized
@@ -200,8 +242,7 @@
     {{ summary.n_isolated }} fully-isolated micro-communities are skipped
     because they have zero inter-cluster partner traffic.
   </p>
-
-</main>
+</section>
 {% endblock %}
 
 {% block scripts %}

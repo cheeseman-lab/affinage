@@ -1663,9 +1663,39 @@ code {
   :root { --gutter: 1rem; }
   body { font-size: 14px; }
   .nav-links { gap: 0.85rem; font-size: 0.78rem; }
+  .nav-tag { display: none; }
   .gene-symbol { font-size: 2.2rem; }
   .history-step { grid-template-columns: 80px 1fr; gap: 0.7rem; }
   .headline-row { grid-template-columns: 1fr; }
   .home-stats { grid-template-columns: 1fr; }
   .home-search-meta { display: none; }
+  .home-search-input { font-size: 1.05rem; padding: 0.8rem 0.9rem; }
+  .pipe-arrow { display: none; }       /* arrows lose meaning when steps stack */
+  .pipe-step { flex: 1 1 100%; }       /* steps stack vertically */
+
+  /* Tables: allow horizontal scroll instead of breaking the layout. */
+  .api-table, .corpus-table, .evidence-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+  }
+  .api-table tbody td:first-child { white-space: nowrap; }
+
+  /* Gene page: tighten counts strip + section heading layout. */
+  .gene-section-details > summary {
+    grid-template-columns: 1fr auto;
+  }
+  .counts-strip { gap: 0.85rem 1.2rem; font-size: 0.78rem; }
+
+  /* About page: pipeline stages narrower padding. */
+  .pipeline-stage { padding-left: 0.7rem; }
+  .pipeline-stage-head { gap: 0.5rem; }
+  .pipeline-stage-meta { margin-left: 0; }
+
+  /* Stats: ledger row stacks. */
+  .ledger-row { grid-template-columns: 1fr; gap: 0.4rem; padding: 0.7rem 0.85rem; }
+
+  /* Footer: stack instead of justify-between. */
+  .foot-inner { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 }
