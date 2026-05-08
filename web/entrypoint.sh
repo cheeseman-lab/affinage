@@ -2,10 +2,22 @@
 # First-boot DB seed: if /data/affinage.db isn't on the volume yet, download
 # it from the Railway S3-compatible bucket. Persists across restarts because
 # /data is a Railway persistent volume.
+#
+# Force-refresh override: set the env var S3_FORCE_REFRESH=1 to delete the
+# on-volume copy and re-download from S3 even if the file is present. Used
+# after a schema migration when the volume's cached DB is stale relative to
+# the wheel's Pydantic + SQL expectations. Unset the var after the pod has
+# successfully booted with the new DB so subsequent restarts skip the
+# 50-second download.
 set -e
 
 DB_PATH="${AFFINAGE_DB_PATH:-/data/affinage.db}"
 mkdir -p "$(dirname "$DB_PATH")"
+
+if [ "$S3_FORCE_REFRESH" = "1" ] && [ -f "$DB_PATH" ]; then
+    echo "[entrypoint] S3_FORCE_REFRESH=1 — removing $DB_PATH ($(stat -c %s "$DB_PATH") bytes) before re-download"
+    rm -f "$DB_PATH"
+fi
 
 if [ -f "$DB_PATH" ] && [ -s "$DB_PATH" ]; then
     echo "[entrypoint] DB present at $DB_PATH ($(stat -c %s "$DB_PATH") bytes), skipping download"
