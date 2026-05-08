@@ -219,10 +219,13 @@ paragraph itself is not shown, preserving Pass~1's no-paraphrase invariant.
     genome) marks the coverage gap where UniProt has fewer than 200
     characters of curated function and Affinage produces $\ge$500
     characters of synthesized narrative. The red floor band
-    (1{,}599 genes, 8.3\%) is the population for which Affinage
-    returned zero discoveries after Pass~2 --- a mix of literature-thin
-    genes and Pass~2 explicit refusals on structurally-flagged
-    corpora.}
+    (1{,}599 genes, 8.3\%) marks genes that returned zero discoveries
+    after Pass~2. This floor is intentionally higher than a single-pass
+    baseline would produce: Pass~2 overwrites Pass~1 narratives that the
+    structural rules flagged as corpus-contaminated with explicit refusals
+    rather than retaining a potentially hallucinated narrative. The
+    population is a mix of genuinely literature-thin genes and Pass~2
+    refusals on structurally-flagged corpora.}
   \label{fig:length}
 \end{figure*}
 
@@ -244,12 +247,7 @@ of $\ge$500 characters where UniProt has under 200
 long-tailed: 27.1\% of genes accumulate $\ge$20 discoveries each --- the
 well-studied core --- while 14.7\% return between one and four, where
 the synthesis emits a literature-faithful ``limited mechanism evidence''
-narrative rather than fabricating detail. A red floor band at $y=1$
-(\cref{fig:length}B) marks 1{,}599 genes (8.3\%) that returned zero
-discoveries; this floor is intentionally raised relative to a single-pass
-baseline because Pass~2 overwrites Pass~1 narratives that the
-structural rules flagged as corpus-contaminated with explicit refusals
-rather than retaining a hallucinated narrative.
+narrative rather than fabricating detail.
 
 \paragraph{Pass~2 outcomes.} Of the 6{,}049 flagged genes,
 4{,}450 (73.6\%) recovered a substantive narrative under the augmented
