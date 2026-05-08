@@ -234,7 +234,7 @@ paragraph itself is not shown, preserving Pass~1's no-paraphrase invariant.
  $y = x$. The shaded tan region (5{,}485 genes, 28.4\% of the
  genome) marks the coverage gap where UniProt has fewer than 200
  characters of curated function and Affinage produces $\ge$500
- characters of synthesized narrative. The red floor band
+ characters of mechanistic narrative. The red floor band
  (1{,}599 genes, 8.3\%) marks genes that returned zero discoveries
  after Pass~2. This floor is intentionally higher than a single-pass
  baseline would produce: Pass~2 overwrites Pass~1 narratives that the
@@ -521,7 +521,7 @@ off-target corpus.
 
 The structural rules R1--R3 (\cref{sec:pass2}) are evaluated upstream
 of the LLM and gate Pass~2. We complement them with a six-rule
-output-side layer that scans the synthesized narrative and
+output-side layer that scans the mechanistic narrative and
 flags concordance failures the two-pass pipeline did not eliminate.
 Like R1--R3, every rule is regex- and SQL-based; no LLM is invoked,
 and the flag assignment is reproducible from the database
