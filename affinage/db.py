@@ -62,6 +62,22 @@ CREATE TABLE IF NOT EXISTS gene_round2 (
 )
 """
 
+# Output-side concordance flags (R4–R9). A denormalized projection of
+# the deterministic detector in affinage/audit_rules.py — re-running
+# scripts/detect_audit_flags.py recomputes this table from the DB. The
+# web service reads it to render audit-flag chips + banners.
+_CREATE_AUDIT_FLAG_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_audit_flag (
+    gene               TEXT PRIMARY KEY,
+    tier               TEXT NOT NULL,           -- e.g. '1_REWRITE'
+    verdict            TEXT NOT NULL DEFAULT '',-- human-readable tier label
+    subtype            TEXT NOT NULL DEFAULT '',-- alias_collision / paralog / etc.
+    uniprot_band       TEXT NOT NULL DEFAULT '',-- empty / sparse / medium / rich
+    rules_fired        TEXT NOT NULL DEFAULT '',-- ',' joined R-rule IDs
+    issue              TEXT NOT NULL DEFAULT '' -- one-line diagnostic
+)
+"""
+
 
 def init_db(db_path: Path = DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,6 +85,28 @@ def init_db(db_path: Path = DB_PATH) -> None:
         conn.execute(_CREATE_TABLE)
         conn.execute(_CREATE_RETRY_TABLE)
         conn.execute(_CREATE_ROUND2_TABLE)
+        conn.execute(_CREATE_AUDIT_FLAG_TABLE)
+
+
+def replace_audit_flags(rows: list[dict], db_path: Path = DB_PATH) -> None:
+    """Replace the entire `gene_audit_flag` table with `rows`.
+
+    Each row must have keys: gene, tier, verdict, subtype, uniprot_band,
+    rules_fired, issue. Idempotent — call after re-running the deterministic
+    detector to refresh the table.
+    """
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(_CREATE_AUDIT_FLAG_TABLE)
+        conn.execute("DELETE FROM gene_audit_flag")
+        conn.executemany(
+            """
+            INSERT INTO gene_audit_flag
+                (gene, tier, verdict, subtype, uniprot_band, rules_fired, issue)
+            VALUES (:gene, :tier, :verdict, :subtype, :uniprot_band, :rules_fired, :issue)
+            """,
+            rows,
+        )
+        conn.commit()
 
 
 def upsert_retry(

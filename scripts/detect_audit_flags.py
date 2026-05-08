@@ -1,5 +1,8 @@
 """Run the deterministic post-pass concordance rules (R4–R9) across
-every gene in the database and emit `results/audit_flags.csv`.
+every gene in the database and write the result to:
+  - the `gene_audit_flag` table in `results/affinage.db`
+    (read by the live web service to render audit-flag chips + banners)
+  - `results/audit_flags.csv` as a debug-friendly export
 
 This is a pure-Python, regex- and SQL-only detector. It uses no LLM at
 any stage. Output is fully reproducible from `results/affinage.db` plus
@@ -28,6 +31,7 @@ import sqlite3
 from pathlib import Path
 
 from affinage import audit_rules
+from affinage.db import replace_audit_flags
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_DB = REPO / "results" / "affinage.db"
@@ -160,6 +164,20 @@ def main() -> None:
         for r in rows_out:
             w.writerow(r)
 
+    db_rows = [
+        {
+            "gene": r["Gene"],
+            "tier": r["Tier"],
+            "verdict": r["Verdict"],
+            "subtype": r["Subtype"],
+            "uniprot_band": r["UniProt_Band"],
+            "rules_fired": r["Rules_Fired"],
+            "issue": r["Issue"],
+        }
+        for r in rows_out
+    ]
+    replace_audit_flags(db_rows, db_path=args.db)
+
     by_tier: dict[str, int] = {}
     for r in rows_out:
         by_tier[r["Tier"]] = by_tier.get(r["Tier"], 0) + 1
@@ -168,6 +186,7 @@ def main() -> None:
     for t in sorted(by_tier):
         print(f"  {t:20s}  {by_tier[t]}")
     print(f"Wrote {args.out}")
+    print(f"Refreshed gene_audit_flag in {args.db} ({len(db_rows):,} rows)")
 
 
 if __name__ == "__main__":
