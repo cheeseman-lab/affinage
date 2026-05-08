@@ -263,6 +263,46 @@ rule defined to detect ``the title corpus is the wrong gene,'' verifiable
 without any LLM judge.
 
 %==============================================================
+\section{Comparison with UniProt}
+%==============================================================
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../fig4_concordance.png}
+  \caption{\textbf{Comparison with UniProt curated function.} Rows:
+    UniProt function-field length buckets. Columns: Affinage outcomes.
+    Green border marks the ``pure Affinage win'' cell (UniProt empty,
+    Affinage produced a narrative). Red border marks the ``Affinage
+    no-discovery despite UniProt rich'' cell --- 118 genes, 0.61\% of
+    the genome, the majority being Pass~2 explicit refusals on
+    structurally-flagged corpora rather than extraction failures
+    (\cref{sec:pass2}).}
+  \label{fig:concordance}
+\end{figure}
+
+A direct cross-tabulation of the 19{,}291 annotated genes against
+UniProt's curated function field \citep{uniprot2023}
+(\cref{fig:concordance}) bounds the resource's behavior against the
+field-standard reference. Joint coverage --- UniProt has $\ge$200
+characters of curated function and Affinage returns at least one
+discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
+Pure Affinage wins, where UniProt has no function entry and Affinage
+produces a discovery-anchored narrative, account for 1{,}770 genes
+(9.2\%). Affinage upgrades over a sparse UniProt entry
+($<$200 characters) add another 4{,}427 genes (22.9\%). Concordant
+orphans, where UniProt is sparse-or-empty and Affinage returns no
+discoveries, account for 1{,}481 genes (7.7\%). The cell that warrants direct examination is
+UniProt-rich ($\ge$200 characters) and Affinage no-discovery:
+\textbf{118 genes (0.61\%)}. Of these 118, the majority arise from
+Pass~2 explicitly refusing on a structurally-flagged corpus rather than
+from an extraction failure. The single-pass paper would have reported
+247 hard misses (1.3\%); Pass~2 collapses this cell to 118 not by
+recovering the misses but by re-evaluating each one against
+gene2pubmed-curated literature and overwriting Pass~1 narratives that
+the augmented corpus did not support. \cref{app:misses} gives the full
+breakdown.
+
+
 \section{Case studies}
 %==============================================================
 
@@ -345,46 +385,6 @@ its mechanism has been defined over the last five years --- a gene whose
 biology exists in no reference database.
 
 %==============================================================
-\section{Concordance with UniProt}
-%==============================================================
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig4_concordance.png}
-  \caption{\textbf{Concordance with UniProt curated function.} Rows:
-    UniProt function-field length buckets. Columns: Affinage outcomes.
-    Green border marks the ``pure Affinage win'' cell (UniProt empty,
-    Affinage produced a narrative). Red border marks the ``Affinage
-    no-discovery despite UniProt rich'' cell --- 118 genes, 0.61\% of
-    the genome, the majority being Pass~2 explicit refusals on
-    structurally-flagged corpora rather than extraction failures
-    (\cref{sec:pass2}).}
-  \label{fig:concordance}
-\end{figure}
-
-A direct cross-tabulation of the 19{,}291 annotated genes against
-UniProt's curated function field \citep{uniprot2023}
-(\cref{fig:concordance}) bounds the resource's behavior against the
-field-standard reference. Joint coverage --- UniProt has $\ge$200
-characters of curated function and Affinage returns at least one
-discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
-Pure Affinage wins, where UniProt has no function entry and Affinage
-produces a discovery-anchored narrative, account for 1{,}770 genes
-(9.2\%). Affinage upgrades over a sparse UniProt entry
-($<$200 characters) add another 4{,}427 genes (22.9\%). Concordant
-orphans, where UniProt is sparse-or-empty and Affinage returns no
-discoveries, account for 1{,}481 genes (7.7\%). The cell that warrants direct examination is
-UniProt-rich ($\ge$200 characters) and Affinage no-discovery:
-\textbf{118 genes (0.61\%)}. Of these 118, the majority arise from
-Pass~2 explicitly refusing on a structurally-flagged corpus rather than
-from an extraction failure. The single-pass paper would have reported
-247 hard misses (1.3\%); Pass~2 collapses this cell to 118 not by
-recovering the misses but by re-evaluating each one against
-gene2pubmed-curated literature and overwriting Pass~1 narratives that
-the augmented corpus did not support. \cref{app:misses} gives the full
-breakdown.
-
-%==============================================================
 \section{Limitations}
 %==============================================================
 
@@ -457,9 +457,10 @@ gene list and model identifiers (Sonnet~4.6, Opus~4.6).
 % Acknowledgements are suppressed in double-blind submission mode.
 % Uncomment for camera-ready with \usepackage[accepted]{icml2026}.
 % \begin{icmlacknowledgements}
-% We thank members of the Cheeseman laboratory for useful feedback.
+% We thank members of the Cheeseman laboratory for useful feedback,
+% and Bailey Bova for discussion and support.
 % This work was supported by grants from the NIH/NIGMS
-% and the Chan Zuckerberg Initiative to I.M.C.\ and P.C.B.
+% and the Chan Zuckerberg Initiative to I.M.C.
 % M.D.\ is supported in part by an NSF GRFP fellowship (000955563).
 % This research was also supported by the Whitehead Innovation
 % Initiative (to I.M.C.).
