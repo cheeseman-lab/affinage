@@ -1,0 +1,366 @@
+{% extends "base.html" %}
+{% block title %}Map — Affinage{% endblock %}
+{% block description %}Genome-wide community structure of the Affinage partner graph, computed offline by Louvain over partner + complex co-membership edges.{% endblock %}
+
+{% block head_extra %}
+<style>
+  .map-shell { max-width: 1180px; margin: 0 auto; padding: 2rem var(--gutter) 4rem; }
+  .map-summary {
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+    font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3);
+    border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft);
+    padding: 0.7rem 0;
+  }
+  .map-summary strong { color: var(--ink); font-weight: 600; }
+  .meta-cy {
+    width: 100%; height: 520px;
+    background: var(--paper);
+    border: 1px solid var(--rule-soft); border-radius: 4px;
+    margin-bottom: 1.5rem;
+  }
+  .map-foot {
+    margin: 0 0 2rem; font-size: 0.85rem; color: var(--ink-3);
+    line-height: 1.55; max-width: 70ch;
+  }
+  .map-foot a { color: var(--violet); }
+  .cluster-list {
+    display: flex; flex-direction: column; gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
+  .cluster-row {
+    border: 1px solid var(--rule-soft);
+    border-radius: 4px;
+    background: var(--paper);
+  }
+  .cluster-row[open] { border-color: var(--violet); }
+  .cluster-summary {
+    list-style: none;
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1.4fr) minmax(0, 2fr) auto;
+    gap: 1rem;
+    padding: 0.85rem 1.1rem;
+    align-items: baseline;
+    cursor: pointer;
+  }
+  .cluster-summary::-webkit-details-marker { display: none; }
+  .cluster-summary:hover { background: var(--paper-2); }
+  .cluster-row[open] .cluster-summary { background: var(--violet-bg); }
+  .cl-id { font-family: var(--mono); font-size: 0.78rem; color: var(--ink-3); font-weight: 600; }
+  .cl-central {
+    font-family: var(--mono); font-weight: 600; font-size: 0.95rem;
+    color: var(--ink);
+  }
+  .cl-central .size {
+    font-family: var(--mono); font-weight: 400;
+    font-size: 0.72rem; color: var(--ink-3); margin-left: 0.5rem;
+  }
+  .cl-tags {
+    display: flex; flex-wrap: wrap; gap: 0.3rem;
+    font-size: 0.78rem;
+  }
+  .cl-tag {
+    padding: 0.1rem 0.45rem;
+    background: var(--paper-2);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    color: var(--ink-2);
+  }
+  .cl-tag .n {
+    font-family: var(--mono); font-size: 0.65rem;
+    color: var(--ink-3); margin-left: 0.3rem;
+  }
+  .cl-toggle {
+    color: var(--ink-3); font-family: var(--mono); font-size: 0.78rem;
+  }
+  .cluster-row[open] .cl-toggle::before { content: '−'; }
+  .cluster-row:not([open]) .cl-toggle::before { content: '+'; }
+  .cluster-body {
+    padding: 0.5rem 1.1rem 1.1rem;
+    border-top: 1px solid var(--rule-soft);
+  }
+  .cluster-meta {
+    display: grid; grid-template-columns: 110px 1fr;
+    gap: 0.4rem 1rem; font-size: 0.85rem; color: var(--ink-2);
+    margin-bottom: 0.85rem;
+  }
+  .cluster-meta dt {
+    font-family: var(--mono); font-size: 0.62rem;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--ink-3); align-self: center;
+  }
+  .cluster-meta dd { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .cluster-cy {
+    width: 100%; height: 420px;
+    background: var(--paper);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+  }
+  .cluster-loading {
+    height: 420px; display: flex; align-items: center; justify-content: center;
+    color: var(--ink-3); font-style: italic; font-size: 0.9rem;
+  }
+  .cluster-members-bar {
+    margin-top: 0.7rem;
+    font-family: var(--mono); font-size: 0.74rem;
+    color: var(--ink-3);
+  }
+  .cluster-members-bar strong { color: var(--ink); font-weight: 600; }
+  .cluster-trunc-note {
+    margin-bottom: 0.5rem;
+    padding: 0.45rem 0.7rem;
+    background: var(--amber-bg);
+    border-left: 2px solid var(--amber);
+    border-radius: 0 3px 3px 0;
+    font-size: 0.8rem; color: var(--ink-2);
+  }
+  .cluster-trunc-note strong { color: var(--amber-text); }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="map-shell">
+
+  <header class="page-head">
+    <h1 class="page-h1">Map</h1>
+    <p class="page-lede">
+      A genome-wide view of the Affinage partner graph, partitioned into
+      communities by Louvain. Each top-level node is a community of
+      tightly-connected genes; edges between communities are weighted by
+      how often a gene in one cites a gene in the other. Click a community
+      below to expand its internal subgraph.
+    </p>
+  </header>
+
+  <section class="map-summary">
+    <span><strong>{{ "{:,}".format(summary.n_nodes) }}</strong> genes</span>
+    <span><strong>{{ "{:,}".format(summary.n_edges) }}</strong> edges (partners ∪ complex membership)</span>
+    <span><strong>{{ summary.n_clusters }}</strong> communities of size ≥ 3</span>
+    <span><strong>{{ "{:,}".format(summary.covered) }}</strong> genes covered ({{ "%.1f%%"|format(summary.covered / summary.n_nodes * 100) }})</span>
+    <span>modularity <strong>Q = {{ "%.3f"|format(summary.modularity) }}</strong></span>
+  </section>
+
+  <div class="meta-cy" id="meta-cy" role="img" aria-label="Genome-wide community meta-graph"></div>
+
+  <p class="map-foot">
+    Edges are the union of (a) partner mentions Opus extracted in each gene's
+    <code>mechanism_profile</code> and (b) shared complex membership materialized
+    as a clique. Louvain ran with weighted edges (complex co-membership weighted
+    higher than single-mention partner edges). Communities of size &lt; 3 are
+    omitted. Source for this view: <code>scripts/build_clusters.py</code>.
+  </p>
+
+  <h2 class="about-section-h" style="margin-top: 1.5rem;">Communities</h2>
+
+  <div class="cluster-list">
+    {% for c in clusters %}
+    <details class="cluster-row" id="c{{ c.id }}" data-cluster-id="{{ c.id }}">
+      <summary class="cluster-summary">
+        <span class="cl-id">#{{ c.id }}</span>
+        <span class="cl-central">{{ c.central }}<span class="size">{{ c.size }} genes</span></span>
+        <span class="cl-tags">
+          {% for t in c.top_activity[:2] %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}
+          {% for t in c.top_localization[:2] %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}
+        </span>
+        <span class="cl-toggle"></span>
+      </summary>
+      <div class="cluster-body">
+        <dl class="cluster-meta">
+          <dt>Activity</dt>
+          <dd>{% for t in c.top_activity %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}</dd>
+          <dt>Localization</dt>
+          <dd>{% for t in c.top_localization %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}</dd>
+          {% if c.top_pathway %}<dt>Pathway</dt><dd>{% for t in c.top_pathway %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}</dd>{% endif %}
+          {% if c.top_complexes %}<dt>Complexes</dt><dd>{% for t in c.top_complexes %}<span class="cl-tag">{{ t.label }}<span class="n">{{ t.n }}</span></span>{% endfor %}</dd>{% endif %}
+        </dl>
+        <div class="cluster-cy" id="cy-{{ c.id }}">
+          <div class="cluster-loading">click to load subgraph…</div>
+        </div>
+        <div class="cluster-members-bar"><strong>Central</strong>: {{ c.central }} · <a href="/gene/{{ c.central }}">/gene/{{ c.central }}</a> · <a href="/graph/{{ c.central }}">/graph/{{ c.central }}</a></div>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+<script>
+(function() {
+  // -------- Meta-graph (cluster-of-clusters) --------
+  fetch('/api/clusters')
+    .then(r => r.json())
+    .then(p => {
+      const sizeMin = Math.min(...p.nodes.map(n => n.size));
+      const sizeMax = Math.max(...p.nodes.map(n => n.size));
+      const scale = s => 18 + 60 * Math.sqrt((s - sizeMin) / Math.max(1, sizeMax - sizeMin));
+      const wMax = Math.max(...p.edges.map(e => e.w), 1);
+
+      cytoscape({
+        container: document.getElementById('meta-cy'),
+        elements: {
+          nodes: p.nodes.map(n => ({
+            data: {
+              id: 'c' + n.id,
+              label: n.central,
+              size: scale(n.size),
+              n_genes: n.size,
+            }
+          })),
+          edges: p.edges.map((e, i) => ({
+            data: {
+              id: 'me' + i,
+              source: 'c' + e.a, target: 'c' + e.b,
+              weight: e.w,
+              w_norm: 0.5 + 4.5 * (e.w / wMax),
+            }
+          })),
+        },
+        style: [
+          {
+            selector: 'node',
+            style: {
+              'background-color': '#3704FF',
+              'label': 'data(label)',
+              'width': 'data(size)',
+              'height': 'data(size)',
+              'font-family': 'JetBrains Mono, monospace',
+              'font-size': 11,
+              'font-weight': 600,
+              'color': '#0E0A1A',
+              'text-valign': 'bottom',
+              'text-margin-y': 4,
+              'text-outline-color': '#FBFAFD',
+              'text-outline-width': 2.4,
+              'border-width': 1.5,
+              'border-color': '#160266',
+              'border-opacity': 0.9,
+            }
+          },
+          {
+            selector: 'edge',
+            style: {
+              'curve-style': 'bezier',
+              'width': 'data(w_norm)',
+              'line-color': '#C7C2D2',
+              'opacity': 0.55,
+            }
+          },
+        ],
+        layout: {
+          name: 'cose',
+          animate: false,
+          nodeRepulsion: 12000,
+          idealEdgeLength: 120,
+          gravity: 0.3,
+        },
+        wheelSensitivity: 0.3,
+      }).on('tap', 'node', evt => {
+        const id = evt.target.data('id').slice(1);
+        const row = document.getElementById('c' + id);
+        if (!row) return;
+        if (!row.open) row.open = true;
+        row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    })
+    .catch(err => {
+      document.getElementById('meta-cy').textContent = 'Failed to load: ' + err.message;
+    });
+
+  // -------- Lazy per-cluster subgraphs --------
+  const loaded = new Set();
+  document.querySelectorAll('.cluster-row').forEach(row => {
+    row.addEventListener('toggle', () => {
+      if (!row.open) return;
+      const cid = row.dataset.clusterId;
+      if (loaded.has(cid)) return;
+      loaded.add(cid);
+      const container = document.getElementById('cy-' + cid);
+
+      fetch('/api/cluster/' + cid)
+        .then(r => r.json())
+        .then(p => {
+          container.innerHTML = '';
+          if (p.truncated) {
+            const note = document.createElement('div');
+            note.className = 'cluster-trunc-note';
+            note.innerHTML = `Showing the <strong>${p.shown}</strong> highest-degree genes ` +
+                             `out of ${p.size} cluster members (capped to keep the layout legible).`;
+            container.parentNode.insertBefore(note, container);
+          }
+          cytoscape({
+            container: container,
+            elements: {
+              nodes: p.nodes.map(n => ({
+                data: {
+                  id: n.id, label: n.id,
+                  is_central: n.is_central ? 1 : 0,
+                  primary_activity: n.primary_activity || '',
+                  primary_localization: n.primary_localization || '',
+                }
+              })),
+              edges: p.edges.map((e, i) => ({
+                data: { id: 'e' + i, source: e.source, target: e.target }
+              })),
+            },
+            style: [
+              {
+                selector: 'node',
+                style: {
+                  'background-color': '#5F36FF',
+                  'label': 'data(label)',
+                  'width': 16, 'height': 16,
+                  'font-family': 'JetBrains Mono, monospace',
+                  'font-size': 9,
+                  'font-weight': 600,
+                  'color': '#0E0A1A',
+                  'text-valign': 'bottom',
+                  'text-margin-y': 3,
+                  'text-outline-color': '#FBFAFD',
+                  'text-outline-width': 2,
+                  'border-width': 1, 'border-color': '#160266', 'border-opacity': 0.5,
+                }
+              },
+              {
+                selector: 'node[is_central = 1]',
+                style: {
+                  'background-color': '#3704FF',
+                  'width': 28, 'height': 28,
+                  'font-size': 12, 'font-weight': 700,
+                  'border-width': 2.5,
+                }
+              },
+              {
+                selector: 'edge',
+                style: {
+                  'curve-style': 'bezier',
+                  'width': 1.0,
+                  'line-color': '#C7C2D2',
+                  'target-arrow-color': '#C7C2D2',
+                  'target-arrow-shape': 'triangle',
+                  'arrow-scale': 0.6,
+                  'opacity': 0.55,
+                }
+              },
+            ],
+            layout: {
+              name: 'cose',
+              animate: false,
+              nodeRepulsion: 4000,
+              idealEdgeLength: 50,
+            },
+            wheelSensitivity: 0.3,
+          }).on('tap', 'node', evt => {
+            window.location.href = '/gene/' + evt.target.data('id');
+          });
+        })
+        .catch(err => {
+          container.innerHTML = '<div class="cluster-loading">Failed: ' + err.message + '</div>';
+        });
+    });
+  });
+})();
+</script>
+{% endblock %}

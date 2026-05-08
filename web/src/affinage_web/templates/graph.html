@@ -35,11 +35,27 @@
   .selected-info {
     margin-top: 0.7rem; min-height: 1.5rem;
     font-size: 0.86rem; color: var(--ink);
-    padding: 0.5rem 0.7rem; background: var(--violet-bg); border-radius: 4px;
+    padding: 0.6rem 0.85rem; background: var(--violet-bg); border-radius: 4px;
     display: none;
   }
   .selected-info.visible { display: block; }
   .selected-info strong { color: var(--violet); }
+  .selected-info .ti-head { line-height: 1.4; }
+  .selected-info .ti-row {
+    margin-top: 0.45rem;
+    display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+  .selected-info .ti-k {
+    font-family: var(--mono); font-size: 0.62rem;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--ink-3); min-width: 80px;
+  }
+  .selected-info .ti-chip {
+    background: rgba(255,255,255,0.7); color: var(--ink);
+    padding: 0.1rem 0.45rem; border-radius: 3px;
+    font-size: 0.78rem;
+  }
 </style>
 {% endblock %}
 
@@ -93,16 +109,19 @@
     </div>
     <div class="panel">
       <h3>How to read this</h3>
-      <p style="margin: 0;">
-        Hover or click a node to inspect its UniProt-band and primary
-        activity. Partners shown in green have their own Affinage record
-        — click to navigate to <em>that</em> gene's neighborhood and
-        explore from there. Partners shown in beige are mentioned in
-        the literature but have no Affinage record; this typically
-        means the partner is a complex name, a regulator referenced by
-        symbol but not in our HGNC universe, or a gene we couldn't
-        annotate.
+      <p style="margin: 0 0 0.55rem 0;">
+        Edges come from the synthesis pass — every named protein partner
+        Opus cited for a gene becomes a directed <code>gene → partner</code>
+        edge. Not an external interactome (no STRING, no BioGRID); just
+        what the literature corpus said goes together.
       </p>
+      <ul style="margin: 0; padding-left: 1.1rem; font-size: 0.86rem; line-height: 1.5;">
+        <li><strong>1-hop</strong>: the gene's own partners. <strong>2-hop</strong>: expand only through partners that have their own Affinage record, to avoid splaying into freetext symbols.</li>
+        <li><strong>Green</strong> node = partner has its own record (clickable). <strong>Slate</strong> = literature-named but no record (complex name, alias, or off-universe gene).</li>
+        <li><strong>Node size</strong> ∝ that node's own partner count. <strong>Popularity</strong> = how many distinct genes name this partner.</li>
+        <li>Edges are <strong>directed and asymmetric</strong> — <code>A → B</code> doesn't imply <code>B → A</code>.</li>
+        <li>Click any node to inspect its molecular activity, localization, pathway, and complex memberships.</li>
+      </ul>
     </div>
   </div>
 </main>
@@ -233,6 +252,12 @@
       });
 
       const info = document.getElementById('selected-info');
+      const escapeHtml = s => String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const termRow = (label, items) => {
+        if (!items || !items.length) return '';
+        const chips = items.map(t => `<span class="ti-chip">${escapeHtml(t)}</span>`).join('');
+        return `<div class="ti-row"><span class="ti-k">${label}</span>${chips}</div>`;
+      };
       cy.on('tap', 'node', evt => {
         const n = evt.target.data();
         cy.edges().removeClass('highlighted');
@@ -240,16 +265,20 @@
         const upChunk = n.uniprot_chars
           ? `UniProt: ${n.uniprot_band} (${n.uniprot_chars} ch)`
           : 'UniProt: not in our cache';
-        const actChunk = n.primary_activity
-          ? ` &middot; ${n.primary_activity}`
-          : '';
         const linkChunk = n.in_universe
           ? ` &middot; <a href="/gene/${n.id}">/gene/${n.id}</a>` +
             ` &middot; <a href="/graph/${n.id}">explore from here →</a>`
           : '';
-        info.innerHTML =
-          `<strong>${n.id}</strong> &middot; popularity ${n.popularity || 0} ` +
-          `&middot; ${n.n_partners || 0} partners &middot; ${upChunk}${actChunk}${linkChunk}`;
+        const head =
+          `<strong>${escapeHtml(n.id)}</strong> &middot; popularity ${n.popularity || 0} ` +
+          `&middot; ${n.n_partners || 0} partners &middot; ${upChunk}${linkChunk}`;
+        const body = n.in_universe
+          ? termRow('Activity', n.molecular_activity) +
+            termRow('Localization', n.localization) +
+            termRow('Pathway', n.pathway) +
+            termRow('Complexes', n.complexes)
+          : '';
+        info.innerHTML = `<div class="ti-head">${head}</div>${body}`;
         info.classList.add('visible');
       });
       cy.on('tap', evt => {

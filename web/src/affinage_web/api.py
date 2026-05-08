@@ -43,6 +43,18 @@ except OSError:
     _ASSET_V = "0"
 templates.env.globals["asset_v"] = _ASSET_V
 
+# Precomputed Louvain clusters (scripts/build_clusters.py output). Loaded
+# once at module import — the file ships with the package.
+_CLUSTERS_PATH = Path(__file__).parent / "data" / "clusters.json"
+try:
+    import json as _json
+
+    _CLUSTERS: dict | None = _json.loads(_CLUSTERS_PATH.read_text(encoding="utf-8"))
+    _CLUSTER_BY_ID: dict[int, dict] = {c["id"]: c for c in _CLUSTERS["clusters"]}
+except (OSError, ValueError):
+    _CLUSTERS = None
+    _CLUSTER_BY_ID = {}
+
 router = APIRouter()
 
 
@@ -238,6 +250,159 @@ def api_page(request: Request) -> Any:
         request,
         "api.html",
         {"active": "api", "stats": db.get_site_stats()},
+    )
+
+
+@router.get("/clusters", response_class=HTMLResponse)
+def clusters_page(request: Request) -> Any:
+    if _CLUSTERS is None:
+        raise HTTPException(status_code=503, detail="Cluster data not built")
+    summary = {
+        "n_nodes": _CLUSTERS["n_nodes"],
+        "n_edges": _CLUSTERS["n_edges"],
+        "n_clusters": _CLUSTERS["n_clusters"],
+        "modularity": _CLUSTERS["modularity"],
+        "covered": sum(c["size"] for c in _CLUSTERS["clusters"]),
+    }
+    return templates.TemplateResponse(
+        request,
+        "clusters.html",
+        {
+            "active": "map",
+            "stats": db.get_site_stats(),
+            "summary": summary,
+            "clusters": _CLUSTERS["clusters"],
+        },
+    )
+
+
+@router.get("/api/clusters")
+def api_clusters() -> JSONResponse:
+    """Meta-graph payload: clusters as nodes (id, size, central, top labels)
+    and inter-cluster edges weighted by partner+complex co-occurrence."""
+    if _CLUSTERS is None:
+        raise HTTPException(status_code=503, detail="Cluster data not built")
+    nodes = [
+        {
+            "id": c["id"],
+            "size": c["size"],
+            "central": c["central"],
+            "label": c["central"],
+            "top_activity": [t["label"] for t in c["top_activity"][:2]],
+            "top_localization": [t["label"] for t in c["top_localization"][:2]],
+        }
+        for c in _CLUSTERS["clusters"]
+    ]
+    return JSONResponse(
+        {
+            "n_nodes": _CLUSTERS["n_nodes"],
+            "n_edges": _CLUSTERS["n_edges"],
+            "modularity": _CLUSTERS["modularity"],
+            "nodes": nodes,
+            "edges": _CLUSTERS["meta_edges"],
+        }
+    )
+
+
+# Cytoscape's cose layout slows down at >~300 nodes and dense edges; large
+# clusters (e.g. cluster #0 with 2,889 members) would hairball regardless.
+# Render only the top-N most-connected genes within the cluster — the
+# "skeleton" that Louvain locked onto — and report the truncation.
+_CLUSTER_GRAPH_NODE_CAP = 250
+
+
+@router.get("/api/cluster/{cid}")
+def api_cluster(cid: int) -> JSONResponse:
+    """Per-cluster subgraph: members + the gene_partner edges among them.
+
+    Restricting edges to within-cluster members keeps the rendered subgraph
+    on-topic — Louvain already pulled tightly-connected genes together, so
+    the visible graph reads as the cluster's internal structure. For
+    clusters above _CLUSTER_GRAPH_NODE_CAP we keep only the highest-degree
+    genes in the within-cluster graph; the full member list still flows
+    through `top_activity` / `top_localization` summaries above.
+    """
+    cluster = _CLUSTER_BY_ID.get(cid)
+    if cluster is None:
+        raise HTTPException(status_code=404, detail=f"Cluster {cid} not found")
+    members = cluster["members"]
+    member_set = set(members)
+    placeholders = ",".join(["?"] * len(members))
+    raw_edges: list[tuple[str, str]] = []
+    with db.cursor() as cur:
+        rows = cur.execute(
+            f"SELECT gene, partner FROM gene_partner "
+            f"WHERE gene IN ({placeholders}) AND partner IN ({placeholders})",
+            members + members,
+        ).fetchall()
+        for r in rows:
+            if r["gene"] != r["partner"] and r["partner"] in member_set:
+                raw_edges.append((r["gene"], r["partner"]))
+        # Per-node primary activity + localization for tooltips/coloring.
+        term_rows = cur.execute(
+            f"SELECT gene, axis, term_label FROM gene_term "
+            f"WHERE gene IN ({placeholders}) AND term_label != ''",
+            members,
+        ).fetchall()
+
+    # Within-cluster degree (undirected, no double-count) — used both to
+    # truncate large clusters and to pick which nodes to keep.
+    degree: dict[str, int] = {m: 0 for m in members}
+    for s, t in raw_edges:
+        degree[s] = degree.get(s, 0) + 1
+        degree[t] = degree.get(t, 0) + 1
+
+    truncated = False
+    keep_set: set[str]
+    if len(members) > _CLUSTER_GRAPH_NODE_CAP:
+        truncated = True
+        # Always include the central node, then top by degree.
+        ranked = sorted(members, key=lambda m: (-degree.get(m, 0), m))
+        keep_list = [cluster["central"]] + [
+            m for m in ranked if m != cluster["central"]
+        ][: _CLUSTER_GRAPH_NODE_CAP - 1]
+        keep_set = set(keep_list)
+    else:
+        keep_set = member_set
+
+    primary_activity: dict[str, str] = {}
+    primary_loc: dict[str, str] = {}
+    for r in term_rows:
+        if r["gene"] not in keep_set:
+            continue
+        if r["axis"] == "molecular_activity":
+            primary_activity.setdefault(r["gene"], r["term_label"])
+        elif r["axis"] == "localization":
+            primary_loc.setdefault(r["gene"], r["term_label"])
+    nodes = [
+        {
+            "id": m,
+            "is_central": (m == cluster["central"]),
+            "primary_activity": primary_activity.get(m, ""),
+            "primary_localization": primary_loc.get(m, ""),
+        }
+        for m in sorted(keep_set)
+    ]
+    edges = [
+        {"source": s, "target": t}
+        for (s, t) in raw_edges
+        if s in keep_set and t in keep_set
+    ]
+    return JSONResponse(
+        {
+            "id": cluster["id"],
+            "size": cluster["size"],
+            "central": cluster["central"],
+            "shown": len(nodes),
+            "truncated": truncated,
+            "node_cap": _CLUSTER_GRAPH_NODE_CAP,
+            "top_activity": cluster["top_activity"],
+            "top_localization": cluster["top_localization"],
+            "top_pathway": cluster["top_pathway"],
+            "top_complexes": cluster["top_complexes"],
+            "nodes": nodes,
+            "edges": edges,
+        }
     )
 
 

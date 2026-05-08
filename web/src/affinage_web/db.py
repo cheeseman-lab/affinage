@@ -577,10 +577,26 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
             )
 
         primary_activity: dict[str, str] = {}
+        primary_localization: dict[str, str] = {}
+        primary_pathway: dict[str, str] = {}
+        terms_by_gene: dict[str, dict[str, list[str]]] = {}
         for r in cur.execute(
-            "SELECT gene, term_label FROM gene_term WHERE axis='molecular_activity'"
+            "SELECT gene, axis, term_label FROM gene_term WHERE term_label != ''"
         ).fetchall():
-            primary_activity.setdefault(r["gene"], r["term_label"])
+            ax = r["axis"]
+            label = r["term_label"]
+            if ax == "molecular_activity":
+                primary_activity.setdefault(r["gene"], label)
+            elif ax == "localization":
+                primary_localization.setdefault(r["gene"], label)
+            elif ax == "pathway":
+                primary_pathway.setdefault(r["gene"], label)
+            terms_by_gene.setdefault(r["gene"], {}).setdefault(ax, []).append(label)
+        complexes_by_gene: dict[str, list[str]] = {}
+        for r in cur.execute(
+            "SELECT gene, complex_name FROM gene_complex WHERE complex_name != ''"
+        ).fetchall():
+            complexes_by_gene.setdefault(r["gene"], []).append(r["complex_name"])
 
         # 1-hop partners of center.
         center_partners = [
@@ -626,6 +642,7 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
 
     nodes_payload = []
     for n in sorted(nodes_set):
+        ax = terms_by_gene.get(n, {})
         nodes_payload.append(
             {
                 "id": n,
@@ -636,6 +653,12 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
                 "uniprot_band": up_band.get(n, "unknown"),
                 "uniprot_chars": up_chars.get(n, 0),
                 "primary_activity": primary_activity.get(n, ""),
+                "primary_localization": primary_localization.get(n, ""),
+                "primary_pathway": primary_pathway.get(n, ""),
+                "molecular_activity": ax.get("molecular_activity", [])[:4],
+                "localization": ax.get("localization", [])[:4],
+                "pathway": ax.get("pathway", [])[:3],
+                "complexes": complexes_by_gene.get(n, [])[:3],
             }
         )
     edges_payload = [{"source": s, "target": t} for s, t in edges]
