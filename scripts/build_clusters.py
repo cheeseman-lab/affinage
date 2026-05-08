@@ -267,16 +267,21 @@ def compute_layout(n_clusters: int, edges: list[dict]) -> dict[int, tuple[float,
     """Pre-compute meta-graph node positions with networkx.spring_layout.
 
     The browser then uses preset positions, skipping the per-load layout
-    cost (which would lock up the page for several seconds at 400 nodes).
+    cost. Layout parameters tuned so 400-ish clusters spread cleanly:
+      - k bumped well above the 1/sqrt(N) default so nodes breathe
+      - 500 iterations to settle dense regions
+      - coords scaled to ~1200px wide for the cytoscape canvas
     """
     h = nx.Graph()
     h.add_nodes_from(range(n_clusters))
     for e in edges:
         h.add_edge(e["a"], e["b"], weight=e["w"])
-    pos = nx.spring_layout(h, weight="weight", k=1.0 / max(1, n_clusters) ** 0.5,
-                           iterations=200, seed=SEED)
-    # spring_layout returns coords in [-1, 1] on average; scale for cytoscape.
-    return {int(k): (round(float(v[0]) * 600, 1), round(float(v[1]) * 600, 1))
+    pos = nx.spring_layout(
+        h, weight="weight",
+        k=3.0 / max(1, n_clusters) ** 0.5,
+        iterations=500, seed=SEED,
+    )
+    return {int(k): (round(float(v[0]) * 900, 1), round(float(v[1]) * 900, 1))
             for k, v in pos.items()}
 
 
@@ -331,7 +336,8 @@ def main() -> int:
     print("[4/5] summarizing clusters + computing meta-graph layout")
     clusters = summarize_clusters(con, g, leaves, parent_of=parent_of)
     raw_meta = compute_meta_edges(g, clusters)
-    meta_edges = prune_meta_edges(raw_meta, len(clusters), top_per_node=4)
+    # top-3 per node keeps the structural skeleton without crowding the canvas.
+    meta_edges = prune_meta_edges(raw_meta, len(clusters), top_per_node=3)
     positions = compute_layout(len(clusters), meta_edges)
     for c in clusters:
         x, y = positions.get(c["id"], (0.0, 0.0))
