@@ -7,39 +7,39 @@
   .graph-shell { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.25rem; }
   .graph-head { margin-bottom: 1rem; }
   .graph-head h1 { font-family: 'Fraunces', serif; font-weight: 600; font-size: 1.85rem; margin: 0.25rem 0; }
-  .graph-head .subtitle { color: var(--ink-muted); font-size: 0.95rem; }
-  .graph-head .lede { color: var(--ink-default); font-size: 0.92rem; max-width: 70ch; margin-top: 0.6rem; }
+  .graph-head .subtitle { color: var(--ink-3); font-size: 0.95rem; }
+  .graph-head .lede { color: var(--ink); font-size: 0.92rem; max-width: 70ch; margin-top: 0.6rem; }
   .graph-controls { display: flex; gap: 0.5rem; align-items: center; margin: 0.6rem 0 0.8rem; font-size: 0.85rem; }
   .graph-controls a, .graph-controls button {
-    border: 1px solid var(--rule); background: var(--bg);
-    color: var(--ink-default); padding: 0.3rem 0.7rem; border-radius: 4px;
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink); padding: 0.3rem 0.7rem; border-radius: 4px;
     text-decoration: none; cursor: pointer; font-family: inherit;
     font-size: 0.85rem;
   }
   .graph-controls a.active, .graph-controls button.active {
-    background: var(--brand); color: white; border-color: var(--brand);
+    background: var(--violet); color: white; border-color: var(--violet);
   }
   #cy {
     width: 100%; height: 540px;
-    background: #fbfaf6; border: 1px solid var(--rule); border-radius: 6px;
+    background: var(--paper-2); border: 1px solid var(--rule); border-radius: 6px;
   }
-  .graph-meta { display: flex; gap: 1.5rem; margin-top: 0.6rem; font-size: 0.85rem; color: var(--ink-muted); }
-  .graph-meta strong { color: var(--ink-default); }
+  .graph-meta { display: flex; gap: 1.5rem; margin-top: 0.6rem; font-size: 0.85rem; color: var(--ink-3); }
+  .graph-meta strong { color: var(--ink); }
   .graph-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1rem; font-size: 0.88rem; }
-  .graph-side .panel { background: #fbfaf6; border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; }
-  .graph-side h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin: 0 0 0.5rem; font-weight: 600; }
+  .graph-side .panel { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; }
+  .graph-side h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); margin: 0 0 0.5rem; font-weight: 600; }
   .graph-side ul { margin: 0; padding-left: 1.1rem; }
   .graph-side li { margin: 0.18rem 0; }
-  .legend { display: flex; gap: 1.4rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--ink-muted); align-items: center; margin-top: 0.5rem; }
+  .legend { display: flex; gap: 1.4rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--ink-3); align-items: center; margin-top: 0.5rem; }
   .legend .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
   .selected-info {
     margin-top: 0.7rem; min-height: 1.5rem;
-    font-size: 0.86rem; color: var(--ink-default);
-    padding: 0.5rem 0.7rem; background: #fdf3e1; border-radius: 4px;
+    font-size: 0.86rem; color: var(--ink);
+    padding: 0.5rem 0.7rem; background: var(--violet-bg); border-radius: 4px;
     display: none;
   }
   .selected-info.visible { display: block; }
-  .selected-info strong { color: var(--brand); }
+  .selected-info strong { color: var(--violet); }
 </style>
 {% endblock %}
 
@@ -47,7 +47,7 @@
 <main class="graph-shell">
   <header class="graph-head">
     <div class="subtitle">Literature neighborhood</div>
-    <h1>{{ symbol }}{% if uniprot_full_name %} <span style="font-size: 1.1rem; font-weight: 400; color: var(--ink-muted);">— {{ uniprot_full_name }}</span>{% endif %}</h1>
+    <h1>{{ symbol }}{% if uniprot_full_name %} <span style="font-size: 1.1rem; font-weight: 400; color: var(--ink-3);">— {{ uniprot_full_name }}</span>{% endif %}</h1>
     <p class="lede">
       Each node is a named partner Affinage cited in the
       <code>mechanism_profile</code> of <strong>{{ symbol }}</strong>
@@ -61,7 +61,7 @@
   <div class="graph-controls">
     <a href="/gene/{{ symbol }}">← {{ symbol }} record</a>
     <span style="flex: 1;"></span>
-    <span style="color: var(--ink-muted);">hops:</span>
+    <span style="color: var(--ink-3);">hops:</span>
     <a href="/graph/{{ symbol }}?hops=1" id="hops-1">1</a>
     <a href="/graph/{{ symbol }}?hops=2" id="hops-2">2</a>
     <button id="layout-cose">layout: physics</button>
@@ -72,9 +72,9 @@
   <div id="cy"></div>
 
   <div class="legend">
-    <span><span class="swatch" style="background:#7A1F18;"></span>centre gene</span>
-    <span><span class="swatch" style="background:#3a7d6c;"></span>partner with Affinage record</span>
-    <span><span class="swatch" style="background:#b8a47a;"></span>partner without Affinage record</span>
+    <span><span class="swatch" style="background:#3704FF;"></span>centre gene</span>
+    <span><span class="swatch" style="background:#2F6B45;"></span>partner with Affinage record</span>
+    <span><span class="swatch" style="background:#8A8693;"></span>partner without Affinage record</span>
     <span style="margin-left: auto;">node size ∝ <code>n_partners</code> · click any node to focus</span>
   </div>
 
@@ -89,7 +89,7 @@
   <div class="graph-side">
     <div class="panel">
       <h3>Named complexes for {{ symbol }}</h3>
-      <ul id="complex-list"><li style="color: var(--ink-muted);">loading…</li></ul>
+      <ul id="complex-list"><li style="color: var(--ink-3);">loading…</li></ul>
     </div>
     <div class="panel">
       <h3>How to read this</h3>
@@ -110,7 +110,6 @@
 
 {% block scripts %}
 <script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
-<script src="https://unpkg.com/cytoscape-cose-bilkent@4.1.0/cytoscape-cose-bilkent.js"></script>
 <script>
 (function() {
   const symbol = {{ symbol|tojson }};
@@ -119,9 +118,9 @@
   document.getElementById('hops-' + hops).classList.add('active');
 
   function nodeColor(node) {
-    if (node.is_center) return '#7A1F18';
-    if (node.in_universe) return '#3a7d6c';
-    return '#b8a47a';
+    if (node.is_center) return '#3704FF';
+    if (node.in_universe) return '#2F6B45';
+    return '#8A8693';
   }
 
   function nodeSize(node) {
@@ -140,7 +139,7 @@
       const complexEl = document.getElementById('complex-list');
       complexEl.innerHTML = '';
       if ((payload.complexes || []).length === 0) {
-        complexEl.innerHTML = '<li style="color: var(--ink-muted);">No named complexes recorded.</li>';
+        complexEl.innerHTML = '<li style="color: var(--ink-3);">No named complexes recorded.</li>';
       } else {
         payload.complexes.forEach(c => {
           const li = document.createElement('li');
@@ -177,11 +176,11 @@
               'font-weight': 600,
               'text-valign': 'bottom',
               'text-margin-y': 4,
-              'color': '#322c25',
-              'text-outline-color': '#fbfaf6',
+              'color': '#0E0A1A',
+              'text-outline-color': '#FBFAFD',
               'text-outline-width': 2,
               'border-width': 1,
-              'border-color': '#322c25',
+              'border-color': '#0E0A1A',
               'border-opacity': 0.4,
             }
           },
@@ -189,7 +188,7 @@
             selector: 'node[?is_center]',
             style: {
               'border-width': 3,
-              'border-color': '#322c25',
+              'border-color': '#0E0A1A',
               'font-size': 14,
               'font-weight': 700,
             }
@@ -199,8 +198,8 @@
             style: {
               'curve-style': 'bezier',
               'width': 1.4,
-              'line-color': '#c8bfae',
-              'target-arrow-color': '#c8bfae',
+              'line-color': '#C7C2D2',
+              'target-arrow-color': '#C7C2D2',
               'target-arrow-shape': 'triangle',
               'arrow-scale': 0.7,
               'opacity': 0.7,
@@ -210,21 +209,21 @@
             selector: 'node:selected',
             style: {
               'border-width': 4,
-              'border-color': '#7A1F18',
+              'border-color': '#3704FF',
             }
           },
           {
             selector: 'edge.highlighted',
             style: {
-              'line-color': '#7A1F18',
-              'target-arrow-color': '#7A1F18',
+              'line-color': '#3704FF',
+              'target-arrow-color': '#3704FF',
               'opacity': 1,
               'width': 2.4,
             }
           },
         ],
         layout: {
-          name: 'cose-bilkent',
+          name: 'cose',
           animate: false,
           nodeRepulsion: 6000,
           idealEdgeLength: 80,
@@ -262,7 +261,7 @@
 
       document.getElementById('fit-btn').addEventListener('click', () => cy.fit(null, 30));
       document.getElementById('layout-cose').addEventListener('click', () =>
-        cy.layout({name:'cose-bilkent', animate:true, animationDuration:600,
+        cy.layout({name:'cose', animate:true, animationDuration:600,
                    nodeRepulsion: 6000, idealEdgeLength: 80}).run());
       document.getElementById('layout-concentric').addEventListener('click', () =>
         cy.layout({name:'concentric', animate:true, animationDuration:600,

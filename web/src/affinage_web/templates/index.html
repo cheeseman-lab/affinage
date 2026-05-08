@@ -2,42 +2,55 @@
 {% block title %}Affinage — mechanistic gene annotations{% endblock %}
 
 {% block content %}
+<main class="home-shell">
 
-<section class="search-shell">
-  <h1 class="search-h1">Affinage</h1>
-  <p class="search-pitch">
-    A literature-grounded set of mechanistic annotations for every human
-    protein-coding gene.
-  </p>
-
-  <div class="search-block">
-    <div class="search-wrap" role="search">
-      <span class="glyph" aria-hidden="true">⌕</span>
-      <input
-        id="q" name="q" type="text"
-        class="search-input"
-        placeholder="Gene symbol, e.g. HJURP or CDC20"
-        autocomplete="off" spellcheck="false" autofocus
-        aria-label="Search by HGNC gene symbol or full name">
-      <span class="search-meta" id="search-meta">{{ "{:,}".format(stats.genes) }} genes</span>
-    </div>
-    <div id="typeahead" class="search-typeahead" role="listbox" aria-label="Search results"></div>
-    <div class="search-note">
-      Search matches HGNC symbols and UniProt full names; the underlying
-      narratives are also indexed if no symbol matches.
-    </div>
-  </div>
-
-  <div class="method-blurb">
+  <section class="home-intro">
     <p>
-      Two language models, fed only the literature: a Sonnet reads the corpus
-      and extracts dated discoveries; an Opus arranges them into causal history.
-      No human-curated summaries are passed in. The narrative is its own answer.
+      Affinage is a free, mechanism-grounded annotation for every human
+      protein-coding gene, drawn directly from the published literature.
+      Each per-gene record carries a citation-anchored description, a
+      year-by-year mechanistic history with the open questions made
+      explicit, and a structured mechanism profile — molecular activities,
+      named partners, complex memberships.
     </p>
-    <span class="signoff">— Method, in brief</span>
-  </div>
-</section>
+  </section>
 
+  <section class="home-hero">
+    <form class="home-search" role="search" action="/" method="get" autocomplete="off">
+      <div class="home-search-wrap">
+        <input
+          id="q" name="q" type="text"
+          class="home-search-input"
+          placeholder="Gene symbol, e.g. HJURP or CDC20"
+          spellcheck="false" autofocus
+          aria-label="Search by HGNC gene symbol or full name">
+        <span class="home-search-meta">{{ "{:,}".format(stats.genes) }} human protein-coding genes</span>
+      </div>
+      <div id="typeahead" class="home-typeahead" role="listbox" hidden></div>
+    </form>
+  </section>
+
+  <section class="home-intro home-intro-after">
+    <p>
+      Two language-model passes produce these records: a <em>reading
+      pass</em> extracts dated findings from PubMed, and a <em>synthesis
+      pass</em> arranges them into a description, a year-by-year mechanistic
+      history, and a structured profile. Reference databases like UniProt
+      are never shown to the model — every claim traces back to a PMID. The
+      pipeline re-runs as the literature expands, so downstream tools,
+      agents, and screen-interpretation pipelines can call Affinage's
+      representation directly via the <a href="/api">API</a> rather than
+      re-paraphrasing the same papers.
+    </p>
+  </section>
+
+  <section class="home-examples">
+    <span class="home-examples-label">Try</span>
+    {% set _examples = ['HJURP', 'CDC20', 'INF2', 'BRCA1', 'VIRMA'] %}
+    {% for sym in _examples %}<a class="home-example" href="/gene/{{ sym }}">{{ sym }}</a>{% if not loop.last %}<span class="home-example-sep">·</span>{% endif %}{% endfor %}
+  </section>
+
+</main>
 {% endblock %}
 
 {% block scripts %}
@@ -51,14 +64,14 @@
   let abortController = null;
   let lastHits = [];
 
-  function hide() { ta.classList.remove('open'); ta.innerHTML = ''; active = -1; lastHits = []; }
+  function hide() { ta.hidden = true; ta.innerHTML = ''; active = -1; lastHits = []; }
   function escape(s) { return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   function render(hits, q) {
     lastHits = hits;
     if (!hits.length) {
       ta.innerHTML = '<div class="ta-empty">No matches for &ldquo;' + escape(q) + '&rdquo;.</div>';
-      ta.classList.add('open');
+      ta.hidden = false;
       return;
     }
     ta.innerHTML = hits.map((h, i) => `
@@ -70,7 +83,7 @@
         </div>
       </a>
     `).join('');
-    ta.classList.add('open');
+    ta.hidden = false;
   }
 
   async function doSearch(q) {
@@ -111,15 +124,16 @@
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const q = input.value.trim();
+      if (!q) return;
       if (active >= 0 && rows[active]) {
-        // Use the highlighted row.
         window.location.href = rows[active].href;
-      } else if (lastHits.length > 0) {
-        // Otherwise jump to the first matching hit (covers keyword search:
-        // typing 'kinetochore' should land on the first hit, not /gene/KINETOCHORE).
-        window.location.href = '/gene/' + encodeURIComponent(lastHits[0].gene);
-      } else if (q) {
-        // Last resort: try the input as a literal symbol. The gene page will 404 if not.
+      } else if (lastHits.length) {
+        // Exact-symbol match wins (Enter on "CDC20" should land on /gene/CDC20,
+        // not on the first narrative hit). Otherwise: first hit.
+        const exact = lastHits.find(h => (h.gene || '').toLowerCase() === q.toLowerCase());
+        window.location.href = '/gene/' + encodeURIComponent((exact || lastHits[0]).gene);
+      } else {
+        // No hits: try the input as a literal symbol; the gene page 404s if not.
         window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase());
       }
     } else if (e.key === 'Escape') {

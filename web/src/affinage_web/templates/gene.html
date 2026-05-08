@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ gene }} — Affinage{% endblock %}
-{% block description %}Affinage entry for {{ gene }}: {{ uniprot.full_name or gene }}. Mechanistic timeline, consensus model, and corpus of cited papers.{% endblock %}
+{% block description %}{{ uniprot.full_name or gene }} — mechanistic annotation: description, year-by-year history, evidence, controlled-vocabulary mechanism profile.{% endblock %}
 
 {% block content %}
 
@@ -8,23 +8,8 @@
 
   <nav class="crumbs" aria-label="Breadcrumb">
     <a href="/">Search</a><span class="sep">/</span>
-    <span style="color:var(--ink); font-weight:500;">{{ gene }}</span>
+    <span class="crumb-current">{{ gene }}</span>
   </nav>
-
-  {% if audit_flag %}
-  <aside class="audit-flag audit-flag-{{ audit_flag.severity }}" role="note">
-    <div class="audit-flag-h">
-      <span class="audit-flag-tag">Audit flag · {{ audit_flag.label }}</span>
-      <span class="audit-flag-meta">tier {{ audit_flag.tier.split('_')[0] }} &middot; {{ audit_flag.subtype or audit_flag.verdict }}</span>
-    </div>
-    <p class="audit-flag-body">{{ audit_flag.issue }}</p>
-    <p class="audit-flag-foot">
-      Flagged in the post-pass concordance audit and held for revision.
-      The narrative below is shown as it was generated; treat it as
-      provisional until the underlying record is re-annotated.
-    </p>
-  </aside>
-  {% endif %}
 
   <header class="gene-head">
     <div class="gene-head-left">
@@ -34,11 +19,19 @@
           {{ uniprot.full_name }}{% if uniprot.accession %} · <a href="{{ uniprot.url }}" target="_blank" rel="noopener">UniProt {{ uniprot.accession }}</a>{% endif %}
         </p>
       {% endif %}
-      {% if status_badge %}
-      <div style="margin-top: 0.75rem;">
-        <span class="badge {{ status_badge.cls }}">
-          <span class="pip"></span>{{ status_badge.label }}
-        </span>
+
+      {% if status_badge or audit_flag %}
+      <div class="gene-chips">
+        {% if status_badge %}
+          <span class="badge {{ status_badge.cls }}">
+            <span class="pip"></span>{{ status_badge.label }}
+          </span>
+        {% endif %}
+        {% if audit_flag %}
+          <span class="badge badge-audit" title="{{ audit_flag.subtype or audit_flag.verdict }}">
+            <span class="pip"></span>Audit flag: {{ audit_flag.chip_text }}
+          </span>
+        {% endif %}
       </div>
       {% endif %}
     </div>
@@ -47,215 +40,283 @@
       <dl>
         {% if uniprot.length_aa %}<dt>Length</dt><dd>{{ uniprot.length_aa }} aa</dd>{% endif %}
         {% if uniprot.mass_kda %}<dt>Mass</dt><dd>{{ "%.1f"|format(uniprot.mass_kda) }} kDa</dd>{% endif %}
-        {% if teleology %}<dt>History steps</dt><dd>{{ teleology|length }}</dd>{% endif %}
-        {% if corpus %}<dt>Corpus</dt><dd>{{ corpus|length }} papers</dd>{% endif %}
         {% if run_date %}<dt>Annotated</dt><dd>{{ run_date[:10] }}</dd>{% endif %}
       </dl>
     </div>
   </header>
+
+  {% if audit_flag %}
+  <aside class="audit-flag" role="note">
+    <div class="audit-flag-h">
+      <span class="audit-flag-tag">{{ audit_flag.banner_label }}</span>
+      <span class="audit-flag-meta">{{ audit_flag.subtype or audit_flag.verdict }}</span>
+    </div>
+    <p class="audit-flag-body">{{ audit_flag.issue }}</p>
+    <p class="audit-flag-foot">
+      This narrative is held for revision; treat as provisional.
+    </p>
+  </aside>
+  {% endif %}
+
+  {% if n_corpus or n_cited_pmids or n_findings %}
+  <div class="counts-strip" aria-label="Corpus, citations, and finding counts">
+    {% if n_corpus %}<span class="count-cell" title="Papers Stage 0 retrieved for this gene"><strong>{{ n_corpus }}</strong> papers in source corpus</span>{% endif %}
+    {% if n_cited_pmids %}<span class="count-cell" title="Distinct PMIDs the reading pass cited as evidence"><strong>{{ n_cited_pmids }}</strong> papers cited in narrative</span>{% endif %}
+    {% if n_findings %}<span class="count-cell" title="Number of discovery rows extracted by the reading pass"><strong>{{ n_findings }}</strong> extracted findings</span>{% endif %}
+  </div>
+  {% endif %}
 
   <div class="gene-grid">
 
     <!-- MAIN COLUMN -->
     <div class="gene-main">
 
-      <!-- OPEN MODEL -->
-      <section class="section" style="margin-top: 2rem;" aria-labelledby="om-h">
-        <div class="open-model-panel">
-          <div class="eyebrow"><span class="dot"></span>Consensus model</div>
-          <p class="open-model-text" id="om-h">
-            {% if open_model_html %}
-              {{ open_model_html | safe }}
-            {% else %}
-              <em>No mechanistic narrative was synthesized for this entry.</em>
-            {% endif %}
-          </p>
-        </div>
+      <!-- DESCRIPTION -->
+      <section class="gene-section">
+        <details class="gene-section-details" open>
+          <summary>
+            <h2 class="gene-section-h">Description</h2>
+            <span class="gene-section-sub">Synthesis pass · prose summary of the discoveries below</span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
+          </summary>
+          <div class="gene-section-body">
+            <p class="description-text">
+              {% if open_model_html %}
+                {{ open_model_html | safe }}
+              {% else %}
+                <em>No mechanistic narrative was synthesized for this entry.</em>
+              {% endif %}
+            </p>
+          </div>
+        </details>
       </section>
 
-      <!-- TELEOLOGY -->
-      {% if teleology %}
-      <section class="section" aria-labelledby="teleo-h">
-        <div class="section-head">
-          <h2 class="section-h" id="teleo-h">Mechanistic history</h2>
-          <span class="section-meta">{{ teleology|length }} causal steps</span>
-        </div>
-        <div class="teleo">
-          {% for step in teleology %}
-          <div class="teleo-step">
-            <div class="teleo-year{% if not step.year %} open{% endif %}">
-              {{ step.year if step.year else "?" }}
-            </div>
-            <div>
-              <div class="teleo-claim">
-                {{ step.claim }}
-                {% if step.confidence %}
-                  <span class="teleo-conf c-{{ step.confidence|lower }}">{{ step.confidence }}</span>
-                {% endif %}
-              </div>
-              {% if step.evidence %}
-              <div class="teleo-evidence">{{ step.evidence }}</div>
-              {% endif %}
-              {% if step.pmids %}
-              <div class="teleo-pmids">
-                {% for pmid in step.pmids %}
-                  <a class="pmid-link" href="https://pubmed.ncbi.nlm.nih.gov/{{ pmid }}/" target="_blank" rel="noopener">PMID:{{ pmid }}</a>
-                {% endfor %}
-              </div>
-              {% endif %}
-              {% if step.gaps %}
-              <div class="teleo-gaps">
-                <span class="gap-label">Open question{% if step.gaps|length > 1 %}s{% endif %}</span>
-                <ul>{% for g in step.gaps %}<li>{{ g }}</li>{% endfor %}</ul>
-              </div>
-              {% endif %}
-            </div>
+      <!-- MECHANISTIC HISTORY -->
+      {% if mech_history %}
+      <section class="gene-section">
+        <details class="gene-section-details" open>
+          <summary>
+            <h2 class="gene-section-h">Mechanistic history</h2>
+            <span class="gene-section-sub">Synthesis pass · year-by-year structured walk · {{ mech_history|length }} step{{ 's' if mech_history|length != 1 else '' }}</span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
+          </summary>
+          <div class="gene-section-body">
+            <ol class="history">
+              {% for step in mech_history %}
+              <li class="history-step">
+                <div class="history-year">
+                  <span class="hy-num">{{ step.year }}</span>
+                  {% if step.confidence %}<span class="hy-conf c-{{ step.confidence|lower }}">{{ step.confidence }}</span>{% endif %}
+                </div>
+                <div class="history-body">
+                  <p class="history-claim">{{ step.claim }}</p>
+                  {% if step.evidence %}
+                    <p class="history-evidence"><span class="hy-label">Evidence</span> {{ step.evidence }}</p>
+                  {% endif %}
+                  {% if step.pmids %}
+                  <p class="history-pmids">
+                    {% for pmid in step.pmids %}<a class="pmid-link" href="https://pubmed.ncbi.nlm.nih.gov/{{ pmid }}/" target="_blank" rel="noopener">PMID:{{ pmid }}</a>{% if not loop.last %} {% endif %}{% endfor %}
+                  </p>
+                  {% endif %}
+                  {% if step.gaps %}
+                  <div class="history-gaps">
+                    <span class="hy-label">Open questions at the time</span>
+                    <ul>{% for g in step.gaps %}<li>{{ g }}</li>{% endfor %}</ul>
+                  </div>
+                  {% endif %}
+                </div>
+              </li>
+              {% endfor %}
+            </ol>
           </div>
-          {% endfor %}
-        </div>
+        </details>
       </section>
       {% endif %}
 
-      <!-- OPEN QUESTIONS (aggregated from teleology gaps) -->
-      {% if open_questions %}
-      <section class="section" aria-labelledby="oq-h">
-        <div class="section-head">
-          <h2 class="section-h" id="oq-h">Open questions</h2>
-          <span class="section-meta">{{ open_questions|length }} gap{{ 's' if open_questions|length != 1 else '' }} the literature has not yet resolved</span>
-        </div>
-        <ul class="open-questions">
-          {% for q in open_questions %}
-          <li>
-            <span class="oq-text">{{ q.gap }}</span>
-            {% if q.year or q.claim %}
-              <span class="oq-source">
-                {% if q.year %}{{ q.year }} &middot; {% endif %}
-                <em>raised by:</em> {{ q.claim[:120] }}{% if q.claim|length > 120 %}…{% endif %}
-              </span>
-            {% endif %}
-          </li>
-          {% endfor %}
-        </ul>
+      <!-- OPEN QUESTIONS -->
+      {% if forward_questions %}
+      <section class="gene-section">
+        <details class="gene-section-details" open>
+          <summary>
+            <h2 class="gene-section-h">Open questions</h2>
+            <span class="gene-section-sub">Synthesis pass · forward-looking unresolved questions</span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
+          </summary>
+          <div class="gene-section-body">
+            <ul class="forward-questions">
+              {% for step in forward_questions %}
+                {% if step.claim %}
+                  <li>{{ step.claim }}</li>
+                {% endif %}
+                {% for g in step.gaps %}
+                  <li>{{ g }}</li>
+                {% endfor %}
+              {% endfor %}
+            </ul>
+          </div>
+        </details>
       </section>
       {% endif %}
 
       <!-- MECHANISM PROFILE -->
       {% if mech %}
-      <section class="section" aria-labelledby="mech-h">
-        <div class="section-head">
-          <h2 class="section-h" id="mech-h">Mechanism profile</h2>
-          <span class="section-meta">
-            Controlled vocabulary &middot;
-            <a href="/graph/{{ gene }}" style="color: var(--brand);">literature graph →</a>
-          </span>
-        </div>
-        <div class="mech-axes">
+      <section class="gene-section">
+        <details class="gene-section-details" open>
+          <summary>
+            <h2 class="gene-section-h">Mechanism profile</h2>
+            <span class="gene-section-sub">Synthesis pass · controlled-vocabulary classification · <a href="/graph/{{ gene }}" class="explore-link">explore literature graph →</a></span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
+          </summary>
+          <div class="gene-section-body">
+            <div class="mech-axes">
 
-          {% if mech.molecular_activity %}
-          <div>
-            <div class="mech-axis-head">Molecular activity</div>
-            <div class="mech-chips">
-              {% for t in mech.molecular_activity %}
-              <span class="mech-chip">
-                <span class="chip-id">{{ t.term_id }}</span>
-                <span>{{ t.term_label }}</span>
-                {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
-              </span>
-              {% endfor %}
+              {% if mech.molecular_activity %}
+              <div class="mech-axis">
+                <div class="mech-axis-head">Molecular activity</div>
+                <div class="mech-chips">
+                  {% for t in mech.molecular_activity %}
+                  <span class="mech-chip">
+                    <span class="chip-id">{{ t.term_id }}</span>
+                    <span>{{ t.term_label }}</span>
+                    {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
+                  </span>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endif %}
+
+              {% if mech.localization %}
+              <div class="mech-axis">
+                <div class="mech-axis-head">Localization</div>
+                <div class="mech-chips">
+                  {% for t in mech.localization %}
+                  <span class="mech-chip">
+                    <span class="chip-id">{{ t.term_id }}</span>
+                    <span>{{ t.term_label }}</span>
+                    {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
+                  </span>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endif %}
+
+              {% if mech.pathway %}
+              <div class="mech-axis">
+                <div class="mech-axis-head">Pathway</div>
+                <div class="mech-chips">
+                  {% for t in mech.pathway %}
+                  <span class="mech-chip">
+                    <span class="chip-id">{{ t.term_id }}</span>
+                    <span>{{ t.term_label }}</span>
+                    {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
+                  </span>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endif %}
+
+              {% if mech.partners %}
+              <div class="mech-axis">
+                <div class="mech-axis-head">Partners</div>
+                <div class="mech-list">
+                  {% for p in mech.partners %}<a class="mech-partner" href="/gene/{{ p }}">{{ p }}</a>{% endfor %}
+                </div>
+              </div>
+              {% endif %}
+
+              {% if mech.complexes %}
+              <div class="mech-axis">
+                <div class="mech-axis-head">Complex memberships</div>
+                <div class="mech-list">
+                  {% for c in mech.complexes %}<span class="mech-complex">{{ c }}</span>{% endfor %}
+                </div>
+              </div>
+              {% endif %}
+
+              {% if not mech.molecular_activity and not mech.localization and not mech.pathway and not mech.partners and not mech.complexes %}
+              <div class="mech-empty">No controlled-vocabulary terms were assigned to this entry.</div>
+              {% endif %}
+
             </div>
           </div>
-          {% endif %}
-
-          {% if mech.localization %}
-          <div>
-            <div class="mech-axis-head">Localization</div>
-            <div class="mech-chips">
-              {% for t in mech.localization %}
-              <span class="mech-chip">
-                <span class="chip-id">{{ t.term_id }}</span>
-                <span>{{ t.term_label }}</span>
-                {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
-              </span>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
-          {% if mech.pathway %}
-          <div>
-            <div class="mech-axis-head">Pathway</div>
-            <div class="mech-chips">
-              {% for t in mech.pathway %}
-              <span class="mech-chip">
-                <span class="chip-id">{{ t.term_id }}</span>
-                <span>{{ t.term_label }}</span>
-                {% if t.support_count %}<span class="chip-count">{{ t.support_count }}</span>{% endif %}
-              </span>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
-          {% if mech.partners %}
-          <div>
-            <div class="mech-axis-head">Protein partners</div>
-            <div class="mech-list">
-              {% for p in mech.partners %}
-              <a class="item" href="/gene/{{ p }}">{{ p }}</a>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
-          {% if mech.complexes %}
-          <div>
-            <div class="mech-axis-head">Complex memberships</div>
-            <div class="mech-list">
-              {% for c in mech.complexes %}
-              <span class="item" style="background:var(--moss-bg); color:var(--moss);">{{ c }}</span>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
-          {% if not mech.molecular_activity and not mech.localization and not mech.pathway and not mech.partners and not mech.complexes %}
-          <div class="mech-empty">No controlled-vocabulary terms were assigned to this entry.</div>
-          {% endif %}
-
-        </div>
+        </details>
       </section>
       {% endif %}
 
-      <!-- CORPUS -->
-      {% if corpus %}
-      <section class="section">
-        <details class="corpus-wrap">
+      <!-- EVIDENCE -->
+      {% if discoveries %}
+      <section class="gene-section">
+        <details class="gene-section-details">
           <summary>
-            <h2 class="section-h" style="margin-bottom: 0;">Corpus</h2>
-            <span class="section-meta">{{ corpus|length }} papers · ranked by citations</span>
+            <h2 class="gene-section-h">Evidence</h2>
+            <span class="gene-section-sub">Reading pass · {{ discoveries|length }} per-paper finding{{ 's' if discoveries|length != 1 else '' }} extracted from the source corpus</span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
           </summary>
-          <table class="corpus-table">
-            <thead>
-              <tr>
-                <th>Year</th>
-                <th>Title</th>
-                <th>Journal</th>
-                <th style="text-align:right;">Citations</th>
-                <th>PMID</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for p in corpus %}
-              <tr>
-                <td class="corpus-year">{{ p.year or "—" }}</td>
-                <td class="corpus-title">{{ p.title or "—" }}{% if p.is_preprint %}<span class="preprint-pip">preprint</span>{% endif %}</td>
-                <td><em>{{ p.journal or "—" }}</em></td>
-                <td class="corpus-cite{% if not p.citations %} zero{% endif %}">{{ p.citations or 0 }}</td>
-                <td class="corpus-pmid"><a href="https://pubmed.ncbi.nlm.nih.gov/{{ p.pmid }}/" target="_blank" rel="noopener">{{ p.pmid }}</a></td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          <div class="gene-section-body">
+            <table class="evidence-table" id="evidence-table">
+              <thead>
+                <tr>
+                  <th data-sort="year" class="th-sort active asc" aria-sort="ascending">Year</th>
+                  <th>Finding</th>
+                  <th>Method</th>
+                  <th>Journal</th>
+                  <th data-sort="confidence" class="th-sort">Conf</th>
+                  <th>PMIDs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for d in discoveries %}
+                <tr data-year="{{ d.year or 0 }}" data-confidence="{{ ({'High':3,'Medium':2,'Low':1}.get(d.confidence, 0)) }}">
+                  <td class="ev-year">{{ d.year or "—" }}</td>
+                  <td class="ev-finding">{{ d.finding }}</td>
+                  <td class="ev-method">{{ d.method or "—" }}</td>
+                  <td class="ev-journal"><em>{{ d.journal or "—" }}</em>{% if d.is_preprint %}<span class="preprint-pip">preprint</span>{% endif %}</td>
+                  <td class="ev-conf"><span class="conf-pill c-{{ (d.confidence or 'unset')|lower }}">{{ d.confidence or "—" }}</span></td>
+                  <td class="ev-pmids">
+                    {% for p in d.pmids %}<a class="pmid-link" href="https://pubmed.ncbi.nlm.nih.gov/{{ p }}/" target="_blank" rel="noopener">{{ p }}</a>{% if not loop.last %} {% endif %}{% endfor %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+      {% endif %}
+
+      <!-- SOURCE PAPERS -->
+      {% if corpus %}
+      <section class="gene-section">
+        <details class="gene-section-details">
+          <summary>
+            <h2 class="gene-section-h">Source papers</h2>
+            <span class="gene-section-sub">Stage 0 corpus · {{ corpus|length }} paper{{ 's' if corpus|length != 1 else '' }} · ranked by NIH iCite citations</span>
+            <span class="gene-section-toggle" aria-hidden="true"></span>
+          </summary>
+          <div class="gene-section-body">
+            <table class="corpus-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th>Title</th>
+                  <th>Journal</th>
+                  <th class="num">Citations</th>
+                  <th>PMID</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for p in corpus %}
+                <tr>
+                  <td class="corpus-year">{{ p.year or "—" }}</td>
+                  <td class="corpus-title">{{ p.title or "—" }}{% if p.is_preprint %}<span class="preprint-pip">preprint</span>{% endif %}</td>
+                  <td><em>{{ p.journal or "—" }}</em></td>
+                  <td class="corpus-cite{% if not p.citations %} zero{% endif %}">{{ p.citations or 0 }}</td>
+                  <td class="corpus-pmid"><a href="https://pubmed.ncbi.nlm.nih.gov/{{ p.pmid }}/" target="_blank" rel="noopener">{{ p.pmid }}</a></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
         </details>
       </section>
       {% endif %}
@@ -364,10 +425,8 @@
           <span class="v">
             <span class="rail-tag tag-spec {% if hpa.tissue_specificity == 'Low tissue specificity' %}spec-low{% elif hpa.tissue_specificity == 'Not detected' %}spec-none{% endif %}">{{ hpa.tissue_specificity }}</span>
             {% if hpa.driving_tissues %}
-              <div style="margin-top:0.3rem; font-size:0.78rem; color:var(--ink-3);">
-                {% for t in hpa.driving_tissues[:3] %}
-                  {{ t.tissue }} ({{ "%.0f"|format(t.ntpm) }}){% if not loop.last %}, {% endif %}
-                {% endfor %}
+              <div class="rail-driving">
+                {% for t in hpa.driving_tissues[:3] %}{{ t.tissue }} ({{ "%.0f"|format(t.ntpm) }}){% if not loop.last %}, {% endif %}{% endfor %}
               </div>
             {% endif %}
           </span>
@@ -410,22 +469,21 @@
         {% for e in omim_entries[:5] %}
         <div class="rail-row">
           <span class="k"><a href="{{ e.url }}" target="_blank" rel="noopener" class="rail-tag tag-omim">MIM:{{ e.mim_id }}</a></span>
-          <span class="v" style="font-size:0.82rem;">{{ (e.title or '').split(';')[0] }}</span>
+          <span class="v rail-omim-title">{{ (e.title or '').split(';')[0] }}</span>
         </div>
         {% endfor %}
       </div>
       {% endif %}
 
-      <!-- Data sources card -->
       <div class="rail-card">
         <div class="rail-head">
           <span class="rail-h">Sources</span>
           <span class="rail-source">data + JSON</span>
         </div>
-        <div class="rail-row" style="flex-direction: column; align-items: flex-start; gap: 0.4rem;">
-          <a href="/api/gene/{{ gene }}" class="rail-tag tag-ppi" target="_blank" rel="noopener" style="font-family:var(--mono);">JSON record ↗</a>
-          {% if uniprot.url %}<a href="{{ uniprot.url }}" class="rail-tag tag-ppi" target="_blank" rel="noopener" style="font-family:var(--mono);">UniProt ↗</a>{% endif %}
-          <a href="https://pubmed.ncbi.nlm.nih.gov/?term={{ gene }}%5BTitle%5D" class="rail-tag tag-ppi" target="_blank" rel="noopener" style="font-family:var(--mono);">PubMed ↗</a>
+        <div class="rail-row rail-sources-list">
+          <a href="/api/gene/{{ gene }}" class="rail-tag tag-ppi" target="_blank" rel="noopener">JSON record ↗</a>
+          {% if uniprot.url %}<a href="{{ uniprot.url }}" class="rail-tag tag-ppi" target="_blank" rel="noopener">UniProt ↗</a>{% endif %}
+          <a href="https://pubmed.ncbi.nlm.nih.gov/?term={{ gene }}%5BTitle%5D" class="rail-tag tag-ppi" target="_blank" rel="noopener">PubMed ↗</a>
         </div>
       </div>
 
@@ -435,4 +493,34 @@
 
 </main>
 
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Sortable evidence table — click year/conf header to toggle ascending/descending.
+(function() {
+  const table = document.getElementById('evidence-table');
+  if (!table) return;
+  const tbody = table.querySelector('tbody');
+  table.querySelectorAll('th.th-sort').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.sort;
+      const asc = !th.classList.contains('asc');
+      table.querySelectorAll('th.th-sort').forEach(o => {
+        o.classList.remove('active', 'asc', 'desc');
+        o.setAttribute('aria-sort', 'none');
+      });
+      th.classList.add('active', asc ? 'asc' : 'desc');
+      th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+      const rows = Array.from(tbody.querySelectorAll('tr'));
+      rows.sort((a, b) => {
+        const av = parseFloat(a.dataset[key]) || 0;
+        const bv = parseFloat(b.dataset[key]) || 0;
+        return asc ? av - bv : bv - av;
+      });
+      rows.forEach(r => tbody.appendChild(r));
+    });
+  });
+})();
+</script>
 {% endblock %}

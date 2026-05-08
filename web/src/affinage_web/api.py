@@ -200,13 +200,83 @@ def api_neighborhood(symbol: str, hops: int = Query(1, ge=1, le=2)) -> JSONRespo
     return JSONResponse(nbhd)
 
 
+def _load_prompt(module: str, name: str) -> str:
+    """Read a SYSTEM_PROMPT* string from `affinage/<module>.py` via AST parsing.
+
+    The web image deliberately doesn't depend on the affinage pipeline
+    package (no anthropic SDK, etc.), so we can't `import` the module to
+    pluck out a string constant. Instead, parse the source file and
+    evaluate the named top-level assignment. Supports the two shapes the
+    pipeline uses:
+      - `SYSTEM_PROMPT = "..."`  (single string literal)
+      - `SYSTEM_PROMPT_ROUND2 = ("..." + SYSTEM_PROMPT)` (concat of literal
+        and a previously-defined name in the same module).
+    Reading at request time means the About page auto-syncs with whatever
+    prompt the pipeline actually used. Returns "" if the file isn't
+    available or the AST shape isn't recognised — the dropdown then stays
+    empty rather than 500-ing the page.
+    """
+    import ast
+
+    src_path = Path(__file__).resolve().parents[3] / "affinage" / f"{module}.py"
+    if not src_path.exists():
+        return ""
+    try:
+        tree = ast.parse(src_path.read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+
+    constants: dict[str, str] = {}
+
+    def _eval(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return None  # f-strings can't be statically evaluated
+        if isinstance(node, ast.Name):
+            return constants.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left = _eval(node.left)
+            right = _eval(node.right)
+            if left is None or right is None:
+                return None
+            return left + right
+        return None
+
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            value = _eval(stmt.value)
+            if value is None:
+                continue
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    constants[target.id] = value
+
+    return constants.get(name, "") or ""
+
+
+@router.get("/api", response_class=HTMLResponse)
+def api_page(request: Request) -> Any:
+    return templates.TemplateResponse(
+        request,
+        "api.html",
+        {"active": "api", "stats": db.get_site_stats()},
+    )
+
+
 @router.get("/about", response_class=HTMLResponse)
 def about_page(request: Request) -> Any:
     stats = db.get_site_stats()
+    prompts = {
+        "reading_pass": _load_prompt("annotate", "SYSTEM_PROMPT"),
+        "synthesis_pass": _load_prompt("synthesize", "SYSTEM_PROMPT"),
+        "reading_pass_round2": _load_prompt("annotate", "SYSTEM_PROMPT_ROUND2"),
+        "synthesis_pass_round2": _load_prompt("synthesize", "SYSTEM_PROMPT_ROUND2"),
+    }
     return templates.TemplateResponse(
         request,
         "about.html",
-        {"active": "about", "stats": stats},
+        {"active": "about", "stats": stats, "prompts": prompts},
     )
 
 
@@ -216,7 +286,16 @@ def stats_page(request: Request) -> Any:
 
     # Audit-flag distribution from the deterministic detector.
     flag_total = audit_flags.total_flagged()
-    flag_by_tier = audit_flags.by_tier()
+    flag_by_tier_raw = audit_flags.by_tier()
+    audit_flag_rows = [
+        {"label": "Tier 1 — wrong gene", "count": flag_by_tier_raw.get("1_REWRITE", 0), "cls": "tier-1"},
+        {"label": "Tier 2 — rerun needed", "count": flag_by_tier_raw.get("2_RERUN", 0), "cls": "tier-2"},
+        {"label": "Tier 3 — alt product", "count": flag_by_tier_raw.get("3_ALT_PRODUCT", 0), "cls": "tier-3"},
+    ]
+    if flag_by_tier_raw.get("5_MIXED"):
+        audit_flag_rows.append(
+            {"label": "Tier 5 — cross-species focus", "count": flag_by_tier_raw["5_MIXED"], "cls": "tier-5"}
+        )
 
     # Confidence distribution
     confs_raw = db.get_confidence_distribution()
@@ -280,19 +359,25 @@ def stats_page(request: Request) -> Any:
         year_min = min(r["year"] for r in yh)
         year_max = max(r["year"] for r in yh)
         ymax_count = max(r["count"] for r in yh) or 1
-        # Build a contiguous range so missing years show as zero-height bars.
         bins = []
         years = {r["year"]: r["count"] for r in yh}
         for y in range(year_min, year_max + 1):
             n = years.get(y, 0)
             bins.append(
-                {"year": y, "count": n, "height": (n / ymax_count) * 100 if ymax_count else 0}
+                {
+                    "year": y,
+                    "count": n,
+                    "height": (n / ymax_count) * 100 if ymax_count else 0,
+                    "post_2020": y >= 2020,
+                }
             )
     else:
         bins = []
         year_min = year_max = 0
         ymax_count = 1
     year_total = sum(r["count"] for r in yh)
+    post_2020_count = sum(r["count"] for r in yh if r["year"] >= 2020)
+    post_2020_pct = (post_2020_count / year_total * 100) if year_total else 0
 
     return templates.TemplateResponse(
         request,
@@ -301,15 +386,37 @@ def stats_page(request: Request) -> Any:
             "active": "stats",
             "stats": stats,
             "flag_total": flag_total,
-            "flag_by_tier": flag_by_tier,
+            "audit_flag_rows": audit_flag_rows,
             "confidences": confidences,
             "round2_rules": round2_rules,
             "year_bins": bins,
             "year_min": year_min,
             "year_max": year_max,
             "year_total": year_total,
+            "post_2020_count": post_2020_count,
+            "post_2020_pct": post_2020_pct,
         },
     )
+
+
+# Audit-flag chip + banner labels per spec §3.3. The chip is the at-a-glance
+# marker in the gene-page header; the banner expands the diagnostic.
+_AUDIT_CHIP_BY_TIER = {
+    "1_REWRITE": ("wrong gene", "Tier 1 · wrong gene"),
+    "2_RERUN": ("rerun needed", "Tier 2 · rerun needed"),
+    "3_ALT_PRODUCT": ("alt product", "Tier 3 · alt product"),
+    "5_MIXED": ("cross-species focus", "Tier 5 · cross-species focus"),
+}
+
+
+def _enrich_audit_flag(flag: dict | None) -> dict | None:
+    if not flag:
+        return None
+    chip, banner = _AUDIT_CHIP_BY_TIER.get(flag.get("tier", ""), ("flagged", "Flagged"))
+    out = dict(flag)
+    out["chip_text"] = chip
+    out["banner_label"] = banner
+    return out
 
 
 @router.get("/gene/{symbol}", response_class=HTMLResponse)
@@ -326,29 +433,30 @@ def gene_page(request: Request, symbol: str) -> Any:
         open_model = db.get_open_model(symbol) or ""
 
     uniprot = db.get_uniprot(symbol) or {}
-    corpus = db.get_corpus(symbol, limit=20)
+    corpus = db.get_corpus(symbol, limit=500)
     teleology = db.get_teleology(symbol)
+    discoveries = db.get_discoveries(symbol, limit=100)
     mech = db.get_mechanism_profile(symbol)
     omim_entries = db.get_omim_entries(symbol)
     prefetch = record.get("prefetch_data") or {}
     badge = _round2_badge(record["gene"], open_model)
-    audit_flag = audit_flags.get_flag(record["gene"])
+    audit_flag = _enrich_audit_flag(audit_flags.get_flag(record["gene"]))
 
-    # Aggregate teleology gaps into a single "Open questions" panel.
-    open_questions: list[dict[str, Any]] = []
-    seen_gaps: set[str] = set()
-    for step in teleology or []:
-        for gap in step.get("gaps") or []:
-            key = (gap or "").strip().lower()
-            if key and key not in seen_gaps:
-                seen_gaps.add(key)
-                open_questions.append(
-                    {
-                        "gap": gap,
-                        "year": step.get("year"),
-                        "claim": step.get("claim", "") or "",
-                    }
-                )
+    # Per spec §4.2: Mechanistic history shows ONLY year-backed teleology;
+    # Open Questions shows ONLY no-year teleology entries (the forward-looking
+    # summary entries Opus emits). Gaps stay inline within their year-step.
+    mech_history = [s for s in (teleology or []) if s.get("year")]
+    forward_questions = [
+        s for s in (teleology or [])
+        if not s.get("year") and (s.get("claim") or s.get("gaps"))
+    ]
+
+    # Counts strip: N corpus papers, M distinct PMIDs cited as evidence, K findings.
+    n_corpus = len(corpus)
+    cited_pmids: set[str] = set()
+    for d in discoveries:
+        for p in d.get("pmids") or []:
+            cited_pmids.add(str(p))
 
     return templates.TemplateResponse(
         request,
@@ -358,8 +466,9 @@ def gene_page(request: Request, symbol: str) -> Any:
             "stats": db.get_site_stats(),
             "gene": record["gene"],
             "open_model_html": _linkify_pmids(open_model) if open_model else "",
-            "teleology": teleology,
-            "open_questions": open_questions,
+            "mech_history": mech_history,
+            "forward_questions": forward_questions,
+            "discoveries": discoveries,
             "uniprot": uniprot,
             "corpus": corpus,
             "mech": mech,
@@ -371,6 +480,9 @@ def gene_page(request: Request, symbol: str) -> Any:
             "status_badge": badge,
             "audit_flag": audit_flag,
             "run_date": record.get("run_date", ""),
+            "n_corpus": n_corpus,
+            "n_cited_pmids": len(cited_pmids),
+            "n_findings": len(discoveries),
         },
     )
 

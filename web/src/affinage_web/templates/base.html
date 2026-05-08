@@ -4,28 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Affinage{% endblock %}</title>
-  <meta name="description" content="{% block description %}Affinage — LLM-powered mechanistic gene annotations for 19,291 genes, queryable as JSON or MCP.{% endblock %}">
+  <meta name="description" content="{% block description %}Affinage — mechanism-grounded annotation for every human protein-coding gene, drawn from the published literature.{% endblock %}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/affinage.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23F2EDE4'/%3E%3Ctext x='50%25' y='62%25' font-family='Georgia,serif' font-style='italic' font-size='22' font-weight='600' text-anchor='middle' fill='%237A1F18'%3EA%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23FBFAFD'/%3E%3Ctext x='50%25' y='62%25' font-family='-apple-system,BlinkMacSystemFont,Inter,sans-serif' font-size='22' font-weight='700' text-anchor='middle' fill='%233704FF'%3EA%3C/text%3E%3C/svg%3E">
   {% block head_extra %}{% endblock %}
 </head>
-<body>
+<body data-active="{{ active|default('') }}">
   <header class="masthead">
     <div class="masthead-inner">
       <a class="brand" href="/">
         <span class="brand-mark">Affinage</span>
-        <span class="brand-sub">{{ "{:,}".format(stats.genes) if stats and stats.genes else "19,291" }} human protein-coding genes</span>
       </a>
+      {% if active != 'home' %}
+      <form class="masthead-search" role="search" action="/" method="get" autocomplete="off">
+        <input
+          id="masthead-q" name="q" type="text"
+          class="masthead-search-input"
+          placeholder="Search a gene"
+          spellcheck="false"
+          aria-label="Search a gene">
+        <div id="masthead-typeahead" class="masthead-typeahead" role="listbox" hidden></div>
+      </form>
+      {% endif %}
       <nav class="nav-links" aria-label="Primary">
         <a href="/" class="{% if active == 'home' %}active{% endif %}">Search</a>
         <a href="/stats" class="{% if active == 'stats' %}active{% endif %}">Stats</a>
         <a href="/about" class="{% if active == 'about' %}active{% endif %}">About</a>
-        <a href="/docs" target="_blank" rel="noopener">API</a>
+        <a href="/api" class="{% if active == 'api' %}active{% endif %}">API</a>
       </nav>
     </div>
+    <div class="masthead-rule"></div>
   </header>
 
   {% block content %}{% endblock %}
@@ -36,12 +47,97 @@
       <div class="foot-links">
         <a href="/about">About</a>
         <a href="/stats">Stats</a>
-        <a href="/docs" target="_blank" rel="noopener">API</a>
-        <a href="/mcp" target="_blank" rel="noopener">MCP</a>
+        <a href="/api">API</a>
         <a href="https://github.com/cheeseman-lab/affinage" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
   </footer>
+
+  {% if active != 'home' %}
+  <script>
+  (function() {
+    const input = document.getElementById('masthead-q');
+    const ta = document.getElementById('masthead-typeahead');
+    if (!input || !ta) return;
+
+    let active = -1;
+    let lastQuery = '';
+    let timer = null;
+    let abortController = null;
+    let lastHits = [];
+
+    function hide() { ta.hidden = true; ta.innerHTML = ''; active = -1; lastHits = []; }
+    function escape(s) { return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+    function render(hits, q) {
+      lastHits = hits;
+      if (!hits.length) {
+        ta.innerHTML = '<div class="ta-empty">No matches for &ldquo;' + escape(q) + '&rdquo;.</div>';
+        ta.hidden = false;
+        return;
+      }
+      ta.innerHTML = hits.map((h, i) => `
+        <a class="ta-row" href="/gene/${encodeURIComponent(h.gene)}" data-idx="${i}">
+          <span class="ta-sym">${escape(h.gene)}</span>
+          <span class="ta-name">${escape(h.full_name || '')}</span>
+        </a>
+      `).join('');
+      ta.hidden = false;
+    }
+
+    async function doSearch(q) {
+      if (q === lastQuery) return;
+      lastQuery = q;
+      if (q.length < 2) { hide(); return; }
+      if (abortController) abortController.abort();
+      abortController = new AbortController();
+      try {
+        const r = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8',
+                              {signal: abortController.signal});
+        if (!r.ok) { hide(); return; }
+        render(await r.json(), q);
+      } catch (e) { if (e.name !== 'AbortError') hide(); }
+    }
+
+    input.addEventListener('input', e => {
+      const q = e.target.value.trim();
+      clearTimeout(timer);
+      timer = setTimeout(() => doSearch(q), 130);
+    });
+
+    input.addEventListener('keydown', e => {
+      const rows = ta.querySelectorAll('.ta-row');
+      if (e.key === 'ArrowDown' && rows.length) {
+        e.preventDefault();
+        active = (active + 1) % rows.length;
+        rows.forEach((r, i) => r.classList.toggle('active', i === active));
+      } else if (e.key === 'ArrowUp' && rows.length) {
+        e.preventDefault();
+        active = (active - 1 + rows.length) % rows.length;
+        rows.forEach((r, i) => r.classList.toggle('active', i === active));
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const q = input.value.trim();
+        if (!q) return;
+        if (active >= 0 && rows[active]) {
+          window.location.href = rows[active].href;
+        } else if (lastHits.length) {
+          const exact = lastHits.find(h => (h.gene || '').toLowerCase() === q.toLowerCase());
+          window.location.href = '/gene/' + encodeURIComponent((exact || lastHits[0]).gene);
+        } else {
+          window.location.href = '/gene/' + encodeURIComponent(q.toUpperCase());
+        }
+      } else if (e.key === 'Escape') {
+        hide();
+      }
+    });
+
+    document.addEventListener('click', e => {
+      if (!ta.contains(e.target) && e.target !== input) hide();
+    });
+  })();
+  </script>
+  {% endif %}
 
   {% block scripts %}{% endblock %}
 </body>

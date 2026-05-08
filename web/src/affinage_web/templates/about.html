@@ -2,100 +2,162 @@
 {% block title %}About — Affinage{% endblock %}
 
 {% block content %}
-<main class="about-shell">
-  <h1 class="about-title">About Affinage</h1>
-  <p class="about-lede">
-    Mechanistic gene annotations for every human protein-coding gene,
-    written by language models that read the primary literature and
-    nothing else.
-  </p>
+<main class="page-shell page-shell-narrow">
 
-  <div class="about-body">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="/">Search</a><span class="sep">/</span>
+    <span class="crumb-current">About</span>
+  </nav>
 
-    <h2>What it is</h2>
-    <p>
-      For each of the {{ stats.genes|default(19291) }} HGNC protein-coding
-      genes, Affinage runs a two-stage pipeline against the published
-      mechanistic literature retrieved from PubMed and Europe&nbsp;PMC:
+  <header class="page-head">
+    <h1 class="page-h1">About Affinage</h1>
+    <p class="page-lede">
+      Mechanism-grounded annotations for every human protein-coding gene,
+      written by language models that read the primary literature and
+      nothing else.
     </p>
-    <ul>
-      <li>
-        <strong>Stage 1</strong> uses Claude Sonnet to read titles and
-        abstracts and extract dated experimental findings — what was
-        shown, by what method, with what confidence — each finding
-        anchored to the supporting PMIDs.
-      </li>
-      <li>
-        <strong>Stage 2</strong> uses Claude Opus to read that timeline
-        and synthesize a declarative consensus paragraph (the
-        <em>open model</em>) plus a causally ordered mechanistic
-        history with the unresolved questions made explicit.
-      </li>
+  </header>
+
+  <section class="about-meta">
+    <dl>
+      <dt>Last run</dt>
+      <dd>2026-04-29 (Pass 1) · 2026-05-06 (Pass 2)</dd>
+      <dt>Models</dt>
+      <dd>Claude Sonnet 4.6 (reading pass) · Claude Opus 4.6 (synthesis pass)</dd>
+      <dt>Dataset</dt>
+      <dd>HGNC 2026-04 protein-coding snapshot · {{ "{:,}".format(stats.genes) }} genes</dd>
+    </dl>
+  </section>
+
+  <section class="about-section">
+    <h2 class="about-section-h">Pipeline</h2>
+
+    <article class="pipeline-stage">
+      <header class="pipeline-stage-head">
+        <span class="pipeline-stage-num">Round 1</span>
+        <h3 class="pipeline-stage-h">Genome-wide annotation</h3>
+        <span class="pipeline-stage-meta">every gene</span>
+      </header>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Stage 0 · Corpus assembly</div>
+        <p>
+          PubMed <code>[Title]</code> search ∪ Europe PMC preprints, ranked
+          by peer-review status then NIH iCite citation count. No LLM at
+          this stage.
+        </p>
+      </div>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Reading pass</div>
+        <p>Extracts dated experimental findings from the corpus.</p>
+        {% if prompts.reading_pass %}
+        <details class="prompt-block">
+          <summary>View system prompt</summary>
+          <pre class="prompt-text">{{ prompts.reading_pass }}</pre>
+        </details>
+        {% endif %}
+      </div>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Synthesis pass</div>
+        <p>Produces description + mechanistic history + mechanism profile.</p>
+        {% if prompts.synthesis_pass %}
+        <details class="prompt-block">
+          <summary>View system prompt</summary>
+          <pre class="prompt-text">{{ prompts.synthesis_pass }}</pre>
+        </details>
+        {% endif %}
+      </div>
+    </article>
+
+    <article class="pipeline-stage">
+      <header class="pipeline-stage-head">
+        <span class="pipeline-stage-num">QC</span>
+        <h3 class="pipeline-stage-h">Structural QC layer (R1, R2, R3)</h3>
+        <span class="pipeline-stage-meta">no LLM</span>
+      </header>
+      <p>
+        Three deterministic rules computed from the database alone:
+      </p>
+      <ul class="rule-list">
+        <li><strong>R1</strong> — zero-discovery (non-empty corpus, zero findings extracted).</li>
+        <li><strong>R2</strong> — symmetric alias (paper-subject vs. requested symbol).</li>
+        <li><strong>R3</strong> — corpus-disjointness (UniProt name anchor mismatch).</li>
+      </ul>
+      <p>Genes that fire any of these enter Round 2.</p>
+    </article>
+
+    <article class="pipeline-stage">
+      <header class="pipeline-stage-head">
+        <span class="pipeline-stage-num">Round 2</span>
+        <h3 class="pipeline-stage-h">Flagged-gene re-annotation</h3>
+        <span class="pipeline-stage-meta">{{ "{:,}".format(stats.round2) }} genes</span>
+      </header>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Augmented corpus</div>
+        <p>Title-search ∪ NCBI gene2pubmed, deduplicated.</p>
+      </div>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Reading pass (Round 2)</div>
+        <p>Adds a KEEP/EXCLUDE classifier upfront before extraction.</p>
+        {% if prompts.reading_pass_round2 %}
+        <details class="prompt-block">
+          <summary>View system prompt</summary>
+          <pre class="prompt-text">{{ prompts.reading_pass_round2 }}</pre>
+        </details>
+        {% endif %}
+      </div>
+
+      <div class="pipeline-substage">
+        <div class="pipeline-substage-h">Synthesis pass (Round 2)</div>
+        <p>Identity-anchored on UniProt full-name, with explicit refusal instructions if the corpus does not match the requested gene.</p>
+        {% if prompts.synthesis_pass_round2 %}
+        <details class="prompt-block">
+          <summary>View system prompt</summary>
+          <pre class="prompt-text">{{ prompts.synthesis_pass_round2 }}</pre>
+        </details>
+        {% endif %}
+      </div>
+    </article>
+
+    <article class="pipeline-stage">
+      <header class="pipeline-stage-head">
+        <span class="pipeline-stage-num">R4–R9</span>
+        <h3 class="pipeline-stage-h">Concordance detector</h3>
+        <span class="pipeline-stage-meta">no LLM, no API</span>
+      </header>
+      <p>
+        Six deterministic rules on the synthesized narrative — regex- and
+        SQL-based detectors that flag paralog-drift openings, cross-species
+        framing, alt-product narratives, refusal-with-rich-UniProt, and
+        narrative-corpus disjointness. Flags 199 narratives (1.0% of the
+        genome) across three tiers. Re-running the detector reproduces
+        the same set from <code>affinage.db</code> alone.
+      </p>
+    </article>
+  </section>
+
+  <section class="about-section">
+    <h2 class="about-section-h">Authorship and citation</h2>
+    <p>
+      Built in the Cheeseman lab, Whitehead Institute. Source at
+      <a href="https://github.com/cheeseman-lab/affinage" target="_blank" rel="noopener">github.com/cheeseman-lab/affinage</a>.
+      The accompanying paper [DOI to follow on Zenodo].
+    </p>
+  </section>
+
+  <section class="about-section">
+    <h2 class="about-section-h">Limitations</h2>
+    <ul class="rule-list">
+      <li>Abstract-only ingestion; full-text mechanism literature in PMC is not yet ingested.</li>
+      <li>118 hard-miss genes (UniProt-rich, Affinage no-discovery, 0.61% of the genome).</li>
+      <li>199 narratives flagged by the deterministic detector for revision.</li>
+      <li>No external benchmark against expert-curated mechanism sets.</li>
     </ul>
-    <p>
-      Reference databases such as UniProt, OMIM, DepMap, OpenCell, the
-      Human Protein Atlas, and AlphaFold are <strong>not</strong> shown
-      to the language models at any stage. They are attached to each
-      record as side context so a reader can cross-check what Affinage
-      wrote against external evidence the model never saw.
-    </p>
+  </section>
 
-    <h2>Scope</h2>
-    <p>
-      <strong>Human protein-coding genes only.</strong> The gene
-      universe is the HGNC&nbsp;2026-04 protein-coding snapshot
-      ({{ stats.genes|default(19291) }}&nbsp;symbols). Non-coding RNAs,
-      pseudogenes, and non-human orthologs are out of scope. When a
-      narrative for a human gene draws on yeast, fly, or mouse
-      literature, that is noted in the discovery's method field.
-    </p>
-
-    <h2>How to read it</h2>
-    <p>
-      Each gene record opens with the open model — two or three
-      sentences distilled from the literature with inline PMID links.
-      Underneath, a mechanistic history traces what the field
-      established, year by year, and a panel of open questions
-      collects the gaps the literature has not yet resolved. A
-      mechanism profile gives a controlled-vocabulary classification
-      (molecular activity, localization, pathway, partners, complexes)
-      for downstream automation. The corpus of cited papers is listed
-      at the bottom, ranked by NIH&nbsp;iCite citation count.
-    </p>
-
-    <h2>Querying it</h2>
-    <p>
-      Three ways to use the resource:
-    </p>
-    <ul>
-      <li>Search and read directly through this site.</li>
-      <li>Hit the JSON endpoints at <code>/api/*</code> — every panel on
-        a gene page has a corresponding route. See the
-        <a href="/docs" target="_blank" rel="noopener">interactive API docs</a>.</li>
-      <li>Connect an MCP-aware client to <code>/mcp</code>; ten read-only
-        tools cover the same surface as the JSON API.</li>
-    </ul>
-
-    <h2>Limitations</h2>
-    <p>
-      Affinage reads abstracts, not full text. Mechanistic detail that
-      lives only in the methods, results, or supplement of a paper —
-      biochemical constants, specific mutant constructs, structural
-      parameters — is not directly visible. A small set of genes
-      ($\sim$1\% of the genome) carries a residual mismatch with
-      UniProt: typically full-text-only mechanism, orthology-only
-      UniProt evidence, or, for a smaller fraction, alias-collision
-      and cross-species symbol conflicts that the structural QC layer
-      did not catch. Treat any single narrative as a starting point,
-      not an authority — every claim is anchored to PMIDs; follow them.
-    </p>
-
-    <p style="margin-top: 2.5rem;">
-      <a href="https://github.com/cheeseman-lab/affinage" target="_blank" rel="noopener" class="github-link">
-        github.com/cheeseman-lab/affinage ↗
-      </a>
-    </p>
-
-  </div>
 </main>
 {% endblock %}
