@@ -54,74 +54,76 @@
 \printAffiliationsAndNotice{}
 
 \begin{abstract}
-  Interpreting hits from functional-genomics screens, GWAS loci, and
-  drug-target campaigns requires up-to-date, mechanism-level annotation for
-  every gene under consideration. Manually-curated reference databases such
-  as UniProt lag the literature and frequently lack the substrate-, partner-,
-  and post-translational detail needed for target assessment. Offloading this
-  annotation to a large language model gene by gene is possible but does not
-  scale: each query requires a full retrieval session, provenance is
-  unauditable, and costs grow linearly with the gene list.
+  Large language models are increasingly central to biological research,
+  both as tools that individual researchers use to understand gene function
+  and as components of computational pipelines that require faithful
+  per-gene representations. In both settings, the quality of the result
+  depends on the quality of the underlying annotation. For a biologist
+  asking an LLM about a gene of interest, a literature-grounded answer
+  requires an expensive retrieval session per gene; without retrieval, the
+  response may be incomplete or out of date. For a computational group
+  embedding gene descriptions into a model, the default sources --- UniProt,
+  NCBI gene summaries --- lag the literature and lack mechanistic detail.
 
-  Here, we present Affinage, an LLM-driven pipeline that annotates any human
-  protein-coding gene by reading only published literature (PubMed, Europe
-  PMC, and the pre-print server bioRxiv), extracting mechanism in a PubMed ID
-  (PMID)-anchored discovery schema, and synthesizing a mechanistic narrative
-  that consumes only the extraction output. Pre-existing database sources,
-  including UniProt, OMIM, and Gene Ontology, are not considered during
-  synthesis.
-  We applied Affinage to all 19{,}296 HGNC protein-coding genes in a
-  two-pass pipeline: a genome-wide annotation pass followed by a
-  deterministic structural-QC retry on 6{,}049 flagged genes (31.4\%) using
-  an augmented corpus and identity-anchored prompt. The pipeline produced
-  274{,}637 PMID-anchored discoveries, 178{,}710 mechanistic-history
-  statements, and 17{,}065 structured mechanism profiles at \$4{,}934
-  (\$0.256/gene) in $\sim$24~h. For 28\% of the genome, Affinage produces a
-  substantive mechanistic narrative where UniProt's curated function field is
-  empty or under 200 characters. All 19{,}291 gene records are available
-  through a public REST API and MCP server.
+  Here, we present Affinage, an LLM pipeline that performs literature
+  retrieval and mechanistic reasoning once per gene and stores the result
+  as a reusable, structured, PubMed ID (PMID)-anchored annotation. A
+  biologist-designed reading pass extracts only direct experimental evidence
+  of mechanism; a synthesis pass produces a mechanistic narrative, a
+  per-finding mechanistic history with open questions, and a structured
+  mechanism profile. Pre-existing database sources are not considered during
+  synthesis. Applied genome-wide to all human protein-coding genes, Affinage
+  produces a substantive mechanistic narrative for 92\% of annotated genes,
+  including 28\% of the genome where UniProt's curated function field is
+  empty or under 200 characters. All records are available through a public
+  REST API and MCP server, designed as a stackable base layer for downstream
+  agentic systems.
 \end{abstract}
 
 %==============================================================
 \section{Introduction}
 %==============================================================
 
-Gene discovery and target identification depend on mechanism-level
-annotation. A researcher interpreting a CRISPR screen hit list, a GWAS
-locus, or a drug-target candidate needs to know what the gene does, what
-its partners are, what mechanisms have been experimentally established, and
-how recent the evidence is. Currently this requires manual literature
-review, gene by gene, because no single database provides a comprehensive,
-up-to-date, literature-grounded mechanistic account. UniProt
-\citep{uniprot2023} remains the field-standard reference but is constrained
-by manual curation: well-studied proteins receive multi-year review cycles,
-while recently deorphaned genes and newly characterized mechanisms are often
-left unrepresented. OMIM \citep{amberger2019omim} accumulates disease
-links faster than mechanism descriptions are updated, and Gene Ontology
-\citep{ashburner2000go,go2023} cannot express the substrate, structural, or
-post-translational detail needed to reason about a particular gene. The
-result is costly manual reannotation at every stage of a discovery pipeline.
+Large language models are transforming how biologists interact with gene
+function information. A researcher encountering an unfamiliar gene in a
+screen or variant list increasingly turns to an LLM for an explanation ---
+but a literature-grounded answer requires a retrieval session that searches
+PubMed, reads abstracts, and synthesizes across papers, which is expensive
+per gene and non-reproducible across users. Without retrieval, the model
+draws on training data that may be stale and cannot provide verifiable
+citations. At the same time, computational groups building gene-level
+models --- perturbation predictors
+\citep{chen2024genept,chen2024genepert}, cell-type classifiers
+\citep{istrate2024scgenept}, and knowledge-graph constructors
+\citep{li2025lore} --- need faithful per-gene representations as input
+features or context. The default sources are UniProt function descriptions
+\citep{uniprot2023} and NCBI gene summaries, but these lag the literature:
+UniProt is constrained by manual curation cycles, OMIM
+\citep{amberger2019omim} captures disease links faster than mechanism, and
+Gene Ontology \citep{ashburner2000go,go2023} cannot express the substrate,
+structural, or partner-level detail that mechanistic reasoning requires.
+Groups outside the immediate domain may lack the expertise to design
+extraction criteria that distinguish direct mechanistic evidence from
+phenotypic association --- yet this distinction determines whether a
+downstream model reasons over mechanism or over noise.
 
-Large language models have shown promise for gene-set interpretation
-\citep{maarouf2024geneset} and literature-based disease--gene association
-\citep{li2025lore}. However, simply handing each gene to a large language
-model and asking it to retrieve and summarise does not solve the annotation
-problem at genome scale. With 19{,}000+ genes, this approach requires a
-full retrieval session per gene, cannot guarantee which literature the model
-actually consulted or whether a citation is real, and does not produce a
-structured, auditable output. A pipeline that separates corpus assembly
-(deterministic, via PubMed APIs) from extraction (smaller model, structured
-schema) from synthesis (larger model, constrained to extraction output)
-makes each stage independently auditable and bounds cost per gene.
-
-Here, we present Affinage, which implements this separation. The system
-reads only literature surfaced from PubMed \citep{sayers2022eutils}, Europe
-PMC \citep{europepmc2015}, and the pre-print server bioRxiv, and extracts
-mechanism in a PMID-anchored discovery schema. The resulting mechanistic
-narrative consumes the extraction alone. Pre-existing database sources,
-including UniProt, OMIM, and any external function description, are not
-considered during synthesis. A nine-rule deterministic evaluation layer
-(R1--R9) audits the output with no LLM in the evidentiary chain.
+Here, we present Affinage, which addresses both problems by performing the
+expensive literature retrieval and mechanistic reasoning \emph{once} per
+gene, with prompts designed by a biologist to encode what counts as direct
+experimental evidence, and storing the result as a structured,
+PMID-anchored annotation that any downstream consumer --- human or
+computational --- can query at lookup cost. The system reads only
+literature surfaced from PubMed \citep{sayers2022eutils}, Europe PMC
+\citep{europepmc2015}, and the pre-print server bioRxiv. A reading pass
+extracts mechanism from the retrieved abstracts; a synthesis pass consumes
+only the reading-pass output. Pre-existing database sources --- UniProt,
+OMIM, or any external function description --- are never shown to either
+LLM stage. A nine-rule deterministic evaluation layer (R1--R9) audits the
+output with no LLM in the evidentiary chain. The resulting resource is
+designed as a stackable base layer: downstream agentic systems performing
+target identification, screen interpretation, or hypothesis generation can
+query per-gene mechanism at API cost rather than re-deriving it from the
+literature.
 
 %==============================================================
 \section{Methods}
@@ -137,44 +139,58 @@ implementation details, batch mechanics, and cost breakdowns are in
 
 \subsection{Pass~1: genome-wide annotation}
 
-For each gene, Pass~1 runs a three-stage extraction.
+For each gene, Pass~1 runs three stages.
 
-\emph{Stage~0 (corpus assembly)} queries PubMed E-utilities
-\citep{sayers2022eutils} with a title-restricted search across the
-canonical symbol plus up to five HGNC aliases \citep{seal2023hgnc}
-(previous and current symbols), filtered by a set of biological terms
-to suppress non-biomedical hits. Short symbols ($\le$4 characters)
-receive additional disambiguated queries (``\{gene\} protein'' and the
-UniProt full name). If the title search returns fewer than ten results, the
+\emph{Stage~0 (source-paper retrieval)} assembles a per-gene literature
+corpus without any LLM involvement, mirroring the search a biologist would
+perform when reviewing a gene for the first time. PubMed E-utilities
+\citep{sayers2022eutils} are queried with a title-restricted search across
+the canonical symbol plus up to five HGNC aliases \citep{seal2023hgnc}
+(previous and current symbols), filtered by biological terms to suppress
+non-biomedical hits. Short symbols ($\le$4 characters) receive additional
+disambiguated queries (``\{gene\} protein'' and the UniProt full name),
+reflecting the practical reality that short gene names collide with common
+abbreviations. If the title search returns fewer than ten results, the
 query broadens to title-or-abstract. bioRxiv and medRxiv preprints are
 added via Europe PMC \citep{europepmc2015}. All papers are ranked by
 peer-review status first (published over preprint) and then by NIH iCite
-citation count \citep{hutchins2016rcr}.
+citation count \citep{hutchins2016rcr}, so that the reading pass sees the
+most-cited, peer-reviewed evidence first.
 
-\emph{Stage~1 (extraction)} feeds the ranked abstract corpus to
-Claude Sonnet~4.6 \citep{anthropic2025claude}, which is instructed to
-extract \emph{only} findings where a direct experiment established
-something about how the protein works --- substrates, binding partners,
-enzymatic activities, structures with functional validation, pathway
-positions, post-translational modifications, and localization. The model
-emits a strictly typed JSON timeline: each discovery carries a year,
-finding, experimental method, journal, two-axis confidence score
-(method tier $\times$ evidence preponderance), and supporting PMIDs. The
-prompt explicitly bans references to UniProt, OMIM, or any database. Genes
-returning zero discoveries from a non-empty corpus are re-run with a
-relaxed prompt admitting loss-of-function phenotypes.
+\emph{Stage~1 (reading pass)} feeds the ranked source papers to Claude
+Sonnet~4.6 \citep{anthropic2025claude}. The prompt encodes a biologist's
+judgment about what constitutes mechanistic evidence: it extracts
+\emph{only} findings where a direct experiment established something about
+how the protein works --- substrates identified by co-immunoprecipitation
+or reconstitution, enzymatic activities measured by in-vitro assay or
+active-site mutagenesis, structures solved with functional validation,
+pathway positions established by genetic epistasis, post-translational
+modifications mapped to specific residues, and localization confirmed by
+imaging or fractionation. Phenotypic associations, expression correlations,
+and computational predictions without experimental validation are
+explicitly excluded. The model emits a structured evidence layer: each
+entry is a dated finding with experimental method, journal, two-axis
+confidence score (method tier $\times$ evidence preponderance), and
+supporting PMIDs. The prompt bans references to UniProt, OMIM, or any
+database. Genes returning zero findings from a non-empty corpus are re-run
+with a relaxed prompt admitting loss-of-function phenotypes.
 
-\emph{Stage~2 (synthesis)} feeds the timeline \emph{alone} --- not the raw
-abstracts --- to Claude Opus~4.6, which emits three outputs: a declarative
-mechanistic narrative (hard-capped at 3--4 sentences depending on evidence
-depth), a per-discovery mechanistic history recording what each study
-established and what remained unresolved, and a structured mechanism
+\emph{Stage~2 (synthesis pass)} feeds the evidence layer \emph{alone} ---
+not the raw abstracts --- to Claude Opus~4.6. This constraint ensures the
+synthesis cannot draw on literature the reading pass did not admit, a
+design choice that mirrors how a careful reviewer would synthesize only
+from vetted sources. The model produces four outputs: (1)~a declarative
+mechanistic narrative, hard-capped at 3--4 sentences to force synthesis
+over enumeration; (2)~a per-entry mechanistic history recording what each
+study established; (3)~per-entry open questions --- the explicit gaps in
+knowledge at the time of each finding; and (4)~a structured mechanism
 profile mapping the gene onto controlled vocabularies for molecular
 activity, localization, pathway, named complexes, and named partners. The
-prompt bans hedging language and epistemic qualifiers; claims are stated as
-facts with citations. Prefetched reference data (UniProt, DepMap, OpenCell,
-HPA, HGNC, AlphaFold) is attached for the viewer but is never shown to the
-LLM, preserving the no-paraphrase invariant.
+prompt bans hedging language (``may,'' ``might,'' ``remains to be
+confirmed''); claims are stated as facts with citations. Prefetched
+reference data (UniProt, DepMap, OpenCell, HPA, HGNC, AlphaFold) is
+attached to each record for the viewer but is never shown to the LLM,
+preserving the no-paraphrase invariant.
 
 \subsection{Pass~2: structural QC and augmented re-annotation}\label{sec:pass2}
 
@@ -304,83 +320,40 @@ breakdown.
 \section{Case studies}
 %==============================================================
 
-The following four genes illustrate the annotation gap Affinage closes. In
-each case, UniProt's curated function field is \textbf{completely empty}
-and the gene's biology has been largely written in the last five years. A
-researcher encountering any of these in a screen or variant list would find
-no mechanistic context in any reference database.
+\paragraph{LENG8} (5 discoveries, all from 2025--2026). UniProt lists
+LENG8 as ``Leukocyte receptor cluster member 8'' with no function entry ---
+the gene's mechanistic biology has been entirely defined in the last 18
+months. Affinage resolves LENG8 as a conserved nuclear RNA quality-control
+factor that enforces retention and degradation of misprocessed mRNAs and
+noncoding RNAs. It assembles with PCID2 and SEM1 into the REX (TREX-2.1)
+complex, structurally analogous to the canonical TREX-2 export complex but
+acting as its dominant-negative antagonist: a conserved trigger loop in
+LENG8 releases the helicase DDX39B from mRNPs, diverting polyadenylated
+transcripts away from nuclear export and toward degradation by the
+PAXT--nuclear exosome pathway. Loss of LENG8 results in cytoplasmic
+leakage of intron-retained and aberrantly polyadenylated transcripts.
+The mechanistic history tracks how open questions were resolved across the
+five papers: the initial structural characterization left substrate
+specificity beyond GC-content enrichment undefined; subsequent work
+established the full retention-to-degradation pathway but left open the
+molecular basis for selective recognition of misprocessed versus correctly
+processed mRNAs and the structural interface between REX and the PAXT
+complex. LENG8 illustrates the value of Affinage for genes whose biology
+is too recent for any curated database to have captured.
 
-\paragraph{KHNYN} (16 discoveries, 14 from 2020+). UniProt lists only the
-name ``Protein KHNYN'' with no function entry. Affinage resolves KHNYN as a
-manganese-dependent endoribonuclease that functions as the catalytic
-effector of the ZC3HAV1 (ZAP)-mediated innate immune RNA decay pathway,
-cleaving CpG-enriched viral and exogenous RNA to restrict HIV-1,
-SARS-CoV-2, HCMV, influenza, and lipid-nanoparticle-delivered mRNA. Its
-catalytic ex-PIN/NYN domain is a Mn$^{2+}$-dependent single-stranded RNA
-endonuclease with preferential cleavage at ApC/ApA/UpA dinucleotides; its
-C-terminal CUBAN domain mediates both NEDD8 binding and CRM1-dependent
-nuclear export required for cytoplasmic localization and ZC3HAV1
-interaction; and its non-canonical ex-diKH domain mediates a
-protein--protein interaction essential for antiviral activity rather than
-RNA binding. ZC3HAV1 binds directly to CpG-containing RNA, TRIM25 promotes
-complex assembly, and KHNYN is recruited via its C-terminal domain to
-cleave the target; TUT4/7 uridylates and DIS3L2 degrades the 5$'$
-fragment while XRN1 degrades the 3$'$ fragment. A researcher screening for
-host restriction factors or evaluating mRNA-vaccine stability modifiers
-would find nothing in UniProt but a complete, PMID-anchored mechanistic
-account in Affinage.
-
-\paragraph{Literature partner graph.} Because Stage~2 emits named partners
-normalized to canonical HGNC symbols, the database is itself a directed
-gene--partner graph: 82{,}684 edges across 15{,}698 genes. The graph is
-constructed entirely from the mechanistic narratives --- each edge means
-that the narrative for gene $A$ names gene $B$ as a partner, with the
-supporting PMIDs traceable from the discovery timeline.
-\cref{fig:khnyn_graph} shows the two-hop neighborhood for KHNYN,
-revealing the full ZC3HAV1--KHNYN--TRIM25 antiviral axis and its
-connections to the RNA decay machinery (DIS3L2, TUT7, XRN1) and the NEDD8
-conjugation system. The graph is browsable per gene at
-\texttt{/graph/\{symbol\}} on the public viewer, with each partner node
-click-through to its own Affinage record.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{../fig_khnyn_graph.png}
-  \caption{\textbf{KHNYN literature partner graph (2 hops).} Each node is a
-    gene; edges represent named-partner mentions in the mechanistic
-    narrative. Blue edges are direct KHNYN partners. Grey edges connect
-    partners to their own partners. Dark-green nodes have their own
-    Affinage record and are click-through on the public viewer; grey nodes
-    do not.}
-  \label{fig:khnyn_graph}
-\end{figure}
-
-\paragraph{EEPD1} (16 discoveries, 11 from 2020+). UniProt has no function
-entry. Affinage identifies EEPD1 as a dual-function protein: in the nucleus, EEPD1
-forms a constitutive complex with Exo1 and BLM to protect stalled
-replication forks and promote homologous-recombination restart; at the
-plasma membrane, N-terminal myristoylation and palmitoylation anchor it to
-activate PKA-driven lipolysis and LXR--ABCA1 cholesterol efflux. Loss of
-EEPD1 causes cytosolic DNA accumulation and cGAS--STING activation,
-sensitising tumors to anti-PD1 immunotherapy --- a target-identification
-hit in an immunotherapy screen would be uninterpretable from UniProt alone.
-
-\paragraph{CDK19} (21 discoveries, 13 from 2020+). UniProt has no function
-entry. Affinage places CDK19 as a Mediator-associated kinase that, unlike
-its paralog CDK8, can act \emph{kinase-independently} --- during IFN-$\gamma$
-responses CDK8 drives Pol~II pause release via catalytic activity while CDK19
-regulates distinct gene sets without requiring kinase function. \emph{De novo}
-missense variants altering CDK19 kinase activity cause a neurodevelopmental
-epileptic encephalopathy. A kinase-screen hit appearing as ``CDK19'' would be
-miscategorised without the kinase-independent mechanism.
-
-\paragraph{ANKRD22} (17 discoveries, 16 from 2020+). UniProt has no
-function entry. Affinage describes ANKRD22 as an N-myristoylated
-metabolic--immune integrator: it drives PDK1-mediated glycolytic
-reprogramming, binds MAVS to activate IRF3 in macrophages, and binds NIK
-to suppress noncanonical NF-$\kappa$B in dendritic cells. Nearly all of
-its mechanism has been defined over the last five years --- a gene whose
-biology exists in no reference database.
+Beyond LENG8, the annotation gap extends across diverse biology.
+KHNYN (16 discoveries, 14 from 2020+, UniProt empty) is resolved as a
+Mn$^{2+}$-dependent endoribonuclease and catalytic effector of the
+ZC3HAV1-mediated antiviral CpG-RNA decay pathway, restricting HIV-1,
+SARS-CoV-2, and influenza.
+EEPD1 (16 discoveries, UniProt empty) has a dual function: nuclear
+fork-protection via an Exo1--BLM complex and plasma-membrane PKA signaling;
+its loss activates cGAS--STING and sensitizes tumors to anti-PD1.
+CDK19 (21 discoveries, UniProt empty) is a Mediator-associated kinase that
+acts kinase-independently during IFN-$\gamma$ responses; \emph{de novo}
+missense variants cause epileptic encephalopathy.
+ANKRD22 (17 discoveries, 16 from 2020+, UniProt empty) integrates
+metabolic reprogramming with innate immune signaling via MAVS and NIK.
 
 %==============================================================
 \section{Limitations}
@@ -415,24 +388,24 @@ have an expert-curated benchmark to bound residual subtler failures.
 \section{Conclusion}
 %==============================================================
 
-Affinage demonstrates that a multi-pass LLM pipeline with deterministic
-self-correction can produce genome-scale, literature-grounded mechanistic
-annotation at practical cost (\$0.26/gene). For 28\% of the human genome,
-Affinage produces a substantive mechanistic narrative where UniProt has
-fewer than 200 characters. The resource --- 19{,}291 narratives,
-274{,}637 PMID-anchored discoveries, and 82{,}684 literature-derived
-partner edges across 15{,}698 genes --- is live and queryable through a
-public API and MCP server. The resulting annotations are directly useful as
-upstream context for functional-genomics screen interpretation, drug-target
-assessment, and variant-of-uncertain-significance triage. Recent work has
-shown that text embeddings of gene descriptions from NCBI and UniProt can
-serve as effective features for perturbation prediction and cell-type
-classification \citep{chen2024genept,chen2024genepert,istrate2024scgenept};
-the quality of these embeddings is bounded by the quality and currency of
-the underlying text. Affinage's mechanistic narratives --- richer, more
-current, and PMID-anchored --- are a direct upgrade to these input
-descriptions, replacing manual per-gene literature review with a
-structured, citation-anchored layer that can be queried programmatically.
+Affinage demonstrates that a biologist-designed LLM pipeline can produce
+genome-scale, literature-grounded mechanistic annotation that serves
+both audiences: a biologist receives a ready-made, PMID-anchored account
+of any gene without running a retrieval session, and a computational group
+receives a structured, current annotation layer suitable for embedding or
+downstream reasoning --- without needing domain expertise in mechanistic
+extraction. For 28\% of the human genome, Affinage provides a substantive
+mechanistic narrative where UniProt has fewer than 200 characters. The
+resource --- 19{,}291 narratives, 274{,}637 PMID-anchored findings,
+178{,}710 open questions, and 82{,}684 literature-derived partner edges
+across 15{,}698 genes --- is live and queryable through a public API and
+MCP server. As LLM-assisted reasoning becomes routine in biological
+research, the quality and currency of per-gene annotations becomes
+infrastructure. Affinage is designed as that infrastructure: a stable,
+citation-anchored mechanistic layer that downstream agentic systems ---
+for target identification, screen interpretation, or hypothesis
+generation --- can build on without re-deriving mechanism from the
+literature.
 
 %==============================================================
 \section*{Data and code availability}
