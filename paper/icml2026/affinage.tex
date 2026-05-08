@@ -54,30 +54,25 @@
 \printAffiliationsAndNotice{}
 
 \begin{abstract}
- Large language models are increasingly central to biological research,
- both as tools that individual researchers use to understand gene function
- and as components of computational pipelines that require faithful
- per-gene representations. In both settings, the quality of the result
- depends on the quality of the underlying annotation. For a biologist
- asking an LLM about a gene of interest, a literature-grounded answer
- requires an expensive retrieval session per gene; without retrieval, the
- response may be incomplete or out of date. For a computational group
- embedding gene descriptions into a model, the default sources --- UniProt,
- NCBI gene summaries --- lag the literature and lack mechanistic detail.
-
- Here, we present Affinage, an LLM pipeline that performs literature
- retrieval and mechanistic reasoning once per gene and stores the result
- as a reusable, structured, PubMed ID (PMID)-anchored annotation. A
- biologist-designed reading pass extracts only direct experimental evidence
- of mechanism; a synthesis pass produces a mechanistic narrative, a
- per-finding mechanistic history with open questions, and a structured
- mechanism profile. Pre-existing database sources are not considered during
- synthesis. Applied genome-wide to all human protein-coding genes, Affinage
- produces a substantive mechanistic narrative for 92\% of annotated genes,
- including 28\% of the genome where UniProt's curated function field is
- empty or under 200 characters. All records are available through a public
- REST API and MCP server, designed as a stackable base layer for downstream
- agentic systems.
+  Gene-level annotations are a bottleneck for both biologists reasoning
+  about unfamiliar genes and computational pipelines that embed or reason
+  over per-gene descriptions: literature-grounded LLM retrieval is
+  expensive per gene, while curated databases lag the literature.
+  Here, we present Affinage, an LLM pipeline that performs literature
+  retrieval and mechanistic reasoning once per gene --- with a
+  biologist-designed reading pass that extracts only direct experimental
+  evidence --- and stores the result as a reusable, structured, PubMed ID
+  (PMID)-anchored annotation. The synthesis pass produces a mechanistic
+  narrative, a per-finding mechanistic history with open questions, and a
+  structured mechanism profile; pre-existing database sources are not
+  considered during synthesis. Applied genome-wide to all human
+  protein-coding genes in a two-pass pipeline with deterministic
+  structural-QC retry, Affinage produces a substantive mechanistic
+  narrative for 92\% of annotated genes, including 28\% of the genome
+  where UniProt's curated function field is empty or under 200 characters.
+  All 19{,}291 records are available through a public REST API and MCP
+  server at \url{https://affinage.wi.mit.edu}, designed as a stackable
+  base layer for downstream reasoning systems.
 \end{abstract}
 
 %==============================================================
@@ -269,9 +264,20 @@ disjointness) fell from 3{,}756 pre-Pass~2 to 163 post-Pass~2, a
 \section{Comparison with UniProt}
 %==============================================================
 
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../fig4_concordance.png}
+  \caption{\textbf{Comparison with UniProt curated function.} Rows:
+    UniProt function-field length buckets. Columns: Affinage outcomes.
+    Green border: UniProt empty, Affinage produced a narrative (1{,}770
+    genes, 9.2\%). Red border: UniProt rich but Affinage no discovery
+    (118 genes, 0.61\%), predominantly Pass~2 explicit refusals.}
+  \label{fig:concordance}
+\end{figure}
+
 A direct cross-tabulation of the 19{,}291 annotated genes against
 UniProt's curated function field \citep{uniprot2023}
-bounds the resource's behavior against the
+(\cref{fig:concordance}) bounds the resource's behavior against the
 field-standard reference. Joint coverage --- UniProt has $\ge$200
 characters of curated function and Affinage returns at least one
 discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
@@ -294,10 +300,10 @@ breakdown.
 \section{Case studies}
 %==============================================================
 
-\paragraph{LENG8} (5 findings, all from 2025--2026). UniProt lists LENG8
-as ``Leukocyte receptor cluster member 8'' with no function entry. All
-five mechanistic papers were published in the last 18 months, making
-this a gene whose biology postdates any curated database. Affinage
+\paragraph{LENG8.} UniProt lists LENG8 as ``Leukocyte receptor cluster
+member 8'' with no function entry. All five of its mechanistic papers were
+published in 2025--2026, making this a gene whose biology postdates any
+curated database. Affinage
 resolves LENG8 as a conserved nuclear RNA quality-control
 factor that enforces retention and degradation of misprocessed mRNAs and
 noncoding RNAs. It assembles with PCID2 and SEM1 into the REX (TREX-2.1)
