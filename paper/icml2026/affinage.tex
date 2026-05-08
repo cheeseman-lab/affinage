@@ -337,27 +337,30 @@ metabolic reprogramming with innate immune signaling via MAVS and NIK.
 The single largest limitation is that Affinage reads PubMed and Europe
 PMC abstracts, not full text. Mechanistic detail that lives only in the
 methods, results, or supplement of a paper is not directly visible to
-the extraction stage, and the synthesis cannot produce what the extraction
-did not find. Adding a full-text path through PMC OAI-PMH is the most
-impactful direction for v2.
+the reading pass, and the synthesis pass cannot produce what the reading
+pass did not extract. Adding a full-text retrieval path is the most
+impactful future direction.
 
-To surface residual concordance failures after Pass~2 we extended the
-deterministic-rule layer with six output-side rules
-(\cref{app:audit}): \textbf{R4} (alias-collision domination in narrative
-text), \textbf{R5} (species-led narrative opener), \textbf{R6}
-(paralog-symbol opener), \textbf{R7} (alt-product term in narrative
-head), \textbf{R8} (refusal placeholder against rich UniProt), and
-\textbf{R9} (narrative-corpus disjointness against gene2pubmed).
-Like R1--R3, these are evaluated on the database alone --- no LLM is
-invoked --- so flag assignments are reproducible by re-running
-the detector script. The detector flags
-199~narratives (1.03\% of 19{,}291) for revision: 17~tier-1
-(narrative names a different gene), 134~tier-2
-(refusal with substantive UniProt evidence), and
-48~tier-3 (narrative dominated by a non-coding product of the locus).
-Flagged genes carry a revision banner on the public viewer. The remaining
-19{,}092 entries (99.0\%) survive the deterministic layer; we do not yet
-have an expert-curated benchmark to bound residual subtler failures.
+Systematic evaluation at genome scale is an open challenge. Because the
+synthesis pass is instructed to produce 3--4-sentence narratives
+regardless of evidence depth, it is difficult to distinguish genes where
+the narrative genuinely reflects an augmented literature corpus from genes
+where the model is filling the requested format from thin evidence. The
+deterministic rules R1--R9 catch structural failures
+(\cref{app:audit}), but subtler errors --- a correct-sounding narrative
+that omits a key mechanism, or one that over-weights a single paper ---
+are not detectable without domain expertise. We believe the most
+productive path toward long-term quality assurance is expert feedback from
+the research community; adding infrastructure for per-gene commentary on
+the public viewer is a near-term goal.
+
+To surface the structural failures we can catch, we extended the
+deterministic-rule layer with six output-side rules (R4--R9;
+\cref{app:audit}), evaluated on the database alone with no LLM invoked.
+The detector flags 199~narratives (1.03\%) for revision: 17 where the
+narrative names a different gene, 134 refusals with substantive UniProt
+evidence, and 48 narratives dominated by a non-coding product of the
+locus. Flagged genes carry a revision banner on the public viewer.
 
 %==============================================================
 \section{Conclusion}
