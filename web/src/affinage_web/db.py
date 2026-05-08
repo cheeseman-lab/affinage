@@ -598,26 +598,28 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
         ).fetchall():
             complexes_by_gene.setdefault(r["gene"], []).append(r["complex_name"])
 
-        # 1-hop partners of center.
+        # 1-hop partners of center — restricted to in-universe (HGNC-mapped)
+        # symbols only. Free-text partners (complex names, aliases that
+        # didn't resolve, off-universe symbols) are dropped at this layer
+        # so the renderer never has to decide what to do with them.
         center_partners = [
             r["partner"]
             for r in cur.execute(
                 "SELECT DISTINCT partner FROM gene_partner WHERE gene = ?", (gene,)
             ).fetchall()
+            if r["partner"] in universe
         ]
 
-        # Optional 2-hop expansion — only follow edges to in-universe
-        # partners (otherwise we'd splay into protein names that aren't
-        # genes in our schema).
+        # Optional 2-hop expansion — same in-universe filter applies.
         edges: list[tuple[str, str]] = [(gene, p) for p in center_partners]
         nodes_set = {gene} | set(center_partners)
         if hops >= 2:
             for p in list(center_partners):
-                if p not in universe:
-                    continue
                 for r in cur.execute(
                     "SELECT DISTINCT partner FROM gene_partner WHERE gene = ?", (p,)
                 ).fetchall():
+                    if r["partner"] not in universe:
+                        continue
                     edges.append((p, r["partner"]))
                     nodes_set.add(r["partner"])
 

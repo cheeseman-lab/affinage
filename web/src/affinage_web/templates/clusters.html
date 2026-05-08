@@ -58,11 +58,24 @@
   }
 
   .map-help {
-    margin: 0 0 0.7rem;
-    font-size: 0.8rem; color: var(--ink-3); line-height: 1.5;
-    max-width: 80ch;
+    margin: 0 0 0.95rem;
+    font-size: 0.95rem; color: var(--ink-2); line-height: 1.6;
   }
+  .map-help + .map-help { margin-top: -0.25rem; }
   .map-help strong { color: var(--ink); font-weight: 600; }
+  .map-help code {
+    background: var(--paper-2); padding: 0.04em 0.3em;
+    border-radius: 2px; color: var(--violet);
+  }
+  .map-caveat {
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.88rem; color: var(--ink-2); line-height: 1.55;
+    background: var(--violet-bg);
+    border-left: 3px solid var(--violet);
+    border-radius: 0 4px 4px 0;
+  }
+  .map-caveat strong { color: var(--violet-deep); }
 
   /* Compartment legend — color key mapping the dot palette to GO CC buckets. */
   .map-legend {
@@ -181,7 +194,9 @@
     .ms-head { gap: 0.45rem 0.7rem; }
     .ms-reset { margin-left: 0; }
     .map-summary { font-size: 0.72rem; gap: 0.5rem 1rem; }
-    .map-help, .map-foot { font-size: 0.78rem; }
+    .map-help { font-size: 0.85rem; }
+    .map-caveat { font-size: 0.82rem; padding: 0.55rem 0.75rem; }
+    .map-foot { font-size: 0.78rem; }
   }
   @media (max-width: 480px) {
     .meta-cy { height: 380px; }
@@ -195,7 +210,7 @@
 <main class="map-shell">
 
   <header class="page-head map-page-head">
-    <h1 class="page-h1">Map</h1>
+    <h1 class="page-h1">Map <span class="page-h1-tag">(beta)</span></h1>
   </header>
 
   <section class="map-summary-band">
@@ -208,11 +223,21 @@
   </section>
 
   <p class="map-help">
-    <strong>How to read this:</strong> each dot is a community of tightly-connected
-    genes; the label is its highest-degree member. Color marks the community's
-    primary subcellular compartment (legend below). Edges are the top-3 strongest
-    inter-community partner connections. Click a community to focus it; click
-    empty space to reset.
+    <strong>How to read this.</strong> Each dot is a community of tightly-connected
+    genes; the label is the community's highest-degree member. Color marks the
+    community's primary subcellular compartment (legend below). Edges are the
+    top-3 strongest inter-community partner connections. Click a community to
+    focus it; click empty space to reset.
+  </p>
+  <p class="map-caveat">
+    <strong>Literature-only.</strong> This map is built purely from partners
+    Opus cited in each gene's <code>mechanism_profile</code> plus shared
+    complex memberships from the same pass — nothing else. It is <strong>not</strong>
+    an interactome and does <strong>not</strong> reflect physical binding,
+    structural interaction domains, STRING, BioGRID, or any external network
+    database. Two communities sit close together because the literature
+    corpus mentions their genes together, not because their proteins
+    necessarily touch.
   </p>
 
   <div class="map-legend" id="map-legend"></div>
