@@ -4,7 +4,12 @@
 
 {% block head_extra %}
 <style>
-  .map-shell { max-width: 1180px; margin: 0 auto; padding: 2rem var(--gutter) 0; }
+  .map-shell { max-width: 1180px; margin: 0 auto; padding: 1.25rem var(--gutter) 0; }
+  /* Map's heading is just the title — the lede is redundant with the
+     "How to read this" + legend below, and the canvas is the headline.
+     Tighten so the canvas reaches the fold sooner. */
+  .map-page-head { padding-bottom: 0.55rem; margin-bottom: 1rem; border-bottom: 0; }
+  .map-page-head .page-h1 { font-size: clamp(1.5rem, 2.4vw, 1.85rem); }
   /* Edge-to-edge bands above the map (summary stats) and below it (foot
      prose). Each band has a horizontal rule running the full viewport
      width; the inner .map-summary / .map-foot keeps the content
@@ -53,17 +58,18 @@
   }
 
   .map-help {
-    margin: 0 0 1.25rem;
-    font-size: 0.82rem; color: var(--ink-3); line-height: 1.5;
+    margin: 0 0 0.7rem;
+    font-size: 0.8rem; color: var(--ink-3); line-height: 1.5;
+    max-width: 80ch;
   }
   .map-help strong { color: var(--ink); font-weight: 600; }
 
   /* Compartment legend — color key mapping the dot palette to GO CC buckets. */
   .map-legend {
-    display: flex; flex-wrap: wrap; gap: 0.4rem 1rem;
+    display: flex; flex-wrap: wrap; gap: 0.3rem 0.85rem;
     align-items: center;
-    margin: 0.7rem 0 1.5rem;
-    font-size: 0.78rem; color: var(--ink-2);
+    margin: 0 0 0.85rem;
+    font-size: 0.76rem; color: var(--ink-2);
   }
   .map-legend .lk {
     font-family: var(--mono); font-size: 0.62rem;
@@ -188,14 +194,8 @@
 {% block content %}
 <main class="map-shell">
 
-  <header class="page-head">
+  <header class="page-head map-page-head">
     <h1 class="page-h1">Map</h1>
-    <p class="page-lede">
-      A genome-wide view of the Affinage partner graph, partitioned into
-      communities by Louvain. Each dot is a community of ~30 genes (median);
-      edges show inter-community partner traffic. Click a dot to zoom in
-      and see what it connects to.
-    </p>
   </header>
 
   <section class="map-summary-band">
