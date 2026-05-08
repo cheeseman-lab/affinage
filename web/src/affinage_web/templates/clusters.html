@@ -198,6 +198,16 @@
       const scale = s => 18 + 60 * Math.sqrt((s - sizeMin) / Math.max(1, sizeMax - sizeMin));
       const wMax = Math.max(...p.edges.map(e => e.w), 1);
 
+      // Color sub-clusters of the same top-level Louvain community together.
+      // Build a parent → palette index map; cycle through a small palette
+      // so the eye groups related clusters visually.
+      const palette = [
+        '#3704FF', '#5F36FF', '#8768FF', '#160266',
+        '#2F6B45', '#A33A2E', '#A07A1F', '#2C3E66',
+      ];
+      const parents = [...new Set(p.nodes.map(n => n.parent_id))].sort((a,b)=>a-b);
+      const colorOf = pid => palette[parents.indexOf(pid) % palette.length];
+
       cytoscape({
         container: document.getElementById('meta-cy'),
         elements: {
@@ -207,14 +217,16 @@
               label: n.central,
               size: scale(n.size),
               n_genes: n.size,
-            }
+              color: colorOf(n.parent_id),
+            },
+            position: { x: n.x, y: n.y },
           })),
           edges: p.edges.map((e, i) => ({
             data: {
               id: 'me' + i,
               source: 'c' + e.a, target: 'c' + e.b,
               weight: e.w,
-              w_norm: 0.5 + 4.5 * (e.w / wMax),
+              w_norm: 0.5 + 3.5 * (e.w / wMax),
             }
           })),
         },
@@ -222,40 +234,37 @@
           {
             selector: 'node',
             style: {
-              'background-color': '#3704FF',
+              'background-color': 'data(color)',
               'label': 'data(label)',
               'width': 'data(size)',
               'height': 'data(size)',
               'font-family': 'JetBrains Mono, monospace',
-              'font-size': 11,
+              'font-size': 9,
               'font-weight': 600,
               'color': '#0E0A1A',
               'text-valign': 'bottom',
-              'text-margin-y': 4,
+              'text-margin-y': 3,
               'text-outline-color': '#FBFAFD',
-              'text-outline-width': 2.4,
-              'border-width': 1.5,
+              'text-outline-width': 2,
+              'border-width': 1,
               'border-color': '#160266',
-              'border-opacity': 0.9,
+              'border-opacity': 0.5,
+              'min-zoomed-font-size': 8,
             }
           },
           {
             selector: 'edge',
             style: {
-              'curve-style': 'bezier',
+              'curve-style': 'haystack',
               'width': 'data(w_norm)',
               'line-color': '#C7C2D2',
-              'opacity': 0.55,
+              'opacity': 0.4,
             }
           },
         ],
-        layout: {
-          name: 'cose',
-          animate: false,
-          nodeRepulsion: 12000,
-          idealEdgeLength: 120,
-          gravity: 0.3,
-        },
+        // Preset layout: positions ship in the JSON, so we skip the
+        // expensive force-directed step entirely.
+        layout: { name: 'preset', fit: true, padding: 30 },
         wheelSensitivity: 0.3,
       }).on('tap', 'node', evt => {
         const id = evt.target.data('id').slice(1);

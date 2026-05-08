@@ -288,6 +288,9 @@ def api_clusters() -> JSONResponse:
             "size": c["size"],
             "central": c["central"],
             "label": c["central"],
+            "x": c.get("x", 0.0),
+            "y": c.get("y", 0.0),
+            "parent_id": c.get("parent_id", 0),
             "top_activity": [t["label"] for t in c["top_activity"][:2]],
             "top_localization": [t["label"] for t in c["top_localization"][:2]],
         }
