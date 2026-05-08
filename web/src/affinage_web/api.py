@@ -617,7 +617,7 @@ def gene_page(request: Request, symbol: str) -> Any:
             "active": "gene",
             "stats": db.get_site_stats(),
             "gene": record["gene"],
-            "mechanistic_narrative_html": _linkify_pmids(mechanistic_narrative) if mechanistic_narrative else "",
+            "narrative_html": _linkify_pmids(mechanistic_narrative) if mechanistic_narrative else "",
             "mech_history": mech_history,
             "forward_questions": forward_questions,
             "discoveries": discoveries,
