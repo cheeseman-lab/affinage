@@ -19,6 +19,9 @@ docs/superpowers/
 docs/paperclip.md
 *_Function_Summary.md
 
+# Figure data cache (derived from results/affinage.db via scripts/export_fig_data.py)
+paper/.figdata/
+
 # LaTeX build artifacts
 paper/icml2026/affinage.aux
 paper/icml2026/affinage.bbl

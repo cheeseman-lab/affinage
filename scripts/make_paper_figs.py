@@ -1,12 +1,19 @@
-"""Regenerate ICML 2026 paper figures from results/affinage.db.
+"""Render ICML 2026 paper figures from pre-extracted CSVs.
 
-Rebuilds fig1_length, fig2_recency, fig3_activities, fig4_concordance.
+Body figures (numbered): fig1_length, fig2_concordance.
+Supplementary figures (in the appendix): figS1_recency, figS2_activities.
+
+This script reads CSVs in `paper/.figdata/` produced by
+`scripts/export_fig_data.py`. Decoupling extraction from rendering means
+aesthetic changes re-render in seconds without re-touching the 2 GB DB.
+If the CSVs are missing, run `python scripts/export_fig_data.py` first.
 """
 
 from __future__ import annotations
 
 import argparse
-import sqlite3
+import csv
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -20,15 +27,75 @@ mpl.rcParams["ps.fonttype"] = 42
 mpl.rcParams["axes.spines.top"] = False
 mpl.rcParams["axes.spines.right"] = False
 
+# UniProt function texts can run >10k chars on a few well-studied genes.
+csv.field_size_limit(sys.maxsize)
+
 REPO = Path(__file__).resolve().parents[1]
-DB = REPO / "results" / "affinage.db"
+DATA = REPO / "paper" / ".figdata"
 OUT = REPO / "paper"
 
+# A "usable mechanistic narrative" is a Stage 2 success — Stage 1 returned
+# discoveries AND Stage 2 produced a real synthesis (not a known error stub
+# and at least 100 characters long, defensive against future stub strings).
+# Stubs we've actually seen: "Stage 2 failed" (14 ch), "Parse failed — see
+# logs" (23 ch). The length floor catches any future variant cleanly.
+NARRATIVE_FAIL_PREFIXES = ("Stage 2 failed", "Parse failed")
+NARRATIVE_MIN_CHARS = 100
 
-def _ro(db_path: Path) -> sqlite3.Connection:
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    return con
+
+def has_narrative(row: dict) -> bool:
+    if row["n_discoveries"] <= 0:
+        return False
+    if row["affinage_len"] < NARRATIVE_MIN_CHARS:
+        return False
+    text = row.get("affinage_text", "") or ""
+    if text.startswith(NARRATIVE_FAIL_PREFIXES):
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# CSV loaders
+# ---------------------------------------------------------------------------
+
+
+def load_lengths(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8", newline="") as fh:
+        out = []
+        for row in csv.DictReader(fh):
+            out.append(
+                {
+                    "gene": row["gene"],
+                    "n_discoveries": int(row["n_discoveries"]),
+                    "uniprot_len": int(row["uniprot_len"]),
+                    "uniprot_text": row["uniprot_text"],
+                    "affinage_len": int(row["affinage_len"]),
+                    "affinage_text": row["affinage_text"],
+                }
+            )
+    return out
+
+
+def load_discovery_years(path: Path) -> Counter:
+    years: Counter[int] = Counter()
+    with path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                y = int(row["year"])
+            except (TypeError, ValueError):
+                continue
+            if 1900 < y < 2100:
+                years[y] += 1
+    return years
+
+
+def load_top_activities(path: Path, top_n: int = 12) -> list[tuple[str, int]]:
+    rows: list[tuple[str, int]] = []
+    with path.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            rows.append((row["term_label"], int(row["n_genes"])))
+    rows.sort(key=lambda x: x[1], reverse=True)
+    return rows[:top_n]
 
 
 # ---------------------------------------------------------------------------
@@ -36,49 +103,41 @@ def _ro(db_path: Path) -> sqlite3.Connection:
 # ---------------------------------------------------------------------------
 
 
-def render_length(db_path: Path, out: Path) -> None:
-    con = _ro(db_path)
-    up_len = {
-        r["gene"]: r["L"]
-        for r in con.execute(
-            "SELECT gene, COALESCE(LENGTH(function_text), 0) AS L FROM gene_uniprot"
-        )
-    }
-    af_len = {
-        r["gene"]: r["L"]
-        for r in con.execute(
-            "SELECT gene, COALESCE(LENGTH(mechanistic_narrative), 0) AS L FROM gene_mechanistic_narrative"
-        )
-    }
-    n_disc = {r["gene"]: r["n"] for r in con.execute("SELECT gene, n_discoveries AS n FROM genes")}
-    con.close()
+def render_length(lengths_csv: Path, out: Path) -> None:
+    rows = load_lengths(lengths_csv)
 
-    genes = sorted(set(n_disc) | set(af_len) | set(up_len))
-    up = np.array([up_len.get(g, 0) for g in genes])
-    af = np.array([af_len.get(g, 0) for g in genes])
-    nd = np.array([n_disc.get(g, 0) for g in genes])
-    # Floor zero-discovery placeholder to 0 so "no info" cases align across
-    # both axes — Affinage's 47-char "No mechanistic discoveries found..."
-    # placeholder is semantically equivalent to UniProt's empty function field.
-    af = np.where(nd == 0, 0, af)
+    has_nar = np.array([has_narrative(r) for r in rows])
+    up = np.array([r["uniprot_len"] for r in rows])
+    af = np.array([r["affinage_len"] for r in rows])
+    # No flooring or value manipulation — every gene is plotted at its
+    # actual stored length. Panel A filters by has_nar (so the 1,629
+    # no-usable-narrative genes don't pollute the distribution); panel B
+    # shows every gene at its real position and colors the no-usable
+    # population red.
+    up_present = up > 0
 
-    no_disc_mask = nd == 0
-    n_no_disc = int(no_disc_mask.sum())
-    n_upgrade = int(((up < 200) & (af >= 500)).sum())
-    pct_no_disc = 100 * n_no_disc / len(genes)
-    pct_upgrade = 100 * n_upgrade / len(genes)
+    no_nar_mask = ~has_nar
+    n_no_nar = int(no_nar_mask.sum())
+    n_up_empty = int((~up_present).sum())
+    n_upgrade = int(((up < 200) & has_nar & (af >= 500)).sum())
+    n_total = len(rows)
+    pct_no_nar = 100 * n_no_nar / n_total
+    pct_upgrade = 100 * n_upgrade / n_total
 
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.2))
+
+    # ----- Panel A: histograms over genes with usable content
     ax = axes[0]
     bins = np.logspace(0, 4, 50)
-    ax.hist(up[up > 0], bins=bins, color="#888", alpha=0.7, label="UniProt function")
-    ax.hist(af[af > 0], bins=bins, color="#3D6FB1", alpha=0.7, label="Affinage narrative")
+    ax.hist(up[up_present], bins=bins, color="#888", alpha=0.7, label="UniProt function")
+    ax.hist(af[has_nar], bins=bins, color="#3D6FB1", alpha=0.7, label="Affinage narrative")
     ax.set_xscale("log")
     ax.set_xlabel("Description length (characters)")
     ax.set_ylabel("Number of genes")
     ax.set_title("A. Per-gene description length", loc="left", fontweight="bold")
-    ax.legend(frameon=False)
+    ax.legend(frameon=False, loc="upper left")
 
+    # ----- Panel B: per-gene scatter with the no-narrative floor
     ax = axes[1]
     # Map zeros to the y=1 / x=1 floor on log axes; jitter on log scale
     jit_up = np.maximum(up, 1) * (1 + 0.04 * np.random.RandomState(0).randn(len(up)))
@@ -86,14 +145,23 @@ def render_length(db_path: Path, out: Path) -> None:
     jit_af = af_floor * np.exp(
         np.where(af == 0, 0.15, 0.04) * np.random.RandomState(1).randn(len(af))
     )
-    ax.scatter(jit_up[~no_disc_mask], jit_af[~no_disc_mask], s=2, c="#222", alpha=0.20)
+    # rasterized=True collapses the dense scatter to a single raster layer
+    # without losing vector text — a big speedup at dpi=300.
     ax.scatter(
-        jit_up[no_disc_mask],
-        jit_af[no_disc_mask],
+        jit_up[has_nar],
+        jit_af[has_nar],
+        s=2,
+        c="#222",
+        alpha=0.20,
+        rasterized=True,
+    )
+    ax.scatter(
+        jit_up[no_nar_mask],
+        jit_af[no_nar_mask],
         s=4,
         c="#b22222",
         alpha=0.55,
-        label=f"No discoveries (n={n_no_disc:,})",
+        rasterized=True,
     )
     xx = np.array([1, 1e4])
     ax.plot(xx, xx, "--", color="#b22222", lw=1, label="y = x")
@@ -109,20 +177,22 @@ def render_length(db_path: Path, out: Path) -> None:
     ax.axhspan(500, 5e3, xmin=0, xmax=np.log10(200) / np.log10(2e4), color="#f4b942", alpha=0.20)
     ax.text(
         1.3,
-        2200,
+        1300,
         f"{n_upgrade:,} genes ({pct_upgrade:.0f}%)\nUniProt < 200 ch &\nAffinage ≥ 500 ch",
         fontsize=8.5,
         bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="#a07a1f", lw=0.8),
     )
 
-    # No-discovery floor band — both Affinage and UniProt-empty land at the
-    # same y=1 floor (placeholder length floored to 0).
-    ax.axhspan(0.5, 1.6, color="#b22222", alpha=0.10)
+    # No-usable-narrative annotation — placed above the red dot cluster
+    # so it labels the population without obscuring it. Red text + red
+    # border, no translucent band.
     ax.text(
         35,
-        0.7,
-        f"{n_no_disc:,} genes ({pct_no_disc:.1f}%)\nno discoveries returned",
+        4,
+        f"{n_no_nar:,} genes ({pct_no_nar:.1f}%)\nno usable narrative",
         fontsize=8.5,
+        color="#b22222",
+        fontweight="bold",
         bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="#b22222", lw=0.8),
     )
 
@@ -132,120 +202,29 @@ def render_length(db_path: Path, out: Path) -> None:
     fig.savefig(out, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(
-        f"wrote {out}  (no_disc={n_no_disc} {pct_no_disc:.1f}%, "
-        f"upgrade={n_upgrade} {pct_upgrade:.0f}%)"
+        f"wrote {out}  (no_narrative={n_no_nar} {pct_no_nar:.1f}%, "
+        f"upgrade={n_upgrade} {pct_upgrade:.0f}%, up_empty={n_up_empty})"
     )
 
 
 # ---------------------------------------------------------------------------
-# Fig 2 — Discovery year distribution
+# Fig 2 — UniProt × Affinage concordance (heatmap)
 # ---------------------------------------------------------------------------
 
 
-def render_recency(db_path: Path, out: Path) -> tuple[int, int, float]:
-    con = _ro(db_path)
-    years: Counter[int] = Counter()
-    for r in con.execute("SELECT year FROM gene_discovery WHERE year IS NOT NULL"):
-        y = r["year"]
-        if 1900 < y < 2100:
-            years[y] += 1
-    con.close()
+def compute_concordance(rows: list[dict]) -> dict[tuple[str, str], int]:
+    """Cross-tabulate UniProt-length bucket × Affinage outcome.
 
-    total = sum(years.values())
-    recent = sum(c for y, c in years.items() if y >= 2020)
-    pct = 100 * recent / total if total else 0.0
-
-    yrs = sorted(years)
-    yrs = [y for y in yrs if 1990 <= y <= 2026]
-    counts = [years[y] for y in yrs]
-    colors = ["#7f7f7f" if y < 2020 else "#b22222" for y in yrs]
-
-    fig, ax = plt.subplots(figsize=(7.5, 4.5))
-    ax.bar(yrs, counts, color=colors, width=0.85)
-    ax.set_xlim(1989, 2027)
-    ax.set_xlabel("Discovery publication year")
-    ax.set_ylabel("Discoveries (genome-wide)")
-    ax.set_title("Distribution of discovery years", fontweight="bold")
-    ax.text(
-        0.97,
-        0.93,
-        f"≥ 2020:\n{recent:,} ({pct:.0f}%)",
-        transform=ax.transAxes,
-        ha="right",
-        va="top",
-        fontsize=10.5,
-        bbox=dict(boxstyle="round,pad=0.5", fc="white", ec="#b22222", lw=1),
-    )
-    fig.tight_layout()
-    fig.savefig(out, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    print(f"wrote {out}  (total={total:,}, ≥2020={recent:,} {pct:.1f}%)")
-    return total, recent, pct
-
-
-# ---------------------------------------------------------------------------
-# Fig 3 — Top molecular-activity assignments
-# ---------------------------------------------------------------------------
-
-
-def render_activities(db_path: Path, out: Path, top_n: int = 12) -> None:
-    con = _ro(db_path)
-    rows = list(
-        con.execute(
-            """SELECT term_label, COUNT(DISTINCT gene) AS n
-           FROM gene_term
-           WHERE axis = 'molecular_activity' AND term_label != ''
-           GROUP BY term_label ORDER BY n DESC"""
-        )
-    )
-    con.close()
-
-    rows = rows[:top_n]
-    labels = [r["term_label"] for r in rows][::-1]
-    counts = [r["n"] for r in rows][::-1]
-
-    fig, ax = plt.subplots(figsize=(8.0, 5.0))
-    bars = ax.barh(labels, counts, color="#3D6FB1")
-    for bar, c in zip(bars, counts):
-        ax.text(
-            bar.get_width() + max(counts) * 0.01,
-            bar.get_y() + bar.get_height() / 2,
-            f"{c:,}",
-            va="center",
-            fontsize=9.5,
-        )
-    ax.set_xlabel("Genes with assignment")
-    ax.set_title("Top molecular-activity assignments", fontweight="bold")
-    ax.set_xlim(0, max(counts) * 1.15)
-    fig.tight_layout()
-    fig.savefig(out, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    print(f"wrote {out}  (top label: {labels[-1]} = {counts[-1]:,})")
-
-
-# ---------------------------------------------------------------------------
-# Fig 4 — UniProt × Affinage concordance (with proper heatmap)
-# ---------------------------------------------------------------------------
-
-
-def load_concordance(db_path: Path) -> dict[tuple[str, str], int]:
-    con = _ro(db_path)
-    discoveries = {
-        row["gene"]: row["n_discoveries"]
-        for row in con.execute("SELECT gene, n_discoveries FROM genes")
-    }
-    uniprot_len: dict[str, int] = {}
-    for row in con.execute(
-        "SELECT gene, COALESCE(LENGTH(function_text), 0) AS L FROM gene_uniprot"
-    ):
-        uniprot_len[row["gene"]] = row["L"]
-    con.close()
-
+    Uses the same `has_narrative` criterion as Fig 1 — "narrative
+    produced" requires Stage 2 to have actually emitted a synthesis,
+    not a stub like "Stage 2 failed" or "Parse failed". Stubs collapse
+    into the "no_disc" column alongside zero-discovery genes.
+    """
     counts: dict[tuple[str, str], int] = {}
-    for gene, n_disc in discoveries.items():
-        L = uniprot_len.get(gene, 0)
+    for r in rows:
+        L = r["uniprot_len"]
         bucket = "empty" if L == 0 else ("sparse" if L < 200 else "rich")
-        outcome = "narrative" if (n_disc or 0) > 0 else "no_disc"
+        outcome = "narrative" if has_narrative(r) else "no_disc"
         counts[(bucket, outcome)] = counts.get((bucket, outcome), 0) + 1
     return counts
 
@@ -257,8 +236,12 @@ def render_concordance(counts: dict[tuple[str, str], int], out: Path) -> None:
     total = grid.sum()
     pct = grid / total * 100
 
-    row_labels = ["UP empty\n(0 ch)", "UP sparse\n(<200 ch)", "UP rich\n(≥200 ch)"]
-    col_labels = ["Affinage:\nno discoveries", "Affinage:\nnarrative produced"]
+    row_labels = [
+        "UniProt empty\n(0 ch)",
+        "UniProt sparse\n(<200 ch)",
+        "UniProt rich\n(≥200 ch)",
+    ]
+    col_labels = ["Affinage:\nno usable\nnarrative", "Affinage:\nnarrative\nproduced"]
 
     fig, ax = plt.subplots(figsize=(7, 5))
 
@@ -291,10 +274,12 @@ def render_concordance(counts: dict[tuple[str, str], int], out: Path) -> None:
         plt.Rectangle((-0.5, 1.5), 1, 1, fill=False, edgecolor="#b22222", linewidth=3)
     )  # limitation
 
-    ax.set_xticks(range(len(cols)))
-    ax.set_xticklabels(col_labels, fontsize=12)
+    # Shift the column tick centers slightly outward so the two labels
+    # have breathing room and don't visually crash into each other.
+    ax.set_xticks([-0.08, 1.08])
+    ax.set_xticklabels(col_labels, fontsize=11)
     ax.set_yticks(range(len(rows)))
-    ax.set_yticklabels(row_labels, fontsize=12)
+    ax.set_yticklabels(row_labels, fontsize=11)
     ax.set_xlim(-0.5, len(cols) - 0.5)
     ax.set_ylim(len(rows) - 0.5, -0.5)
     ax.tick_params(length=0)
@@ -309,34 +294,122 @@ def render_concordance(counts: dict[tuple[str, str], int], out: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Fig S1 — Discovery year distribution
+# ---------------------------------------------------------------------------
+
+
+def render_recency(years: Counter, out: Path) -> tuple[int, int, float]:
+    total = sum(years.values())
+    recent = sum(c for y, c in years.items() if y >= 2020)
+    pct = 100 * recent / total if total else 0.0
+
+    yrs = sorted(y for y in years if 1990 <= y <= 2026)
+    counts = [years[y] for y in yrs]
+    colors = ["#7f7f7f" if y < 2020 else "#b22222" for y in yrs]
+
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    ax.bar(yrs, counts, color=colors, width=0.85)
+    ax.set_xlim(1989, 2027)
+    ax.set_xlabel("Discovery publication year")
+    ax.set_ylabel("Discoveries (genome-wide)")
+    ax.set_title("Distribution of discovery years", fontweight="bold")
+    ax.text(
+        0.97,
+        0.93,
+        f"≥ 2020:\n{recent:,} ({pct:.0f}%)",
+        transform=ax.transAxes,
+        ha="right",
+        va="top",
+        fontsize=10.5,
+        bbox=dict(boxstyle="round,pad=0.5", fc="white", ec="#b22222", lw=1),
+    )
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}  (total={total:,}, ≥2020={recent:,} {pct:.1f}%)")
+    return total, recent, pct
+
+
+# ---------------------------------------------------------------------------
+# Fig S2 — Top molecular-activity assignments
+# ---------------------------------------------------------------------------
+
+
+def render_activities(top_rows: list[tuple[str, int]], out: Path) -> None:
+    labels = [t[0] for t in top_rows][::-1]
+    counts = [t[1] for t in top_rows][::-1]
+
+    fig, ax = plt.subplots(figsize=(8.0, 5.0))
+    bars = ax.barh(labels, counts, color="#3D6FB1")
+    for bar, c in zip(bars, counts):
+        ax.text(
+            bar.get_width() + max(counts) * 0.01,
+            bar.get_y() + bar.get_height() / 2,
+            f"{c:,}",
+            va="center",
+            fontsize=9.5,
+        )
+    ax.set_xlabel("Genes with assignment")
+    ax.set_title("Top molecular-activity assignments", fontweight="bold")
+    ax.set_xlim(0, max(counts) * 1.15)
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}  (top label: {labels[-1]} = {counts[-1]:,})")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", type=Path, default=DB)
+    ap.add_argument("--data-dir", type=Path, default=DATA)
     ap.add_argument("--out-dir", type=Path, default=OUT)
-    ap.add_argument("--only", nargs="+", choices=["fig1", "fig2", "fig3", "fig4"], default=None)
+    ap.add_argument(
+        "--only",
+        nargs="+",
+        choices=["fig1", "fig2", "figS1", "figS2"],
+        default=None,
+        help="fig1=length, fig2=concordance, figS1=recency, figS2=activities.",
+    )
     args = ap.parse_args()
 
-    targets = set(args.only or ["fig1", "fig2", "fig3", "fig4"])
+    targets = set(args.only or ["fig1", "fig2", "figS1", "figS2"])
+
+    lengths_csv = args.data_dir / "gene_lengths.csv"
+    years_csv = args.data_dir / "discovery_years.csv"
+    activities_csv = args.data_dir / "top_activities.csv"
+
+    needs_lengths = bool(targets & {"fig1", "fig2"})
+    if needs_lengths and not lengths_csv.exists():
+        sys.exit(
+            f"Missing {lengths_csv}. Run `python scripts/export_fig_data.py` first."
+        )
+
+    rows = load_lengths(lengths_csv) if needs_lengths else None
+
     if "fig1" in targets:
-        render_length(args.db, args.out_dir / "fig1_length.png")
+        render_length(lengths_csv, args.out_dir / "fig1_length.png")
     if "fig2" in targets:
-        render_recency(args.db, args.out_dir / "fig2_recency.png")
-    if "fig3" in targets:
-        render_activities(args.db, args.out_dir / "fig3_activities.png")
-    if "fig4" in targets:
-        counts = load_concordance(args.db)
-        rows = ["empty", "sparse", "rich"]
-        cols = ["no_disc", "narrative"]
+        counts = compute_concordance(rows)
+        bucket_rows = ["empty", "sparse", "rich"]
+        bucket_cols = ["no_disc", "narrative"]
         print("Concordance crosstab (UniProt length × Affinage outcome):")
-        for r in rows:
-            for c in cols:
+        for r in bucket_rows:
+            for c in bucket_cols:
                 print(f"  {r:>6s} × {c:>10s}: {counts.get((r, c), 0):,}")
         print(f"  total: {sum(counts.values()):,}")
-        render_concordance(counts, args.out_dir / "fig4_concordance.png")
+        render_concordance(counts, args.out_dir / "fig2_concordance.png")
+    if "figS1" in targets:
+        if not years_csv.exists():
+            sys.exit(f"Missing {years_csv}. Run `python scripts/export_fig_data.py` first.")
+        render_recency(load_discovery_years(years_csv), args.out_dir / "figS1_recency.png")
+    if "figS2" in targets:
+        if not activities_csv.exists():
+            sys.exit(f"Missing {activities_csv}. Run `python scripts/export_fig_data.py` first.")
+        render_activities(load_top_activities(activities_csv), args.out_dir / "figS2_activities.png")
 
 
 if __name__ == "__main__":

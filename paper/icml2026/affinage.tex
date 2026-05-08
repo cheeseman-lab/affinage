@@ -226,8 +226,9 @@ paragraph itself is not shown, preserving Pass~1's no-paraphrase invariant.
  genome) marks the coverage gap where UniProt has fewer than 200
  characters of curated function and Affinage produces $\ge$500
  characters of mechanistic narrative. The red floor band
- (1{,}599 genes, 8.3\%) marks genes that returned zero discoveries
- after Pass~2.}
+ (1{,}629 genes, 8.4\%) marks genes with no usable mechanistic
+ narrative --- 1{,}599 zero-discovery refusals plus 30 Stage~2
+ failure stubs.}
  \label{fig:length}
 \end{figure*}
 
@@ -252,12 +253,12 @@ judge.
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=\linewidth]{../fig4_concordance.png}
+  \includegraphics[width=\linewidth]{../fig2_concordance.png}
   \caption{\textbf{Comparison with UniProt curated function.} Rows:
     UniProt function-field length buckets. Columns: Affinage outcomes.
-    Green border: UniProt empty, Affinage produced a narrative (1{,}770
-    genes, 9.2\%). Red border: UniProt rich but Affinage no discovery
-    (118 genes, 0.61\%), predominantly Pass~2 explicit refusals.}
+    Green border: UniProt empty, Affinage produced a narrative (1{,}766
+    genes, 9.2\%). Red border: UniProt rich but Affinage no usable
+    narrative (137 genes, 0.71\%), predominantly Pass~2 explicit refusals.}
   \label{fig:concordance}
 \end{figure}
 
@@ -266,18 +267,18 @@ UniProt's curated function field \citep{uniprot2023}
 (\cref{fig:concordance}) bounds the resource's behavior against the
 field-standard reference. Joint coverage --- UniProt has $\ge$200
 characters of curated function and Affinage returns at least one
-discovery-anchored finding --- accounts for 11{,}495 genes (59.6\%).
+discovery-anchored finding --- accounts for 11{,}476 genes (59.5\%).
 Pure Affinage wins, where UniProt has no function entry and Affinage
-produces a discovery-anchored narrative, account for 1{,}770 genes
+produces a discovery-anchored narrative, account for 1{,}766 genes
 (9.2\%). Affinage upgrades over a sparse UniProt entry
-($<$200 characters) add another 4{,}427 genes (22.9\%). Concordant
+($<$200 characters) add another 4{,}420 genes (22.9\%). Concordant
 orphans, where UniProt is sparse-or-empty and Affinage returns no
-discoveries, account for 1{,}481 genes (7.7\%). The cell that warrants direct examination is
-UniProt-rich ($\ge$200 characters) and Affinage no-discovery:
-\textbf{118 genes (0.61\%)}. Of these 118, the majority arise from
+usable narrative, account for 1{,}492 genes (7.7\%). The cell that warrants direct examination is
+UniProt-rich ($\ge$200 characters) and Affinage no usable narrative:
+\textbf{137 genes (0.71\%)}. Of these 137, the majority arise from
 Pass~2 explicitly refusing on a structurally-flagged corpus rather than
 from an extraction failure. The single-pass paper would have reported
-247 hard misses (1.3\%); Pass~2 collapses this cell to 118 not by
+247 hard misses (1.3\%); Pass~2 collapses this cell to 137 not by
 recovering the misses but by re-evaluating each one against
 gene2pubmed-curated literature and overwriting Pass~1 narratives that
 the augmented corpus did not support. \cref{app:misses} gives the full
@@ -499,7 +500,7 @@ triggering rule are summarized in \cref{app:tab:r2outcomes}.
 \end{table}
 
 \paragraph{Residual misses.} The post-Pass-2 hard-miss cell
-(UniProt-rich, Affinage no-discovery) is 118 genes (0.61\%). Hand
+(UniProt-rich, Affinage no usable narrative) is 137 genes (0.71\%). Hand
 inspection assigns most to: (i) genes whose UniProt entry cites mechanism
 literature available only in full-text PMC, (ii) genes whose UniProt
 evidence is flagged \emph{By similarity} without primary mechanism
@@ -555,8 +556,8 @@ share $\le 5\%$ overlap with gene2pubmed.
 
 \begin{table}[h]
  \caption{\textbf{Quantified failure modes after Pass~2.}
- The hard-miss cell (UniProt-rich, Affinage no-discovery)
- falls from 247 in Pass~1 alone to 118 after Pass~2.}
+ The hard-miss cell (UniProt-rich, Affinage no usable narrative)
+ falls from 247 in Pass~1 alone to 137 after Pass~2.}
  \label{app:tab:limits}
  \vskip 0.05in
  \centering
@@ -573,7 +574,7 @@ share $\le 5\%$ overlap with gene2pubmed.
  & Augmented corpus also lacked on-target literature; Pass~2 overwrote with a refusal.\\
  Output-side flags (R4--R9) & 199 (1.03\%)
  & 17 tier-1, 134 tier-2, 48 tier-3. Reproducible from database alone.\\
- Hard miss vs.\ UniProt-rich & 118 (0.61\%)
+ Hard miss vs.\ UniProt-rich & 137 (0.71\%)
  & Majority are Pass~2 explicit refusals rather than extraction failures.\\
  Schema-validation failure & 59 (0.31\%)
  & Opus emitted JSON that failed validation; timeline saved, narrative replaced with placeholder.\\
