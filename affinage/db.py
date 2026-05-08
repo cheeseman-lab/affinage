@@ -357,20 +357,33 @@ def _reindex_gene_narrative_tables(conn: sqlite3.Connection, record: GeneRecord)
             except sqlite3.OperationalError:
                 pass
 
-    # gene_corpus_paper (from corpus_meta)
+    # gene_corpus_paper (from corpus_meta).
+    #
+    # Field-name reconciliation: the corpus_meta blob (written by Stage 0
+    # via affinage/pubmed.py) stores `date` / `source` / `citation_count`,
+    # but the projection columns are named `year` / `journal` / `citations`.
+    # Accept both aliases so this projector survives across pipeline-output
+    # naming evolutions. INSERT OR REPLACE rather than IGNORE so re-runs
+    # actually refresh stale rows.
     for entry in corpus:
         pmid = entry.get("pmid") or entry.get("PMID")
         if not pmid:
             continue
+        # Year: prefer explicit `year`, else first-four-digit prefix of `date`
+        # (handles "2009", "2009-04-15", "2009 Apr 15", etc.).
+        year_raw = entry.get("year")
+        if year_raw is None:
+            date_str = str(entry.get("date") or "").strip()
+            year_raw = date_str[:4] if date_str[:4].isdigit() else None
         try:
             conn.execute(
-                "INSERT OR IGNORE INTO gene_corpus_paper VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO gene_corpus_paper VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     gene,
                     str(pmid),
                     entry.get("title") or "",
-                    entry.get("journal") or "",
-                    _as_int(entry.get("year")),
+                    entry.get("journal") or entry.get("source") or "",
+                    _as_int(year_raw),
                     _as_int(entry.get("citations") or entry.get("citation_count")),
                     _as_bool_int(entry.get("is_preprint")),
                 ),

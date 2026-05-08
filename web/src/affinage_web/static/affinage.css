@@ -407,20 +407,23 @@ code {
   font-size: 0.9rem;
 }
 
+/* "Try X·Y·Z" line — sits directly under the search hero so it reads as
+   sample inputs you could type, not a featured-genes section. */
 .home-examples {
-  margin-top: 2rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--rule);
+  margin-top: 0.85rem;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.55rem;
   font-size: 0.95rem;
   color: var(--ink-2);
 }
 .home-examples-label {
-  font-family: var(--mono);
-  font-size: 0.7rem;
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 500;
   color: var(--ink-3);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  margin-right: 0.7rem;
+  letter-spacing: -0.005em;
 }
 
 /* Homepage stats strip — 4 cells under the intro paragraph. Sets up the

@@ -37,10 +37,61 @@
       <div class="pipeline-substage">
         <div class="pipeline-substage-h">Stage 0 · Corpus assembly</div>
         <p>
-          PubMed <code>[Title]</code> search ∪ Europe PMC preprints, ranked
-          by peer-review status then NIH iCite citation count. No LLM at
-          this stage.
+          The deterministic stage that builds the per-gene paper corpus
+          the LLM passes will read. No model in the loop — just HTTP and
+          ranking.
         </p>
+        <ul class="rule-list">
+          <li><strong>Title-anchored PubMed query.</strong> Searches
+            <code>[Title]</code>, not <code>[Title/Abstract]</code>, so
+            biomarker / expression-cohort papers that merely mention the
+            symbol don't crowd out mechanism papers. Falls back to
+            <code>[Title/Abstract]</code> only when <code>[Title]</code>
+            returns &lt; 10 hits.</li>
+          <li><strong>Alias-aware.</strong> The query is the union of the
+            current HGNC symbol and up to 5 of its previous symbols /
+            aliases (resolved from the HGNC REST API), so older papers
+            indexed under earlier names — e.g. former "p21" or "VIRMA"
+            previous symbols — still surface.</li>
+          <li><strong>Europe PMC for preprints.</strong> bioRxiv's bulk
+            <code>/details</code> endpoint isn't a search API — paginating
+            it timed out on every gene. Europe PMC's
+            <code>SRC:PPR</code> filter (DOI prefix <code>10.1101/</code>
+            for bioRxiv) is a real query API and runs in &lt; 1 s/gene.</li>
+          <li><strong>NIH iCite, not NCBI elink, for citation counts.</strong>
+            elink's <code>pubmed_pubmed_citedin</code> has a silent failure
+            mode: 200 OK with an empty <code>&lt;ERROR&gt;</code> body
+            ("address table is empty") that quietly degraded every paper
+            to 0 citations. iCite is reliable, batches 200 PMIDs/request,
+            no auth.</li>
+          <li><strong>Throttle that actually holds.</strong> A shared
+            <code>threading.Lock</code> in <code>affinage/_ncbi.py</code>
+            serializes the rate limit across the PubMed + prefetch
+            workers; with <code>NCBI_API_KEY</code> set, the limit is
+            10 req/s rather than 3.</li>
+          <li><strong>Ranking.</strong> Peer-review-first (preprints sort
+            below journal articles even when more cited), then iCite count
+            descending. Foundational papers surface; recent preprints
+            don't crowd out classic mechanism work.</li>
+        </ul>
+        {% if prompts.stage0_search_pubmed %}
+        <details class="prompt-block">
+          <summary>View code · <code>search_pubmed()</code> (pubmed.py)</summary>
+          <pre class="prompt-text">{{ prompts.stage0_search_pubmed }}</pre>
+        </details>
+        {% endif %}
+        {% if prompts.stage0_search_biorxiv %}
+        <details class="prompt-block">
+          <summary>View code · <code>search_biorxiv()</code> (pubmed.py)</summary>
+          <pre class="prompt-text">{{ prompts.stage0_search_biorxiv }}</pre>
+        </details>
+        {% endif %}
+        {% if prompts.stage0_fetch_citations %}
+        <details class="prompt-block">
+          <summary>View code · <code>fetch_citation_counts()</code> (citations.py)</summary>
+          <pre class="prompt-text">{{ prompts.stage0_fetch_citations }}</pre>
+        </details>
+        {% endif %}
       </div>
 
       <div class="pipeline-substage">
@@ -149,7 +200,6 @@
       <li>Abstract-only ingestion; full-text mechanism literature in PMC is not yet ingested.</li>
       <li>118 hard-miss genes (UniProt-rich, Affinage no-discovery, 0.61% of the genome).</li>
       <li>199 narratives flagged by the deterministic detector for revision.</li>
-      <li>No external benchmark against expert-curated mechanism sets.</li>
     </ul>
   </section>
 

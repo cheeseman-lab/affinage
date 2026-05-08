@@ -49,6 +49,11 @@
       </div>
       <div id="typeahead" class="home-typeahead" role="listbox" hidden></div>
     </form>
+    <div class="home-examples">
+      <span class="home-examples-label">Try</span>
+      {% set _examples = ['HJURP', 'CDC20', 'INF2', 'BRCA1', 'VIRMA'] %}
+      {% for sym in _examples %}<a class="home-example" href="/gene/{{ sym }}">{{ sym }}</a>{% if not loop.last %}<span class="home-example-sep">·</span>{% endif %}{% endfor %}
+    </div>
   </section>
 
   <section class="home-pipeline" aria-label="Pipeline overview">
@@ -88,12 +93,6 @@
       <h3 class="blurb-h">Structured for tools</h3>
       <p>Molecular activities, partners, and complex memberships exposed over a <a href="/api">simple JSON API</a>.</p>
     </article>
-  </section>
-
-  <section class="home-examples">
-    <span class="home-examples-label">Try</span>
-    {% set _examples = ['HJURP', 'CDC20', 'INF2', 'BRCA1', 'VIRMA'] %}
-    {% for sym in _examples %}<a class="home-example" href="/gene/{{ sym }}">{{ sym }}</a>{% if not loop.last %}<span class="home-example-sep">·</span>{% endif %}{% endfor %}
   </section>
 
 </main>

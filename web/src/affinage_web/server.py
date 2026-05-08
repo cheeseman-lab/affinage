@@ -53,11 +53,7 @@ Use `get_corpus(symbol)` to see the citation-ranked source papers Stage 1 read.
 Use `get_paper(pmid)` for cross-gene lookup: which Affinage genes cite this PubMed paper.
 Use `get_uniprot(symbol)` for an independent UniProt reference (the LLM never sees this).
 Use `get_gene(symbol)` for the full record, including prefetch_data for
-panels not exposed by the smaller tools.
-
-The `gene_round2` table tracks genes that were re-annotated under stricter
-QC rules (R1 = retry on zero discoveries, R2/R3 = identity / name-anchor
-issues). `list_round2_genes(rule="R3")` returns the rescued ones."""
+panels not exposed by the smaller tools."""
 
 
 # Initialize FastMCP
@@ -172,25 +168,6 @@ def search_genes(query: str, limit: int = 20) -> str:
         return json.dumps({"error": "Query must be at least 2 characters"})
     hits = db.search_genes(query, limit=limit)
     return _fmt(hits, limit=15_000)
-
-
-@mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
-)
-def list_round2_genes(rule: Optional[str] = None, limit: int = 100) -> str:
-    """List genes that went through Round 2 retry, optionally filtered by rule.
-
-    Round 2 re-annotates genes flagged by structural QC rules:
-      R1 = retry on zero discoveries from non-empty corpus
-      R2 = gene-identity check (e.g. paper subject != gene)
-      R3 = UniProt name anchor (open_model talks about wrong protein family)
-
-    Args:
-        rule: Optional filter, one of "R1", "R2", "R3", or None for all.
-        limit: Max rows (1-1000, default 100).
-    """
-    rows = db.list_round2_genes(rule=rule, limit=limit)
-    return _fmt({"count": len(rows), "rows": rows}, limit=30_000)
 
 
 @mcp.tool(

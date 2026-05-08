@@ -226,22 +226,21 @@ _PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
 def _load_prompt(name: str) -> str:
-    """Read a vendored prompt file from `prompts/<name>.txt`.
+    """Read a vendored prompt or code snippet from `prompts/<name>.{txt,py}`.
 
-    Prompts are kept in sync with the pipeline's SYSTEM_PROMPT* constants
-    by `web/scripts/sync_prompts.py`, which extracts them from the
-    affinage package source. Vendoring keeps the web image free of the
-    anthropic SDK and avoids the affinage core as a runtime dependency.
-    Returns "" if the file isn't present — the dropdown then stays empty
-    rather than 500-ing the page.
+    LLM SYSTEM_PROMPT strings are .txt; deterministic Stage 0 code
+    snippets are .py. Both are kept in sync with the pipeline source by
+    `web/scripts/sync_prompts.py`, so the dropdowns reflect the actual
+    code/prompts that ran. Returns "" if the file isn't present.
     """
-    path = _PROMPTS_DIR / f"{name}.txt"
-    if not path.exists():
-        return ""
-    try:
-        return path.read_text(encoding="utf-8").rstrip()
-    except OSError:
-        return ""
+    for ext in (".txt", ".py"):
+        path = _PROMPTS_DIR / f"{name}{ext}"
+        if path.exists():
+            try:
+                return path.read_text(encoding="utf-8").rstrip()
+            except OSError:
+                return ""
+    return ""
 
 
 @router.get("/api", response_class=HTMLResponse)
@@ -417,6 +416,9 @@ def about_page(request: Request) -> Any:
         "synthesis_pass": _load_prompt("synthesis-pass"),
         "reading_pass_round2": _load_prompt("reading-pass-round2-aug"),
         "synthesis_pass_round2": _load_prompt("synthesis-pass-round2-aug"),
+        "stage0_search_pubmed": _load_prompt("stage0-search-pubmed"),
+        "stage0_search_biorxiv": _load_prompt("stage0-search-biorxiv"),
+        "stage0_fetch_citations": _load_prompt("stage0-fetch-citations"),
     }
     return templates.TemplateResponse(
         request,
