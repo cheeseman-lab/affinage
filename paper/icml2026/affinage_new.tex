@@ -290,17 +290,30 @@ host restriction factors or evaluating mRNA-vaccine stability modifiers
 would find nothing in UniProt but a complete, PMID-anchored mechanistic
 account in Affinage.
 
-% TODO: Add KHNYN 2-hop literature graph figure here.
-% \begin{figure}[t]
-%   \centering
-%   \includegraphics[width=\linewidth]{../fig_khnyn_graph.png}
-%   \caption{\textbf{KHNYN literature partner graph (2 hops).} Each node is a
-%     gene with an Affinage record; edges represent named-partner mentions in
-%     the mechanistic narrative. KHNYN connects to ZC3HAV1 (which encodes ZAP),
-%     TRIM25, DIS3L2, TUT7, XRN1, N4BP1, and NEDD8. Grey nodes lack their own
-%     Affinage record. Green nodes are click-through on the public viewer.}
-%   \label{fig:khnyn_graph}
-% \end{figure}
+\paragraph{Literature partner graph.} Because Stage~2 emits named partners
+normalised to canonical HGNC symbols, the database is itself a directed
+gene--partner graph: 82{,}684 edges across 15{,}698 genes. The graph is
+constructed entirely from the mechanistic narratives --- each edge means
+that the narrative for gene $A$ names gene $B$ as a partner, with the
+supporting PMIDs traceable from the discovery timeline.
+\cref{fig:khnyn_graph} shows the two-hop neighbourhood for KHNYN,
+revealing the full ZC3HAV1--KHNYN--TRIM25 antiviral axis and its
+connections to the RNA decay machinery (DIS3L2, TUT7, XRN1) and the NEDD8
+conjugation system. The graph is browsable per gene at
+\texttt{/graph/\{symbol\}} on the public viewer, with each partner node
+click-through to its own Affinage record.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../fig_khnyn_graph.png}
+  \caption{\textbf{KHNYN literature partner graph (2 hops).} Each node is a
+    gene; edges represent named-partner mentions in the mechanistic
+    narrative. Blue edges are direct KHNYN partners. Grey edges connect
+    partners to their own partners. Dark-green nodes have their own
+    Affinage record and are click-through on the public viewer; grey nodes
+    do not.}
+  \label{fig:khnyn_graph}
+\end{figure}
 
 \paragraph{EEPD1} (16 discoveries, 11 from 2020+). UniProt has no function
 entry. Affinage identifies a dual-function protein: in the nucleus, EEPD1
