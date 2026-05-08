@@ -4,11 +4,6 @@
 {% block content %}
 <main class="page-shell page-shell-narrow">
 
-  <nav class="crumbs" aria-label="Breadcrumb">
-    <a href="/">Search</a><span class="sep">/</span>
-    <span class="crumb-current">API</span>
-  </nav>
-
   <header class="page-head">
     <h1 class="page-h1">API &amp; MCP</h1>
     <p class="page-lede">
@@ -41,7 +36,6 @@
         <tr><td><code>GET /api/corpus/{symbol}</code></td><td>Source papers (citation-ranked)</td></tr>
         <tr><td><code>GET /api/paper/{pmid}</code></td><td>Paper lookup by PMID</td></tr>
         <tr><td><code>GET /api/search?q={term}</code></td><td>Search across narratives</td></tr>
-        <tr><td><code>GET /api/list?round2=true</code></td><td>Filtered gene listing</td></tr>
         <tr><td><code>GET /api/neighborhood/{symbol}?hops=N</code></td><td>Graph neighborhood (cytoscape JSON)</td></tr>
       </tbody>
     </table>
@@ -56,16 +50,28 @@
       <dt>Endpoint</dt>
       <dd><code>https://affinage-production.up.railway.app/mcp</code></dd>
       <dt>Transport</dt>
-      <dd>Streamable HTTP</dd>
+      <dd>Streamable HTTP (no auth)</dd>
     </dl>
 
     <p>
       For Claude Desktop, Cursor, and other MCP-aware clients, ten read-only
       tools mirror the REST endpoints above. The tools accept typed
-      arguments (gene symbol, hop count, etc.) and return structured JSON.
+      arguments (gene symbol, hop count, etc.) and return structured JSON
+      strings. No tokens, accounts, or rate limits beyond Railway's edge.
     </p>
 
-    <h3 class="api-sub">Claude Desktop config</h3>
+    <h3 class="api-sub">Claude Desktop</h3>
+    <ol class="setup-steps">
+      <li>Open <em>Settings → Developer → Edit Config</em> (this opens
+        <code>claude_desktop_config.json</code> in your editor).</li>
+      <li>Merge the snippet below into the file. If <code>mcpServers</code> already
+        exists, just add the <code>"affinage"</code> entry inside it.</li>
+      <li>Save and fully quit Claude Desktop, then reopen. The Affinage
+        tools appear in the tool picker (the slider/wrench icon in the
+        composer).</li>
+      <li>Try a query like “use Affinage to get the open_model for HJURP”.</li>
+    </ol>
+
 <pre class="code-block">{
   "mcpServers": {
     "affinage": {
@@ -74,6 +80,14 @@
     }
   }
 }</pre>
+
+    <h3 class="api-sub">Cursor / Continue / other MCP clients</h3>
+    <p>
+      Any client that speaks MCP's streamable-HTTP transport works the same
+      way: point it at <code>https://affinage-production.up.railway.app/mcp</code>.
+      Cursor's MCP config lives at <code>~/.cursor/mcp.json</code>; Continue
+      reads its own <code>config.json</code>. Use the same JSON shape as above.
+    </p>
 
     <h3 class="api-sub">Tool list</h3>
     <ul class="tool-list">

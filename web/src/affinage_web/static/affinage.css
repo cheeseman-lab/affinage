@@ -422,6 +422,67 @@ code {
   letter-spacing: 0.12em;
   margin-right: 0.7rem;
 }
+
+/* Homepage pipeline diagram — four steps + arrows. CSS-only, scales down
+   to a vertical stack on narrow viewports. */
+.home-pipeline {
+  margin: 2rem 0 0.5rem;
+}
+.pipe {
+  list-style: none;
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+}
+.pipe-step {
+  flex: 1 1 140px;
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+  border-left: 2px solid var(--violet);
+  padding: 0.7rem 0.85rem;
+  border-radius: 3px;
+}
+.pipe-step-final {
+  border-left-color: var(--violet-deep);
+  background: var(--violet-bg);
+}
+.pipe-h {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--ink);
+  letter-spacing: -0.005em;
+}
+.pipe-d {
+  margin-top: 0.25rem;
+  font-size: 0.74rem;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.pipe-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  color: var(--violet);
+  font-size: 1rem;
+  flex: 0 0 auto;
+  padding: 0 0.1rem;
+  user-select: none;
+}
+
+.home-meta {
+  margin-top: 2rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-4);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 .home-example {
   font-family: var(--mono);
   font-weight: 500;
@@ -1502,6 +1563,16 @@ code {
   font-size: 0.82rem;
   padding: 0;
 }
+
+.setup-steps {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.setup-steps li { margin: 0.4rem 0; }
+.setup-steps em { color: var(--ink); font-style: italic; font-weight: 500; }
 
 /* =========================================================================
    RESPONSIVE

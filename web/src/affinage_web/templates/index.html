@@ -30,17 +30,39 @@
     </form>
   </section>
 
+  <section class="home-pipeline" aria-label="Pipeline overview">
+    <ol class="pipe">
+      <li class="pipe-step">
+        <div class="pipe-h">PubMed + preprints</div>
+        <div class="pipe-d">title-anchored corpus, citation-ranked</div>
+      </li>
+      <li class="pipe-arrow" aria-hidden="true">→</li>
+      <li class="pipe-step">
+        <div class="pipe-h">Reading pass</div>
+        <div class="pipe-d">extracts dated findings, anchored to PMIDs</div>
+      </li>
+      <li class="pipe-arrow" aria-hidden="true">→</li>
+      <li class="pipe-step">
+        <div class="pipe-h">Synthesis pass</div>
+        <div class="pipe-d">arranges findings into causal narrative</div>
+      </li>
+      <li class="pipe-arrow" aria-hidden="true">→</li>
+      <li class="pipe-step pipe-step-final">
+        <div class="pipe-h">Affinage record</div>
+        <div class="pipe-d">description · history · mechanism profile</div>
+      </li>
+    </ol>
+  </section>
+
   <section class="home-intro home-intro-after">
     <p>
-      Two language-model passes produce these records: a <em>reading
-      pass</em> extracts dated findings from PubMed, and a <em>synthesis
-      pass</em> arranges them into a description, a year-by-year mechanistic
-      history, and a structured profile. Reference databases like UniProt
-      are never shown to the model — every claim traces back to a PMID. The
-      pipeline re-runs as the literature expands, so downstream tools,
-      agents, and screen-interpretation pipelines can call Affinage's
-      representation directly via the <a href="/api">API</a> rather than
-      re-paraphrasing the same papers.
+      Two language-model passes produce these records, fed only the
+      literature. Reference databases like UniProt are never shown to the
+      model — every claim traces back to a PMID. The pipeline re-runs as
+      the literature expands, so downstream tools, agents, and
+      screen-interpretation pipelines can call Affinage's representation
+      directly via the <a href="/api">API</a> rather than re-paraphrasing
+      the same papers.
     </p>
   </section>
 
@@ -49,6 +71,8 @@
     {% set _examples = ['HJURP', 'CDC20', 'INF2', 'BRCA1', 'VIRMA'] %}
     {% for sym in _examples %}<a class="home-example" href="/gene/{{ sym }}">{{ sym }}</a>{% if not loop.last %}<span class="home-example-sep">·</span>{% endif %}{% endfor %}
   </section>
+
+  <p class="home-meta">Last updated {{ stats.last_run_short }} · {{ "{:,}".format(stats.genes) }} genes annotated</p>
 
 </main>
 {% endblock %}

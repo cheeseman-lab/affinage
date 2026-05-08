@@ -210,59 +210,26 @@ def api_neighborhood(symbol: str, hops: int = Query(1, ge=1, le=2)) -> JSONRespo
     return JSONResponse(nbhd)
 
 
-def _load_prompt(module: str, name: str) -> str:
-    """Read a SYSTEM_PROMPT* string from `affinage/<module>.py` via AST parsing.
+_PROMPTS_DIR = Path(__file__).parent / "prompts"
 
-    The web image deliberately doesn't depend on the affinage pipeline
-    package (no anthropic SDK, etc.), so we can't `import` the module to
-    pluck out a string constant. Instead, parse the source file and
-    evaluate the named top-level assignment. Supports the two shapes the
-    pipeline uses:
-      - `SYSTEM_PROMPT = "..."`  (single string literal)
-      - `SYSTEM_PROMPT_ROUND2 = ("..." + SYSTEM_PROMPT)` (concat of literal
-        and a previously-defined name in the same module).
-    Reading at request time means the About page auto-syncs with whatever
-    prompt the pipeline actually used. Returns "" if the file isn't
-    available or the AST shape isn't recognised — the dropdown then stays
-    empty rather than 500-ing the page.
+
+def _load_prompt(name: str) -> str:
+    """Read a vendored prompt file from `prompts/<name>.txt`.
+
+    Prompts are kept in sync with the pipeline's SYSTEM_PROMPT* constants
+    by `web/scripts/sync_prompts.py`, which extracts them from the
+    affinage package source. Vendoring keeps the web image free of the
+    anthropic SDK and avoids the affinage core as a runtime dependency.
+    Returns "" if the file isn't present — the dropdown then stays empty
+    rather than 500-ing the page.
     """
-    import ast
-
-    src_path = Path(__file__).resolve().parents[3] / "affinage" / f"{module}.py"
-    if not src_path.exists():
+    path = _PROMPTS_DIR / f"{name}.txt"
+    if not path.exists():
         return ""
     try:
-        tree = ast.parse(src_path.read_text(encoding="utf-8"))
-    except Exception:
+        return path.read_text(encoding="utf-8").rstrip()
+    except OSError:
         return ""
-
-    constants: dict[str, str] = {}
-
-    def _eval(node: ast.AST) -> str | None:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        if isinstance(node, ast.JoinedStr):
-            return None  # f-strings can't be statically evaluated
-        if isinstance(node, ast.Name):
-            return constants.get(node.id)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            left = _eval(node.left)
-            right = _eval(node.right)
-            if left is None or right is None:
-                return None
-            return left + right
-        return None
-
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign):
-            value = _eval(stmt.value)
-            if value is None:
-                continue
-            for target in stmt.targets:
-                if isinstance(target, ast.Name):
-                    constants[target.id] = value
-
-    return constants.get(name, "") or ""
 
 
 @router.get("/api", response_class=HTMLResponse)
@@ -278,15 +245,20 @@ def api_page(request: Request) -> Any:
 def about_page(request: Request) -> Any:
     stats = db.get_site_stats()
     prompts = {
-        "reading_pass": _load_prompt("annotate", "SYSTEM_PROMPT"),
-        "synthesis_pass": _load_prompt("synthesize", "SYSTEM_PROMPT"),
-        "reading_pass_round2": _load_prompt("annotate", "SYSTEM_PROMPT_ROUND2"),
-        "synthesis_pass_round2": _load_prompt("synthesize", "SYSTEM_PROMPT_ROUND2"),
+        "reading_pass": _load_prompt("reading-pass"),
+        "synthesis_pass": _load_prompt("synthesis-pass"),
+        "reading_pass_round2": _load_prompt("reading-pass-round2-aug"),
+        "synthesis_pass_round2": _load_prompt("synthesis-pass-round2-aug"),
     }
     return templates.TemplateResponse(
         request,
         "about.html",
-        {"active": "about", "stats": stats, "prompts": prompts},
+        {
+            "active": "about",
+            "stats": stats,
+            "prompts": prompts,
+            "run_date_short": db.get_site_stats().get("last_run_short", ""),
+        },
     )
 
 

@@ -4,11 +4,6 @@
 {% block content %}
 <main class="page-shell page-shell-narrow">
 
-  <nav class="crumbs" aria-label="Breadcrumb">
-    <a href="/">Search</a><span class="sep">/</span>
-    <span class="crumb-current">About</span>
-  </nav>
-
   <header class="page-head">
     <h1 class="page-h1">About Affinage</h1>
     <p class="page-lede">
@@ -21,7 +16,7 @@
   <section class="about-meta">
     <dl>
       <dt>Last run</dt>
-      <dd>2026-04-29 (Pass 1) · 2026-05-06 (Pass 2)</dd>
+      <dd>{{ run_date_short }}</dd>
       <dt>Models</dt>
       <dd>Claude Sonnet 4.6 (reading pass) · Claude Opus 4.6 (synthesis pass)</dd>
       <dt>Dataset</dt>
@@ -102,10 +97,10 @@
 
       <div class="pipeline-substage">
         <div class="pipeline-substage-h">Reading pass (Round 2)</div>
-        <p>Adds a KEEP/EXCLUDE classifier upfront before extraction.</p>
+        <p>Same Round 1 reading-pass prompt, plus a KEEP/EXCLUDE classifier prepended upfront.</p>
         {% if prompts.reading_pass_round2 %}
         <details class="prompt-block">
-          <summary>View system prompt</summary>
+          <summary>View Round 2 augmentation</summary>
           <pre class="prompt-text">{{ prompts.reading_pass_round2 }}</pre>
         </details>
         {% endif %}
@@ -113,10 +108,10 @@
 
       <div class="pipeline-substage">
         <div class="pipeline-substage-h">Synthesis pass (Round 2)</div>
-        <p>Identity-anchored on UniProt full-name, with explicit refusal instructions if the corpus does not match the requested gene.</p>
+        <p>Same Round 1 synthesis-pass prompt, plus a UniProt full-name identity anchor and refusal instructions prepended.</p>
         {% if prompts.synthesis_pass_round2 %}
         <details class="prompt-block">
-          <summary>View system prompt</summary>
+          <summary>View Round 2 augmentation</summary>
           <pre class="prompt-text">{{ prompts.synthesis_pass_round2 }}</pre>
         </details>
         {% endif %}
@@ -145,7 +140,6 @@
     <p>
       Built in the Cheeseman lab, Whitehead Institute. Source at
       <a href="https://github.com/cheeseman-lab/affinage" target="_blank" rel="noopener">github.com/cheeseman-lab/affinage</a>.
-      The accompanying paper [DOI to follow on Zenodo].
     </p>
   </section>
 

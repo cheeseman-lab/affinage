@@ -4,11 +4,6 @@
 {% block content %}
 <main class="page-shell">
 
-  <nav class="crumbs" aria-label="Breadcrumb">
-    <a href="/">Search</a><span class="sep">/</span>
-    <span class="crumb-current">Stats</span>
-  </nav>
-
   <header class="page-head">
     <h1 class="page-h1">Stats</h1>
     <p class="page-lede">
@@ -41,31 +36,8 @@
     </div>
   </section>
 
-  <!-- Audit flags + Discovery confidence side-by-side -->
+  <!-- Discovery confidence (left) + Audit flags (right) -->
   <section class="two-col">
-
-    <div class="data-panel">
-      <div class="data-panel-h">Audit flags</div>
-      <div class="data-panel-sub">Deterministic R4–R9 detector · output-side concordance</div>
-      <table class="kv-table">
-        <tbody>
-          {% for r in audit_flag_rows %}
-          <tr>
-            <td class="kv-label">{{ r.label }}</td>
-            <td class="kv-num">{{ "{:,}".format(r.count) }}</td>
-          </tr>
-          {% endfor %}
-          <tr class="kv-total">
-            <td class="kv-label">Total flagged</td>
-            <td class="kv-num">{{ "{:,}".format(flag_total) }} <span class="kv-pct">({{ "%.1f%%"|format(flag_total / stats.genes * 100) }})</span></td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="data-panel-foot">
-        Reproducible from <code>affinage.db</code> alone via
-        <code>scripts/detect_audit_flags.py</code>.
-      </p>
-    </div>
 
     <div class="data-panel">
       <div class="data-panel-h">Discovery confidence</div>
@@ -81,6 +53,31 @@
         Assigned per-finding by the reading pass from method tier and weight
         of evidence. High = direct biochemical/structural/genetic proof; Low
         = single-paper observational claim.
+      </p>
+    </div>
+
+    <div class="data-panel">
+      <div class="data-panel-h">Audit flags</div>
+      <div class="data-panel-sub">Narratives the deterministic concordance detector held for revision</div>
+      <table class="kv-table">
+        <tbody>
+          {% for r in audit_flag_rows %}
+          <tr>
+            <td class="kv-label">{{ r.label }}</td>
+            <td class="kv-num">{{ "{:,}".format(r.count) }}</td>
+          </tr>
+          {% endfor %}
+          <tr class="kv-total">
+            <td class="kv-label">Total flagged</td>
+            <td class="kv-num">{{ "{:,}".format(flag_total) }} <span class="kv-pct">({{ "%.1f%%"|format(flag_total / stats.genes * 100) }})</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="data-panel-foot">
+        Six rules (R4–R9) collapse into the three tiers above by what action
+        each implies: <em>wrong gene</em> needs a rewrite, <em>rerun needed</em> is a
+        refusal that can be re-prompted, <em>alt product</em> describes a
+        non-coding RNA the protein-pipeline shouldn't have annotated.
       </p>
     </div>
 
@@ -124,7 +121,7 @@
       <div class="ledger-row ledger-row-total">
         <span class="ledger-label">Total LLM spend</span>
         <span class="ledger-num">${{ "{:,.2f}".format(stats.cost_total) }}</span>
-        <span class="ledger-detail">within original $5,000 budget</span>
+        <span class="ledger-detail"></span>
       </div>
     </div>
   </section>

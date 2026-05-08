@@ -110,6 +110,20 @@ def get_site_stats() -> dict[str, Any]:
             r2_cost = cur.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM gene_round2").fetchone()[
                 0
             ]
+            # Latest annotation timestamp across both passes. Round 2 writes
+            # gene_round2.triggered_at when it re-annotates a gene, so we
+            # take MAX of that and genes.run_date and use whichever is later.
+            r1 = cur.execute("SELECT MAX(run_date) FROM genes").fetchone()[0] or ""
+            r2 = (
+                cur.execute("SELECT MAX(triggered_at) FROM gene_round2").fetchone()[0]
+                or ""
+            )
+            last_run_iso = max(r1, r2)
+        # Format YYYY-MM-DD... → MM/YYYY for the public-facing run-date label.
+        last_run_short = ""
+        if len(last_run_iso) >= 7 and last_run_iso[4] == "-":
+            last_run_short = f"{last_run_iso[5:7]}/{last_run_iso[:4]}"
+
         # Round 1 cost is from the public paper. Round 2 cost is recorded.
         cost_v1 = 3886.71
         cost_total = cost_v1 + (r2_cost or 0)
@@ -121,6 +135,8 @@ def get_site_stats() -> dict[str, Any]:
             "cost_v1": cost_v1,
             "cost_round2": r2_cost or 0.0,
             "cost_total": cost_total,
+            "last_run_iso": last_run_iso,
+            "last_run_short": last_run_short,
         }
     return _stats_cache
 
@@ -437,6 +453,23 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
     with cursor() as cur:
+        # Pass 0: exact gene-symbol match wins. Typing "CDC20" must surface
+        # /gene/CDC20 first even if the symbol doesn't appear in any UniProt
+        # full_name (CDC20's UniProt name is "Cell-division cycle protein 20").
+        row = cur.execute(
+            "SELECT om.gene AS gene, u.full_name AS full_name, "
+            "       om.open_model AS open_model "
+            "FROM gene_open_model om "
+            "LEFT JOIN gene_uniprot u ON u.gene = om.gene "
+            "WHERE om.gene = ? COLLATE NOCASE LIMIT 1",
+            (query,),
+        ).fetchone()
+        if row is not None:
+            seen.add(row["gene"])
+            out.append(_search_hit(row["gene"], row["full_name"], row["open_model"], query))
+            if len(out) >= limit:
+                return out[:limit]
+
         # Pass 1: prefer matches in UniProt full_name (more specific signal).
         rows = cur.execute(
             "SELECT u.gene AS gene, u.full_name AS full_name, "
