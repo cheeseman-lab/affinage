@@ -7,89 +7,53 @@
   <header class="page-head">
     <h1 class="page-h1">API &amp; MCP</h1>
     <p class="page-lede">
-      Two ways to call Affinage programmatically: a REST API for any HTTP
-      client, and an MCP server for Claude Desktop and other agentic LLM
-      clients.
+      Pick the surface you're working in. Each recipe is self-contained:
+      one paragraph, one snippet. The data is the same — only the
+      transport differs.
+    </p>
+    <p class="page-lede-aside">
+      The server is hosted on Railway and sleeps when idle, so the first
+      call after a quiet period takes 20–60&nbsp;s to warm up.
     </p>
   </header>
 
   <section class="about-section">
-    <h2 class="about-section-h">REST API</h2>
+    <h2 class="about-section-h">What's available</h2>
     <dl class="api-meta">
-      <dt>Base URL</dt>
+      <dt>REST base URL</dt>
       <dd><code>https://affinage-production.up.railway.app/api</code></dd>
-      <dt>Interactive docs</dt>
+      <dt>MCP endpoint</dt>
+      <dd><code>https://affinage-production.up.railway.app/mcp</code></dd>
+      <dt>Interactive REST docs</dt>
       <dd><a href="/docs" target="_blank" rel="noopener">/docs</a> (Swagger UI)</dd>
     </dl>
 
+    <h3 class="api-sub">REST endpoints</h3>
     <table class="api-table">
       <thead>
         <tr><th>Endpoint</th><th>Returns</th></tr>
       </thead>
       <tbody>
         <tr><td><code>GET /api/gene/{symbol}</code></td><td>Full GeneRecord JSON</td></tr>
-        <tr><td><code>GET /api/mechanistic_narrative/{symbol}</code></td><td>Mechanistic narrative paragraph</td></tr>
+        <tr><td><code>GET /api/mechanistic_narrative/{symbol}</code></td><td>Description paragraph</td></tr>
         <tr><td><code>GET /api/discoveries/{symbol}</code></td><td>Reading-pass per-paper findings</td></tr>
         <tr><td><code>GET /api/teleology/{symbol}</code></td><td>Synthesis-pass mechanistic history</td></tr>
         <tr><td><code>GET /api/mechanism_profile/{symbol}</code></td><td>Controlled-vocab terms</td></tr>
         <tr><td><code>GET /api/uniprot/{symbol}</code></td><td>UniProt prefetch slice</td></tr>
         <tr><td><code>GET /api/corpus/{symbol}</code></td><td>Source papers (citation-ranked)</td></tr>
         <tr><td><code>GET /api/paper/{pmid}</code></td><td>Paper lookup by PMID</td></tr>
-        <tr><td><code>GET /api/search?q={term}</code></td><td>Search across narratives</td></tr>
+        <tr><td><code>GET /api/search?q={term}</code></td><td>Full-text search across narratives</td></tr>
+        <tr><td><code>GET /api/list?round2=true</code></td><td>Filtered gene listing</td></tr>
         <tr><td><code>GET /api/neighborhood/{symbol}?hops=N</code></td><td>Graph neighborhood (cytoscape JSON)</td></tr>
       </tbody>
     </table>
 
-    <h3 class="api-sub">Example</h3>
-    <pre class="code-block">curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP</pre>
-  </section>
-
-  <section class="about-section">
-    <h2 class="about-section-h">MCP server</h2>
-    <dl class="api-meta">
-      <dt>Endpoint</dt>
-      <dd><code>https://affinage-production.up.railway.app/mcp</code></dd>
-      <dt>Transport</dt>
-      <dd>Streamable HTTP (no auth)</dd>
-    </dl>
-
-    <p>
-      For Claude Desktop, Cursor, and other MCP-aware clients, ten read-only
-      tools mirror the REST endpoints above. The tools accept typed
-      arguments (gene symbol, hop count, etc.) and return structured JSON
-      strings. No tokens, accounts, or rate limits beyond Railway's edge.
+    <h3 class="api-sub">MCP tools</h3>
+    <p class="api-note">
+      Nine read-only tools mirror the REST endpoints above. They accept
+      typed arguments (gene symbol, PMID, hop count) and return
+      structured JSON.
     </p>
-
-    <h3 class="api-sub">Claude Desktop</h3>
-    <ol class="setup-steps">
-      <li>Open <em>Settings → Developer → Edit Config</em> (this opens
-        <code>claude_desktop_config.json</code> in your editor).</li>
-      <li>Merge the snippet below into the file. If <code>mcpServers</code> already
-        exists, just add the <code>"affinage"</code> entry inside it.</li>
-      <li>Save and fully quit Claude Desktop, then reopen. The Affinage
-        tools appear in the tool picker (the slider/wrench icon in the
-        composer).</li>
-      <li>Try a query like “use Affinage to get the mechanistic narrative for HJURP”.</li>
-    </ol>
-
-<pre class="code-block">{
-  "mcpServers": {
-    "affinage": {
-      "url": "https://affinage-production.up.railway.app/mcp",
-      "transport": "streamable_http"
-    }
-  }
-}</pre>
-
-    <h3 class="api-sub">Cursor / Continue / other MCP clients</h3>
-    <p>
-      Any client that speaks MCP's streamable-HTTP transport works the same
-      way: point it at <code>https://affinage-production.up.railway.app/mcp</code>.
-      Cursor's MCP config lives at <code>~/.cursor/mcp.json</code>; Continue
-      reads its own <code>config.json</code>. Use the same JSON shape as above.
-    </p>
-
-    <h3 class="api-sub">Tool list</h3>
     <ul class="tool-list">
       <li><code>get_gene</code></li>
       <li><code>get_mechanistic_narrative</code></li>
@@ -101,6 +65,130 @@
       <li><code>get_paper</code></li>
       <li><code>search_genes</code></li>
     </ul>
+  </section>
+
+  <section class="about-section">
+    <h2 class="about-section-h">Recipes</h2>
+    <p class="api-note">
+      Click a surface to expand its recipe. Each one is a complete setup
+      — no other steps needed unless noted.
+    </p>
+
+    <details class="recipe-block">
+      <summary>
+        <span class="recipe-title">Script (Python or curl)</span>
+        <span class="recipe-tag">REST · no setup</span>
+      </summary>
+      <div class="recipe-body">
+        <p>
+          Hit the REST API directly from any HTTP client. No
+          authentication, no SDK, no MCP. Returns JSON.
+        </p>
+<pre class="code-block"># curl
+curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP
+
+# Python
+import requests
+r = requests.get("https://affinage-production.up.railway.app/api/gene/HJURP")
+print(r.json()["mechanistic_narrative"])</pre>
+      </div>
+    </details>
+
+    <details class="recipe-block">
+      <summary>
+        <span class="recipe-title">Claude.ai web</span>
+        <span class="recipe-tag">MCP · custom connector</span>
+      </summary>
+      <div class="recipe-body">
+        <p>
+          In a personal Claude.ai workspace, open <em>Settings →
+          Connectors → Add custom connector</em> and paste the MCP
+          endpoint. The Affinage tools appear in the conversation
+          toolset.
+        </p>
+<pre class="code-block">https://affinage-production.up.railway.app/mcp</pre>
+        <p class="recipe-note">
+          Many enterprise workspaces (Whitehead, most universities)
+          disable custom connectors at the policy level — "Add custom
+          connector" will be greyed out. Use the Claude Desktop recipe
+          below instead; it routes around the policy.
+        </p>
+      </div>
+    </details>
+
+    <details class="recipe-block">
+      <summary>
+        <span class="recipe-title">Claude Desktop</span>
+        <span class="recipe-tag">MCP · config file</span>
+      </summary>
+      <div class="recipe-body">
+        <p>
+          In Claude Desktop, open <em>Settings → Developer → Edit
+          Config</em> — this opens <code>claude_desktop_config.json</code>
+          in your editor. Merge the snippet below into the file (if
+          <code>mcpServers</code> already exists, just add the
+          <code>"affinage"</code> entry inside it). Save, then fully
+          quit Claude Desktop (⌘Q on macOS — closing the window isn't
+          enough) and reopen.
+        </p>
+<pre class="code-block">{
+  "mcpServers": {
+    "affinage": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://affinage-production.up.railway.app/mcp"]
+    }
+  }
+}</pre>
+        <p class="recipe-note">
+          Requires Node.js — check with <code>node --version</code> in a
+          terminal; install the LTS release from
+          <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>
+          if missing. First launch is slower than usual while
+          <code>npx</code> downloads <code>mcp-remote</code>. This recipe
+          works through enterprise policies that block the web UI's
+          custom-connector picker, because Desktop reads the local
+          config file rather than going through workspace policy.
+        </p>
+      </div>
+    </details>
+
+    <details class="recipe-block">
+      <summary>
+        <span class="recipe-title">Claude Code (CLI)</span>
+        <span class="recipe-tag">MCP · one-liner</span>
+      </summary>
+      <div class="recipe-body">
+        <p>
+          If you use the Claude Code terminal CLI, register Affinage
+          with a single command. The tools become available in your
+          next session.
+        </p>
+<pre class="code-block">claude mcp add affinage --transport http https://affinage-production.up.railway.app/mcp</pre>
+      </div>
+    </details>
+
+    <details class="recipe-block">
+      <summary>
+        <span class="recipe-title">Cursor / other MCP clients</span>
+        <span class="recipe-tag">MCP · streamable HTTP</span>
+      </summary>
+      <div class="recipe-body">
+        <p>
+          Any client that speaks the streamable-HTTP MCP transport
+          works the same way — point it at the endpoint. Cursor's MCP
+          config lives at <code>~/.cursor/mcp.json</code>; Continue,
+          Windsurf, and other clients use their own locations, but the
+          JSON shape is the same.
+        </p>
+<pre class="code-block">{
+  "mcpServers": {
+    "affinage": {
+      "url": "https://affinage-production.up.railway.app/mcp"
+    }
+  }
+}</pre>
+      </div>
+    </details>
   </section>
 
 </main>

@@ -396,66 +396,87 @@ monospace/preformatted block.
 
 ### 4.7 API + MCP page `/api`
 
+Page is a "menu of recipes" — one shared reference section listing what's
+available, then five collapsible `<details>` blocks, one per surface a
+reader might be coming from. Each recipe is self-contained: short prose
++ one code block. No nested sub-recipes — opinionated cuts (one path
+per surface) keep dropdowns flat.
+
 ```
 [masthead]
-[breadcrumb: Search / API]
 
 API & MCP
-[lede paragraph]
-Two ways to call Affinage programmatically: a REST API for any HTTP
-client, and an MCP server for Claude Desktop and other agentic LLM
-clients.
+[lede]
+Pick the surface you're working in. Each recipe is self-contained:
+one paragraph, one snippet. The data is the same — only the transport
+differs.
+[lede aside]
+The server is hosted on Railway and sleeps when idle, so the first
+call after a quiet period takes 20–60 s to warm up.
 
 ═══════════════════════════════════════════════════════════════════
-REST API
-Base URL: https://affinage-production.up.railway.app/api
-Interactive docs: /docs (Swagger UI)
+What's available     (always visible — shared reference)
+REST base URL:  https://affinage-production.up.railway.app/api
+MCP endpoint:   https://affinage-production.up.railway.app/mcp
+Interactive REST docs: /docs (Swagger UI)
 
-[ Endpoint table ]
-Endpoint                              Returns
-GET /api/gene/{symbol}                Full GeneRecord JSON
-GET /api/mechanistic_narrative/{symbol}          Description paragraph
-GET /api/discoveries/{symbol}         Reading-pass per-paper findings
-GET /api/teleology/{symbol}           Synthesis-pass mechanistic history
-GET /api/mechanism_profile/{symbol}   Controlled-vocab terms
-GET /api/uniprot/{symbol}             UniProt prefetch slice
-GET /api/corpus/{symbol}              Source papers
-GET /api/paper/{pmid}                 Paper lookup by PMID
-GET /api/search?q={term}              Full-text search across narratives
-GET /api/list?round2=true             Filtered gene listing
-GET /api/neighborhood/{symbol}?hops=N Graph neighborhood (cytoscape JSON)
+[ REST endpoint table — 11 rows ]
+GET /api/gene/{symbol}                       Full GeneRecord JSON
+GET /api/mechanistic_narrative/{symbol}      Description paragraph
+GET /api/discoveries/{symbol}                Reading-pass per-paper findings
+GET /api/teleology/{symbol}                  Synthesis-pass mechanistic history
+GET /api/mechanism_profile/{symbol}          Controlled-vocab terms
+GET /api/uniprot/{symbol}                    UniProt prefetch slice
+GET /api/corpus/{symbol}                     Source papers (citation-ranked)
+GET /api/paper/{pmid}                        Paper lookup by PMID
+GET /api/search?q={term}                     Full-text search across narratives
+GET /api/list?round2=true                    Filtered gene listing
+GET /api/neighborhood/{symbol}?hops=N        Graph neighborhood (cytoscape JSON)
 
-[ Curl example ]
-curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP
-
-═══════════════════════════════════════════════════════════════════
-MCP server
-Endpoint: https://affinage-production.up.railway.app/mcp
-Transport: Streamable HTTP
-
-For Claude Desktop, Cursor, and other MCP-aware clients, ten read-only
-tools mirror the REST endpoints above. The tools accept typed arguments
-(gene symbol, hop count, etc.) and return structured JSON.
-
-[ Claude Desktop config snippet ]
-{
-  "mcpServers": {
-    "affinage": {
-      "url": "https://affinage-production.up.railway.app/mcp",
-      "transport": "streamable_http"
-    }
-  }
-}
-
-[ Tool list ]
+[ MCP tool pill row — 9 tools ]
 get_gene · get_mechanistic_narrative · get_discoveries · get_teleology
-get_mechanism_profile · get_uniprot · get_corpus · get_paper
-search_genes · list_round2_genes
+get_mechanism_profile · get_uniprot · get_corpus · get_paper · search_genes
+
+═══════════════════════════════════════════════════════════════════
+Recipes      (each is a <details> dropdown, closed by default)
+
+▸ Script (Python or curl)               REST · no setup
+  Hit the REST API directly. No auth, no SDK. Returns JSON.
+  [ curl + Python snippet ]
+
+▸ Claude.ai web                          MCP · custom connector
+  Settings → Connectors → Add custom connector. Paste:
+    https://affinage-production.up.railway.app/mcp
+  Note: many enterprise workspaces disable custom connectors.
+  Use the Claude Desktop recipe below in that case.
+
+▸ Claude Desktop                         MCP · config file
+  Settings → Developer → Edit Config. Merge and ⌘Q-restart:
+    {"mcpServers": {"affinage": {"command": "npx",
+     "args": ["-y", "mcp-remote", "<URL>"]}}}
+  Requires Node.js. Routes around enterprise policies that
+  block the web UI's custom-connector picker.
+
+▸ Claude Code (CLI)                      MCP · one-liner
+  claude mcp add affinage --transport http <URL>
+
+▸ Cursor / other MCP clients             MCP · streamable HTTP
+  Same JSON shape, point at <URL>. Cursor: ~/.cursor/mcp.json.
+  Continue/Windsurf use their own config locations.
 ```
+
+**Why a menu of recipes (not the prior REST-then-MCP split):** Claude
+Desktop's stable build doesn't natively speak remote streamable-HTTP
+MCP — it reads `command`/`args` (stdio) and bridges remote servers via
+the `mcp-remote` npm proxy. The previous spec showed only the
+forward-looking `url`/`transport` form, which fails in practice for
+the lab/PI audience. Different surfaces have meaningfully different
+recipes; pretending they're variations of one snippet is misleading.
 
 **Dropped from current state:**
 - The agents-callout code-block on the homepage (now lives here)
 - MCP setup info that was implicit in /docs (now explicit)
+- The single Desktop snippet (replaced by surface-specific recipes)
 
 ## 5. Naming and labels
 

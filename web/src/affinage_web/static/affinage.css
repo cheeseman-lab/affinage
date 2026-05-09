@@ -1657,6 +1657,102 @@ code {
 .setup-steps li { margin: 0.4rem 0; }
 .setup-steps em { color: var(--ink); font-style: italic; font-weight: 500; }
 
+.api-note {
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink-2);
+  margin: 0 0 1rem;
+}
+.page-lede-aside {
+  font-size: 0.88rem;
+  color: var(--ink-3);
+  line-height: 1.55;
+  margin-top: 0.5rem;
+}
+
+.recipe-block {
+  border: 1px solid var(--rule-soft);
+  border-radius: 4px;
+  margin-bottom: 0.6rem;
+  background: var(--paper);
+  transition: border-color 0.15s;
+}
+.recipe-block[open] { border-color: var(--rule); }
+.recipe-block > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.7rem 1rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.8rem;
+  user-select: none;
+}
+.recipe-block > summary::-webkit-details-marker { display: none; }
+.recipe-block > summary::before {
+  content: '▸';
+  color: var(--ink-3);
+  font-size: 0.7rem;
+  display: inline-block;
+  margin-right: 0.5rem;
+  transition: transform 0.15s;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  width: 0.8rem;
+}
+.recipe-block[open] > summary::before { content: '▾'; }
+.recipe-block:hover > summary .recipe-title { color: var(--violet); }
+.recipe-title {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.98rem;
+  color: var(--ink);
+  grid-column: 1;
+  grid-row: 1;
+  padding-left: 1.3rem;
+}
+.recipe-tag {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.recipe-body {
+  padding: 0.2rem 1rem 1rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.recipe-body > p { margin: 0 0 0.8rem; }
+.recipe-body > p:last-child { margin-bottom: 0; }
+.recipe-body em { color: var(--ink); font-style: italic; font-weight: 500; }
+.recipe-body code {
+  font-size: 0.85em;
+  background: var(--paper-2);
+  padding: 0.05em 0.3em;
+  border-radius: 2px;
+}
+.recipe-body .code-block { margin: 0.5rem 0 0.9rem; }
+.recipe-body .code-block code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.recipe-note {
+  margin-top: 0.8rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--paper-2);
+  border-left: 2px solid var(--rule);
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  border-radius: 0 3px 3px 0;
+}
+.recipe-note code { background: var(--paper-3); }
+
 /* =========================================================================
    RESPONSIVE
    ========================================================================= */
