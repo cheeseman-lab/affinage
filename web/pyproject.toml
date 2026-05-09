@@ -9,6 +9,7 @@ description = "FastAPI + FastMCP web service for the Affinage gene annotation da
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     {name = "Matteo DiBernardo"}
 ]

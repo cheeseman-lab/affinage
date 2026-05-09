@@ -4,7 +4,7 @@ WORKDIR /app
 
 # Install package + deps. boto3 is needed for the entrypoint's first-boot
 # download of the SQLite DB from a Railway S3-compatible bucket.
-COPY pyproject.toml ./
+COPY pyproject.toml LICENSE ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir . boto3
 
