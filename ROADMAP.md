@@ -140,7 +140,7 @@ The output-side R4–R9 detector adds **\$0** (regex + SQL only).
 | Output-side concordance rules (R4–R9) | DONE | `affinage/audit_rules.py`; reproducible from `affinage.db` |
 | Deterministic detector script | DONE | `scripts/detect_audit_flags.py` → `results/audit_flags.csv` |
 | UniProt prefetch fix | DONE | Primary `geneName.value` match in `affinage/prefetch.py`; cache refreshed via one-shot now committed |
-| Live web service (FastAPI + MCP) | DONE | https://affinage-production.up.railway.app |
+| Live web service (FastAPI + MCP) | DONE | https://affinage.wi.mit.edu |
 | Per-gene literature-graph viewer | DONE | `/graph/{symbol}` cytoscape.js |
 | Audit-flag banner on flagged genes | DONE | Reads `results/audit_flags.csv` |
 | Paper draft (ICML GenBio short paper) | DONE | `paper/icml2026/affinage.tex`, builds clean, body 4 pages |

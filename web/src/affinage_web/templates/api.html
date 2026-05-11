@@ -21,9 +21,9 @@
     <h2 class="about-section-h">What's available</h2>
     <dl class="api-meta">
       <dt>REST base URL</dt>
-      <dd><code>https://affinage-production.up.railway.app/api</code></dd>
+      <dd><code>https://affinage.wi.mit.edu/api</code></dd>
       <dt>MCP endpoint</dt>
-      <dd><code>https://affinage-production.up.railway.app/mcp</code></dd>
+      <dd><code>https://affinage.wi.mit.edu/mcp</code></dd>
       <dt>Interactive REST docs</dt>
       <dd><a href="/docs" target="_blank" rel="noopener">/docs</a> (Swagger UI)</dd>
     </dl>
@@ -85,11 +85,11 @@
           authentication, no SDK, no MCP. Returns JSON.
         </p>
 <pre class="code-block"># curl
-curl https://affinage-production.up.railway.app/api/mechanistic_narrative/HJURP
+curl https://affinage.wi.mit.edu/api/mechanistic_narrative/HJURP
 
 # Python
 import requests
-r = requests.get("https://affinage-production.up.railway.app/api/gene/HJURP")
+r = requests.get("https://affinage.wi.mit.edu/api/gene/HJURP")
 print(r.json()["mechanistic_narrative"])</pre>
       </div>
     </details>
@@ -106,7 +106,7 @@ print(r.json()["mechanistic_narrative"])</pre>
           endpoint. The Affinage tools appear in the conversation
           toolset.
         </p>
-<pre class="code-block">https://affinage-production.up.railway.app/mcp</pre>
+<pre class="code-block">https://affinage.wi.mit.edu/mcp</pre>
         <p class="recipe-note">
           Many enterprise workspaces (Whitehead, most universities)
           disable custom connectors at the policy level — "Add custom
@@ -135,7 +135,7 @@ print(r.json()["mechanistic_narrative"])</pre>
   "mcpServers": {
     "affinage": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://affinage-production.up.railway.app/mcp"]
+      "args": ["-y", "mcp-remote", "https://affinage.wi.mit.edu/mcp"]
     }
   }
 }</pre>
@@ -163,7 +163,7 @@ print(r.json()["mechanistic_narrative"])</pre>
           with a single command. The tools become available in your
           next session.
         </p>
-<pre class="code-block">claude mcp add affinage --transport http https://affinage-production.up.railway.app/mcp</pre>
+<pre class="code-block">claude mcp add affinage --transport http https://affinage.wi.mit.edu/mcp</pre>
       </div>
     </details>
 
@@ -183,7 +183,7 @@ print(r.json()["mechanistic_narrative"])</pre>
 <pre class="code-block">{
   "mcpServers": {
     "affinage": {
-      "url": "https://affinage-production.up.railway.app/mcp"
+      "url": "https://affinage.wi.mit.edu/mcp"
     }
   }
 }</pre>

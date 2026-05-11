@@ -416,8 +416,8 @@ call after a quiet period takes 20–60 s to warm up.
 
 ═══════════════════════════════════════════════════════════════════
 What's available     (always visible — shared reference)
-REST base URL:  https://affinage-production.up.railway.app/api
-MCP endpoint:   https://affinage-production.up.railway.app/mcp
+REST base URL:  https://affinage.wi.mit.edu/api
+MCP endpoint:   https://affinage.wi.mit.edu/mcp
 Interactive REST docs: /docs (Swagger UI)
 
 [ REST endpoint table — 11 rows ]
@@ -446,7 +446,7 @@ Recipes      (each is a <details> dropdown, closed by default)
 
 ▸ Claude.ai web                          MCP · custom connector
   Settings → Connectors → Add custom connector. Paste:
-    https://affinage-production.up.railway.app/mcp
+    https://affinage.wi.mit.edu/mcp
   Note: many enterprise workspaces disable custom connectors.
   Use the Claude Desktop recipe below in that case.
 
