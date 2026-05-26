@@ -11,6 +11,12 @@
     <span class="crumb-current">{{ gene }}</span>
   </nav>
 
+  {% if alias_note %}
+  <p class="alias-note" role="note">
+    Showing <strong>{{ gene }}</strong> — <strong>{{ alias_note.from }}</strong> is a {{ alias_note.kind }}.
+  </p>
+  {% endif %}
+
   <header class="gene-head">
     <div class="gene-head-left">
       <h1 class="gene-symbol">{{ gene }}</h1>

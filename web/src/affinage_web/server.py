@@ -1,6 +1,6 @@
 """Affinage MCP server + FastAPI sidecar (dual-transport entry point).
 
-Exposes seven read-only MCP tools over an Affinage SQLite DB and mounts a
+Exposes ten read-only MCP tools over an Affinage SQLite DB and mounts a
 small FastAPI app on the same uvicorn process for the human-readable web UI.
 
 Transports:
@@ -52,8 +52,12 @@ Use `search_genes(query)` to find genes whose narratives mention a process or te
 Use `get_corpus(symbol)` to see the citation-ranked source papers Stage 1 read.
 Use `get_paper(pmid)` for cross-gene lookup: which Affinage genes cite this PubMed paper.
 Use `get_uniprot(symbol)` for an independent UniProt reference (the LLM never sees this).
+Use `get_audit_flag(symbol)` to check whether a narrative was held by the deterministic R4–R9 QC rules (wrong-gene, refusal, alt-product); null means unflagged.
 Use `get_gene(symbol)` for the full record, including prefetch_data for
-panels not exposed by the smaller tools."""
+panels not exposed by the smaller tools.
+
+Symbols are HGNC alias-aware: a previous symbol (e.g. ZNRD1) resolves to its
+current record (POLR1H), and `resolved_from` is reported in the response."""
 
 
 # Initialize FastMCP
@@ -87,7 +91,7 @@ def _fmt(obj, limit: int = 12000) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Tools (7 total — keep this list aligned with README and tests)
+# Tools (10 total — keep this list aligned with README and tests)
 # ---------------------------------------------------------------------------
 
 
@@ -105,9 +109,12 @@ def get_gene(symbol: str) -> str:
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".
     """
-    record = db.get_full_record(symbol)
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    record = db.get_full_record(canonical)
     if record is None:
         return json.dumps({"error": f"Gene not found: {symbol}"})
+    if alias_kind is not None and canonical != symbol.upper():
+        record["resolved_from"] = symbol.upper()
     return _fmt(record, limit=200_000)
 
 
@@ -124,10 +131,18 @@ def get_mechanistic_narrative(symbol: str) -> str:
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".
     """
-    text = db.get_mechanistic_narrative(symbol)
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    text = db.get_mechanistic_narrative(canonical)
     if text is None:
         return json.dumps({"error": f"Gene not found: {symbol}"})
-    return _fmt({"gene": symbol.upper(), "mechanistic_narrative": text}, limit=20_000)
+    out = {
+        "gene": canonical,
+        "mechanistic_narrative": text,
+        "audit_flag": db.get_audit_flag(canonical),
+    }
+    if alias_kind is not None and canonical != symbol.upper():
+        out["resolved_from"] = symbol.upper()
+    return _fmt(out, limit=20_000)
 
 
 @mcp.tool(
@@ -266,6 +281,31 @@ def get_paper(pmid: str) -> str:
     if rec is None:
         return json.dumps({"error": f"PMID {pmid} not found in any corpus"})
     return _fmt(rec, limit=20_000)
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
+)
+def get_audit_flag(symbol: str) -> str:
+    """Return the deterministic R4–R9 audit flag for a gene, or null if clean.
+
+    Affinage runs deterministic post-pass concordance rules (R4–R9) over every
+    narrative; a flag means it was held for review. The flag carries `tier`
+    (1_REWRITE wrong-gene / 2_RERUN refusal / 3_ALT_PRODUCT / 5_MIXED), the
+    `rules_fired`, and a one-line `issue`. Unflagged genes return
+    {"gene": ..., "audit_flag": null}. These are structural/text-pattern checks
+    — a clean flag is not a guarantee of semantic correctness.
+
+    Args:
+        symbol: HGNC gene symbol, e.g. "ATR".
+    """
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    if db.get_mechanistic_narrative(canonical) is None:
+        return json.dumps({"error": f"Gene not found: {symbol}"})
+    out = {"gene": canonical, "audit_flag": db.get_audit_flag(canonical)}
+    if alias_kind is not None and canonical != symbol.upper():
+        out["resolved_from"] = symbol.upper()
+    return _fmt(out, limit=10_000)
 
 
 # ---------------------------------------------------------------------------

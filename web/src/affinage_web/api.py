@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
@@ -624,9 +624,25 @@ def _enrich_audit_flag(flag: dict | None) -> dict | None:
 
 @router.get("/gene/{symbol}", response_class=HTMLResponse)
 def gene_page(request: Request, symbol: str) -> Any:
-    record = db.get_full_record(symbol)
+    # Canonicalize aliased symbols (e.g. ZNRD1 -> POLR1H) so the URL is stable
+    # and shareable; carry the original through ?from= for a provenance note.
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    if alias_kind is not None and canonical != symbol.upper():
+        return RedirectResponse(url=f"/gene/{canonical}?from={symbol.upper()}", status_code=307)
+
+    record = db.get_full_record(canonical)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
+
+    # Provenance note when the visitor arrived via an alias redirect.
+    alias_note = None
+    req_from = (request.query_params.get("from") or "").upper()
+    if req_from and req_from != record["gene"]:
+        _, k = db.resolve_symbol(req_from)
+        alias_note = {
+            "from": req_from,
+            "kind": {"prev_symbol": "previous symbol", "alias_symbol": "alias"}.get(k or "", "alias"),
+        }
 
     mechanistic_narrative = ""
     narrative = record.get("narrative") or {}
@@ -668,6 +684,7 @@ def gene_page(request: Request, symbol: str) -> Any:
             "active": "gene",
             "stats": db.get_site_stats(),
             "gene": record["gene"],
+            "alias_note": alias_note,
             "narrative_html": _linkify_pmids(mechanistic_narrative) if mechanistic_narrative else "",
             "mech_history": mech_history,
             "forward_questions": forward_questions,
@@ -697,18 +714,45 @@ def gene_page(request: Request, symbol: str) -> Any:
 
 @router.get("/api/gene/{symbol}")
 def api_gene(symbol: str) -> JSONResponse:
-    record = db.get_full_record(symbol)
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    record = db.get_full_record(canonical)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
+    if alias_kind is not None and canonical != symbol.upper():
+        record["resolved_from"] = symbol.upper()
     return JSONResponse(record)
 
 
 @router.get("/api/mechanistic_narrative/{symbol}")
 def api_mechanistic_narrative(symbol: str) -> dict[str, Any]:
-    text = db.get_mechanistic_narrative(symbol)
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    text = db.get_mechanistic_narrative(canonical)
     if text is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
-    return {"gene": symbol.upper(), "mechanistic_narrative": text}
+    out: dict[str, Any] = {
+        "gene": canonical,
+        "mechanistic_narrative": text,
+        "audit_flag": db.get_audit_flag(canonical),
+    }
+    if alias_kind is not None and canonical != symbol.upper():
+        out["resolved_from"] = symbol.upper()
+    return out
+
+
+@router.get("/api/audit/{symbol}")
+def api_audit(symbol: str) -> dict[str, Any]:
+    """Return the deterministic R4–R9 audit flag for a gene (null if unflagged).
+
+    404 only when the symbol resolves to no Affinage record. Alias-resolved
+    (e.g. ZNRD1 -> POLR1H), with the original carried back in `resolved_from`.
+    """
+    canonical, alias_kind = db.resolve_symbol(symbol)
+    if db.get_mechanistic_narrative(canonical) is None:
+        raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
+    out: dict[str, Any] = {"gene": canonical, "audit_flag": db.get_audit_flag(canonical)}
+    if alias_kind is not None and canonical != symbol.upper():
+        out["resolved_from"] = symbol.upper()
+    return out
 
 
 @router.get("/api/uniprot/{symbol}", response_model=UniProtSummary)

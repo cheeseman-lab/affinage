@@ -13,6 +13,7 @@ SQLite database. Public, no auth — Railway-deployable.
 | Full record JSON | `GET /api/gene/{symbol}` |
 | Mechanistic narrative | `GET /api/mechanistic_narrative/{symbol}` |
 | UniProt summary | `GET /api/uniprot/{symbol}` |
+| Audit flag (deterministic R4–R9; null if clean) | `GET /api/audit/{symbol}` |
 | Discovery timeline (with PMIDs) | `GET /api/discoveries/{symbol}` |
 | Mechanistic-history teleology | `GET /api/teleology/{symbol}` |
 | Mechanism profile (terms, partners, complexes) | `GET /api/mechanism_profile/{symbol}` |
@@ -25,7 +26,10 @@ SQLite database. Public, no auth — Railway-deployable.
 
 **MCP tools (10):** `get_gene`, `get_mechanistic_narrative`, `get_discoveries`,
 `get_teleology`, `get_mechanism_profile`, `get_paper`, `get_corpus`,
-`get_uniprot`, `search_genes`, `list_round2_genes`.
+`get_uniprot`, `get_audit_flag`, `search_genes`.
+
+Lookups are HGNC alias-aware: a previous/alias symbol resolves to its current
+record (e.g. `ZNRD1` → `POLR1H`), with `resolved_from` reported in the response.
 
 ## Local development
 

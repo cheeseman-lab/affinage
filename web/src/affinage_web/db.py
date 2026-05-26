@@ -71,6 +71,79 @@ def cursor() -> Iterator[sqlite3.Cursor]:
         cur.close()
 
 
+# ---------------------------------------------------------------------------
+# Symbol resolution (HGNC alias-aware)
+# ---------------------------------------------------------------------------
+# Older papers index a gene under a previous symbol, so a request for ZNRD1
+# must resolve to the record stored under its current symbol POLR1H. The
+# gene_hgnc_alias table maps canonical gene -> {prev_symbol, alias_symbol};
+# we invert it once into an in-memory map so resolution is a dict lookup with
+# no per-request query. The DB is read-only and only changes on redeploy, so
+# the cache never goes stale within a process.
+
+_alias_lock = threading.Lock()
+_known: Optional[set[str]] = None
+_alias_to_canon: Optional[dict[str, tuple[str, str]]] = None
+
+
+def _load_symbol_maps() -> tuple[set[str], dict[str, tuple[str, str]]]:
+    global _known, _alias_to_canon
+    if _known is not None and _alias_to_canon is not None:
+        return _known, _alias_to_canon
+    with _alias_lock:
+        if _known is not None and _alias_to_canon is not None:
+            return _known, _alias_to_canon
+        try:
+            with cursor() as cur:
+                known = {r[0].upper() for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative")}
+                try:
+                    rows = cur.execute("SELECT gene, alias, kind FROM gene_hgnc_alias").fetchall()
+                except sqlite3.OperationalError:
+                    rows = []
+        except FileNotFoundError:
+            _known, _alias_to_canon = set(), {}
+            return _known, _alias_to_canon
+        # prev_symbol is a stronger resolution signal than alias_symbol.
+        rank = {"prev_symbol": 0, "alias_symbol": 1}
+        best: dict[str, tuple[int, str, str]] = {}
+        for r in rows:
+            canon = (r["gene"] or "").upper()
+            alias = (r["alias"] or "").upper()
+            if not canon or not alias or canon not in known:
+                continue
+            if alias in known:
+                continue  # never let an alias shadow a real symbol
+            score = rank.get(r["kind"] or "", 2)
+            prev = best.get(alias)
+            if prev is None or score < prev[0]:
+                best[alias] = (score, canon, r["kind"] or "")
+        _known = known
+        _alias_to_canon = {a: (canon, kind) for a, (_, canon, kind) in best.items()}
+        return _known, _alias_to_canon
+
+
+def resolve_symbol(symbol: str) -> tuple[str, Optional[str]]:
+    """Resolve a possibly-aliased gene symbol to its canonical Affinage record.
+
+    Returns (canonical_symbol, alias_kind). If `symbol` already has a record,
+    or no alias maps it, returns (symbol.upper(), None) so callers 404 as
+    usual on a genuinely unknown symbol.
+    """
+    s = (symbol or "").upper()
+    known, amap = _load_symbol_maps()
+    if s in known:
+        return s, None
+    hit = amap.get(s)
+    if hit:
+        return hit
+    return s, None
+
+
+def _canon(gene: str) -> str:
+    """Uppercased, alias-resolved symbol for per-gene reads."""
+    return resolve_symbol(gene)[0]
+
+
 def healthcheck() -> dict[str, Any]:
     """Verify DB connectivity. Returns counts; raises on failure."""
     with cursor() as cur:
@@ -177,7 +250,7 @@ def get_round2_rule_distribution() -> list[dict[str, Any]]:
 
 def get_round2_status(gene: str) -> Optional[dict[str, Any]]:
     """Return one row of gene_round2 for the given gene, or None."""
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         row = cur.execute(
             "SELECT gene, rules_fired, n_disc_v1, n_disc_v2, note FROM gene_round2 WHERE gene = ?",
@@ -188,7 +261,7 @@ def get_round2_status(gene: str) -> Optional[dict[str, Any]]:
 
 def get_omim_entries(gene: str) -> list[dict[str, Any]]:
     """Return OMIM entries (mim_id, title, url) for a gene."""
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         rows = cur.execute(
             "SELECT * FROM gene_omim WHERE gene = ? LIMIT 10",
@@ -199,7 +272,7 @@ def get_omim_entries(gene: str) -> list[dict[str, Any]]:
 
 def get_specimen_no(gene: str) -> Optional[int]:
     """Return the alphabetical rank of a gene as its 'specimen number'."""
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         row = cur.execute(
             "SELECT COUNT(*) + 1 AS n FROM gene_mechanistic_narrative WHERE gene < ?",
@@ -218,7 +291,7 @@ def get_full_record(gene: str) -> Optional[dict[str, Any]]:
 
     Mirrors the JSON shape of `affinage.db.get_record(...).model_dump()`.
     """
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         row = cur.execute(
             "SELECT gene, run_date, timeline_json, narrative_json, "
@@ -238,7 +311,29 @@ def get_full_record(gene: str) -> Optional[dict[str, Any]]:
         "cost": json.loads(row["cost_json"] or "{}"),
         "stage1_raw": row["stage1_raw"] or "",
         "stage2_raw": row["stage2_raw"] or "",
+        "audit_flag": get_audit_flag(row["gene"]),
     }
+
+
+def get_audit_flag(gene: str) -> Optional[dict[str, Any]]:
+    """Return the deterministic R4–R9 audit flag for a gene, or None.
+
+    Sourced from `gene_audit_flag` (written by scripts/detect_audit_flags.py):
+    output-side concordance flags carrying tier, verdict, subtype, the rules
+    that fired, and a one-line issue. Returns None for unflagged genes or when
+    the table is absent on an older DB snapshot.
+    """
+    gene = _canon(gene)
+    with cursor() as cur:
+        try:
+            row = cur.execute(
+                "SELECT gene, tier, verdict, subtype, uniprot_band, rules_fired, issue "
+                "FROM gene_audit_flag WHERE gene = ?",
+                (gene,),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return None
+    return dict(row) if row else None
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +342,7 @@ def get_full_record(gene: str) -> Optional[dict[str, Any]]:
 
 
 def get_mechanistic_narrative(gene: str) -> Optional[str]:
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         row = cur.execute(
             "SELECT mechanistic_narrative FROM gene_mechanistic_narrative WHERE gene = ?", (gene,)
@@ -256,7 +351,7 @@ def get_mechanistic_narrative(gene: str) -> Optional[str]:
 
 
 def get_uniprot(gene: str) -> Optional[dict[str, Any]]:
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         row = cur.execute(
             "SELECT gene, accession, full_name, length_aa, mass_kda, "
@@ -270,7 +365,7 @@ def get_uniprot(gene: str) -> Optional[dict[str, Any]]:
 
 
 def get_discoveries(gene: str, limit: int = 10) -> list[dict[str, Any]]:
-    gene = gene.upper()
+    gene = _canon(gene)
     limit = max(1, min(int(limit), 100))
     with cursor() as cur:
         rows = cur.execute(
@@ -303,7 +398,7 @@ def get_teleology(gene: str) -> list[dict[str, Any]]:
     associated PMIDs and any open gaps the literature did not settle.
     Sourced from `gene_teleology` + `teleology_pmid` + `teleology_gap`.
     """
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         rows = cur.execute(
             "SELECT step_idx, year, claim, evidence, confidence "
@@ -346,7 +441,7 @@ def get_mechanism_profile(gene: str) -> dict[str, Any]:
     pathway), `gene_partner` (PPI free text), and `gene_complex` (CORUM
     matches) into one dict suitable for downstream automation.
     """
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         term_rows = cur.execute(
             "SELECT axis, term_id, term_label, support_count "
@@ -420,7 +515,7 @@ def get_paper(pmid: str, limit_genes: int = 100) -> Optional[dict[str, Any]]:
 
 
 def get_corpus(gene: str, limit: int = 50) -> list[dict[str, Any]]:
-    gene = gene.upper()
+    gene = _canon(gene)
     limit = max(1, min(int(limit), 500))
     with cursor() as cur:
         rows = cur.execute(
@@ -544,7 +639,7 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
     has a record for the symbol), is_center (only G), n_partners (only
     set for in-universe nodes), uniprot_band, primary_activity.
     """
-    gene = gene.upper()
+    gene = _canon(gene)
     with cursor() as cur:
         # Verify the center gene exists.
         center_row = cur.execute(

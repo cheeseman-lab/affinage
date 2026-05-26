@@ -718,6 +718,13 @@ code {
   font-style: italic;
 }
 
+/* Alias-redirect provenance note (e.g. ZNRD1 -> POLR1H) */
+.alias-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+}
+
 /* Counts strip */
 .counts-strip {
   margin: 1rem 0 1.5rem;

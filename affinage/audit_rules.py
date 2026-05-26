@@ -124,7 +124,7 @@ _REFUSAL_RE = re.compile(
     r"placeholder|"
     r"The (?:available|retrieved) literature does not|"
     r"The retrieved corpus does not contain|"
-    r"insufficient on-target literature|"
+    r"insufficient on-target (?:evidence|literature)|"
     r"Affinage (?:cannot|declined)|"
     r"Pass\s?2 declined|"
     r"No on-target evidence|"
