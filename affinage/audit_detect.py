@@ -1,0 +1,161 @@
+"""Reusable orchestration of the deterministic post-pass concordance
+rules (R4-R9) defined in :mod:`affinage.audit_rules`.
+
+This module runs the pure rules over every annotated gene in a database
+and returns the flagged-row dicts. It performs the DB IO that
+``audit_rules`` deliberately does not — ``audit_rules`` stays pure regex
+and set logic.
+
+The reason for the ``context_db`` split: variant annotation DBs (produced
+by the cohort runner with ``prefetch_data={}``) carry the narrative text
+and its cited PMIDs but have NO ``gene_hgnc_alias`` and NO ``gene_uniprot``
+rows. R4/R6 need aliases and R8 needs the UniProt function length, all of
+which are GENE-INTRINSIC (same gene → same aliases/UniProt regardless of
+which variant produced the narrative). So the narrative text and
+narrative-cited PMIDs are read from ``narrative_db`` while aliases and the
+UniProt function length are read from ``context_db``. The g2p disk cache
+and the HGNC symbol set are gene-intrinsic too and read the same way
+regardless. With ``context_db=None`` the behavior is identical to the
+single-DB script (both sources are the same DB).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from affinage import audit_rules
+
+REPO = Path(__file__).resolve().parents[1]
+G2P_DIR = REPO / "results" / ".g2p_pmids"
+HGNC_LIST = REPO / "genes.txt"
+
+
+def _band(n: int) -> str:
+    if n == 0:
+        return "empty"
+    if n < 200:
+        return "sparse"
+    if n < 1000:
+        return "medium"
+    return "rich"
+
+
+def _load_g2p(gene: str) -> set[str]:
+    """Read the curated gene2pubmed PMID set for a gene from the disk
+    cache populated by the structural-QC layer. Returns an empty set
+    if the gene was not probed."""
+    f = G2P_DIR / f"{gene}.json"
+    if not f.exists():
+        return set()
+    try:
+        return set(map(str, json.loads(f.read_text())))
+    except Exception:
+        return set()
+
+
+def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dict]:
+    """Run R4-R9 over every annotated gene and return the flagged-row dicts.
+
+    Keys per returned row: Gene, Tier, Verdict, Subtype, UniProt_Band,
+    Rules_Fired, Issue.
+
+    narrative_db: source of the narrative text AND the narrative-cited
+                  PMIDs (gene_mechanistic_narrative, discovery_pmid) —
+                  variant-specific.
+    context_db:   source of GENE-INTRINSIC context (gene_hgnc_alias
+                  aliases, gene_uniprot function length / up_chars).
+                  Defaults to narrative_db, preserving the single-DB
+                  script behavior exactly.
+    """
+    ctx_db = narrative_db if context_db is None else context_db
+
+    ncon = sqlite3.connect(narrative_db)
+    ncon.row_factory = sqlite3.Row
+    ccon = sqlite3.connect(ctx_db)
+    ccon.row_factory = sqlite3.Row
+
+    try:
+        # Two universes:
+        #   `annotated`  — genes Affinage produced a mechanistic_narrative for
+        #   `hgnc`       — full HGNC protein-coding symbol list (genes.txt)
+        # R4/R6 use `hgnc` so we can tell whether a "named" symbol denotes
+        # a real different gene (paralog drift) or a non-canonical synonym
+        # of the same gene (e.g. previous symbol).
+        annotated = {
+            r["gene"]
+            for r in ncon.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()
+        }
+        if HGNC_LIST.exists():
+            hgnc = {ln.strip().upper() for ln in HGNC_LIST.read_text().splitlines() if ln.strip()}
+        else:
+            hgnc = annotated
+
+        # Aliases per gene (gene-intrinsic) — used for R4/R6.
+        aliases_by_gene: dict[str, list[str]] = {}
+        for r in ccon.execute("SELECT gene, alias FROM gene_hgnc_alias").fetchall():
+            aliases_by_gene.setdefault(r["gene"], []).append(r["alias"])
+
+        # UniProt function length per gene (gene-intrinsic) — used for R8.
+        up_chars_by_gene: dict[str, int] = {}
+        for r in ccon.execute(
+            "SELECT gene, COALESCE(LENGTH(function_text), 0) AS up_chars FROM gene_uniprot"
+        ).fetchall():
+            up_chars_by_gene[r["gene"]] = r["up_chars"]
+
+        # Per-gene narrative-cited PMID set (variant-specific) — used for R9.
+        narrative_pmids: dict[str, set[str]] = {}
+        for r in ncon.execute("SELECT gene, pmid FROM discovery_pmid").fetchall():
+            narrative_pmids.setdefault(r["gene"], set()).add(str(r["pmid"]))
+
+        rows_out: list[dict] = []
+
+        for gene_row in ncon.execute(
+            """
+            SELECT gene, mechanistic_narrative AS narrative
+            FROM gene_mechanistic_narrative
+            ORDER BY gene
+            """
+        ).fetchall():
+            gene = gene_row["gene"]
+            text = gene_row["narrative"] or ""
+            up_chars = up_chars_by_gene.get(gene, 0)
+
+            flags: list[audit_rules.Flag] = []
+            for f in (
+                audit_rules.r4_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r5_cross_species(gene, text),
+                audit_rules.r6_paralog_opener(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r7_alt_product(gene, text),
+                audit_rules.r8_refusal_missed(gene, text, up_chars),
+                audit_rules.r9_narrative_corpus_disjoint(
+                    gene, narrative_pmids.get(gene, set()), _load_g2p(gene)
+                ),
+            ):
+                if f is not None:
+                    flags.append(f)
+
+            tier, label, subtype = audit_rules.assign_tier(flags)
+            if not tier:
+                continue
+
+            issue = "; ".join(f"{f.rule}: {f.detail}" for f in flags)
+            rules_fired = ",".join(sorted({f.rule for f in flags}))
+
+            rows_out.append(
+                {
+                    "Gene": gene,
+                    "Tier": tier,
+                    "Verdict": label,
+                    "Subtype": subtype,
+                    "UniProt_Band": _band(up_chars),
+                    "Rules_Fired": rules_fired,
+                    "Issue": issue,
+                }
+            )
+
+        return rows_out
+    finally:
+        ncon.close()
+        ccon.close()
