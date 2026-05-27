@@ -19,7 +19,6 @@ from affinage.corpus_filter import (
     catalog_fraction,
     drop_catalog_papers,
     drop_nonhuman_collisions,
-    load_fanout_map,
     papers_from_db,
 )
 from affinage.db import DB_PATH
@@ -57,7 +56,6 @@ def main() -> None:
         ap.error("use --flagged and/or --file")
 
     deny = _denylist(args.db)
-    fanout = load_fanout_map(args.db)
 
     fh = open(args.csv, "w", newline="") if args.csv else sys.stdout
     try:

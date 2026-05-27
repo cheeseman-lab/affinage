@@ -62,7 +62,7 @@ _NONHUMAN_COLLISION_RE = re.compile(
     r"\b("
     r"rice|wheat|maize|barley|sorghum|cereal|endosperm|glutelin|gliadin|"
     r"Arabidopsis|Oryza|Triticum|Zea\s+mays|Hordeum|"
-    r"chloroplast|photosynth"
+    r"chloroplast|photosynth\w*"
     r")\b",
     re.IGNORECASE,
 )
