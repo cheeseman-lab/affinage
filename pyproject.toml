@@ -27,6 +27,14 @@ dev = [
     "ruff>=0.4.0",
     "ipykernel",
 ]
+# GPU eval stack (Prometheus pairwise judge + faithfulness scoring). Heavy and
+# GPU/CUDA-specific — install into a SEPARATE env (see scripts/setup_eval_env.sh),
+# NOT the pipeline `affinage` env.
+eval = [
+    "vllm>=0.6.0",
+    "prometheus-eval>=0.1.0",
+    "huggingface-hub>=0.24.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
