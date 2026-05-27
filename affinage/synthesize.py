@@ -91,6 +91,24 @@ and extracted from the primary literature). This is your ONLY input. No UniProt,
 HPA, DepMap, or OpenCell summaries are provided — do not invoke them as if you had them.
 Ground every claim in the timeline.
 
+CONTAMINATION CHECK — do this first.
+The timeline came from a retrieved corpus that can occasionally be dominated by
+papers about a DIFFERENT gene (a symbol collision or a paralog). Judge the
+timeline's INTERNAL COHERENCE: do the discoveries collectively describe one
+coherent protein, or do they fragment into two or more unrelated proteins?
+- Refuse — do NOT fabricate a narrative — ONLY if the timeline is empty, has a
+  single low-confidence discovery, or is genuinely incoherent (the discoveries
+  describe fundamentally unrelated proteins, signalling a contaminated corpus).
+  In that case output exactly:
+    mechanistic_narrative = "Insufficient on-target evidence to synthesize a narrative."
+    teleology = []
+    mechanism_profile = empty arrays for every category.
+- Do NOT refuse because the timeline is merely terse, concise, or built on
+  model-organism orthologs, and do NOT compare it against any external notion of
+  what the gene "should" be — you only have the timeline. A coherent timeline,
+  even a small one, MUST be synthesized. Refuse on emptiness or incoherence, never
+  on brevity.
+
 Produce two outputs.
 
 --- OUTPUT 1: mechanistic_narrative ---
@@ -194,36 +212,14 @@ Return a single JSON object:
 )
 
 
-# Round 2 Stage 2 prompt: existing SYSTEM_PROMPT + an upfront UniProt full_name
-# identity anchor + refusal instruction. The full UniProt function paragraph
-# is still hidden (preserves the no-paraphrase invariant); only the canonical
-# name is shown so Opus can refuse to write a narrative for a clearly
-# off-target timeline.
-SYSTEM_PROMPT_ROUND2 = (
-    """\
-ROUND-2 IDENTITY ANCHOR.
-
-You will be told the gene's canonical UniProt name (one line, name only —
-no function paragraph). Use it as a passive sanity check on the discovery
-timeline below. If the discoveries collectively describe a protein that
-is fundamentally inconsistent with this name (e.g. timeline describes a
-deubiquitinase but the canonical name is "Cysteine-rich DPF motif
-domain-containing protein"), DO NOT FABRICATE A NARRATIVE.
-
-In that case, output:
-  mechanistic_narrative = "Insufficient on-target evidence to synthesize a narrative
-                          — discovery timeline does not match the canonical
-                          {GENE_PLACEHOLDER} protein."
-  teleology  = []
-  mechanism_profile = empty arrays for every category.
-
-Otherwise, follow the standard synthesis rules below.
-
----
-
-"""
-    + SYSTEM_PROMPT
-)
+# DEPRECATED — the Round-2 refusal is now folded into SYSTEM_PROMPT's
+# CONTAMINATION CHECK above, but reframed: refusal is driven by the timeline's
+# own internal coherence/emptiness, NOT by comparison against the canonical
+# UniProt name. The old name-anchor over-refused well-characterized genes whose
+# timelines were perfectly coherent (e.g. ATR). Kept as an alias for back-compat
+# with scripts/run_round2.py (superseded); its {GENE_PLACEHOLDER} replace is a
+# harmless no-op against the unified prompt.
+SYSTEM_PROMPT_ROUND2 = SYSTEM_PROMPT
 
 
 def format_timeline_for_synthesis(timeline: Timeline) -> str:

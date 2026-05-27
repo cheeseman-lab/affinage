@@ -49,8 +49,20 @@ EXCLUDE — do not create Discovery entries for:
   - Expression correlation, survival analysis, or prognostic biomarker studies
   - IHC, transcriptomics, or GWAS/eQTL associations
   - Pure phenotype descriptions with no molecular mechanism or pathway placement
+  - Pan-gene catalog papers: large interactome maps, proteome-scale screens,
+    full-length cDNA/sequencing surveys, GO/annotation propagation. They list
+    thousands of genes and establish nothing mechanistic about this one.
+  - Non-protein products of the same locus: circRNA, lncRNA, antisense
+    transcript, or miRNA-host studies (e.g. circ-FAM169A, MYH7B-as1). These are
+    NOT the canonical protein and must not enter the protein's discovery set.
 
 Many papers in the corpus will be irrelevant — skip them silently.
+
+CLASSIFY EACH PAPER BEFORE EXTRACTING. For every paper, first decide: does it
+describe the canonical protein-coding gene being queried? If it is an alias
+collision (a different gene that shares this symbol or one of its aliases), a
+cross-kingdom symbol collision, a non-protein locus product, or a pan-gene
+catalog, EXCLUDE it. Extract discoveries only from the papers that pass.
 
 IMPORTANT RULES:
 - The query is ALWAYS a human (or mammalian-model) gene. Gene symbols collide
@@ -107,9 +119,12 @@ CITATION RULE:
 - Never fabricate identifiers. If a paper has no PMID, use its ID: prefix from the corpus.
 
 PAPER PRIORITIZATION:
-- Papers are listed peer-reviewed first, then by citation count.
-- Highly-cited papers (>100 citations) are likely foundational — pay special attention
-  to these as they often describe the original discovery of a gene's function.
+- Papers are listed MOST GENE-SPECIFIC FIRST (the corpus is pre-ranked by
+  specificity, not by citation count). Read from the top.
+- Do NOT equate citation count with importance. A pan-gene catalog paper can
+  have thousands of citations yet establish nothing mechanistic about this gene;
+  a single focused experiment on this gene outweighs any number of surveys that
+  merely list it. Weight evidence by what was actually done to THIS protein.
 - Preprints (marked "PREPRINT") should be included only when they describe novel
   mechanistic findings not covered by peer-reviewed work.
 
@@ -136,51 +151,12 @@ Return a single JSON object:
 """
 
 
-# Round 2 Stage 1 prompt: existing SYSTEM_PROMPT + an upfront classify-then-extract
-# instruction that addresses the alias-collision and alt-product failure modes
-# uncovered by the Haiku audit (results/audit_report.md). Used by
-# scripts/run_round2.py for QC-flagged genes only; the original SYSTEM_PROMPT
-# stays unchanged for all other paths.
-SYSTEM_PROMPT_ROUND2 = (
-    """\
-ROUND-2 GUARD — read this before anything else.
-
-The corpus you are about to read may contain papers that are NOT about
-{GENE_PLACEHOLDER}. Two specific failure modes have been observed in earlier
-runs:
-
-  (A) ALIAS COLLISION — a paper describes a different gene whose name
-      overlaps with {GENE_PLACEHOLDER}'s symbol or HGNC alias list (e.g. an
-      older "p21" alias pulling in CDKN1A papers when the target is CDPF1).
-      The paper is not about {GENE_PLACEHOLDER} and must be excluded.
-
-  (B) ALT-LOCUS PRODUCT — a paper describes a non-protein product from the
-      same locus (circRNA, lncRNA, antisense transcript, e.g. circ-FAM169A,
-      MYH7B-as1). These are not the canonical protein and must be excluded
-      from the protein narrative.
-
-CLASSIFY EACH PAPER FIRST, EXTRACT SECOND.
-
-For every paper in the corpus, in your head, decide:
-  - KEEP: the paper describes the canonical protein-coding gene
-    {GENE_PLACEHOLDER}.
-  - EXCLUDE: case (A) alias collision, OR case (B) alt-locus product, OR
-    a clear symbol collision with a non-orthologous organism (the existing
-    "SYMBOL COLLISION" rule below also applies).
-
-Then extract Discoveries ONLY from KEPT papers. If after exclusion zero
-papers describe the target gene, return an empty `discoveries` array and
-set `current_model` to "No mechanistic findings about {GENE_PLACEHOLDER}
-in the available literature (corpus appears contaminated with off-target
-papers)."
-
-DO NOT include findings whose underlying paper you classified as EXCLUDE.
-
----
-
-"""
-    + SYSTEM_PROMPT
-)
+# DEPRECATED — the Round-2 classify-then-extract guard (alias collision,
+# alt-locus product, catalog exclusion) is now folded into SYSTEM_PROMPT above,
+# so the single round handles it and no second round is needed. Kept as an alias
+# only for back-compat with scripts/run_round2.py (superseded). run_round2.py's
+# `.replace("{GENE_PLACEHOLDER}", gene)` becomes a harmless no-op against this.
+SYSTEM_PROMPT_ROUND2 = SYSTEM_PROMPT
 
 
 def _extract_balanced_json(text: str) -> str | None:
