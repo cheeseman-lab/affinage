@@ -11,6 +11,7 @@ corpus itself (fan-out), never borrowed from human curation.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -50,6 +51,32 @@ def build_catalog_denylist(
                 (threshold,),
             )
         }
+
+
+# Plant / microbial collision markers. Deliberately NARROW: metazoan model
+# organisms (yeast, fly, worm, fish, frog, mouse) are load-bearing ortholog
+# sources and must NOT be filtered here. Only plant/cereal and storage-protein
+# tokens, which are the observed cross-kingdom symbol collisions (e.g. GRID1's
+# GluD1 alias pulling rice/wheat glutelin genes).
+_NONHUMAN_COLLISION_RE = re.compile(
+    r"\b("
+    r"rice|wheat|maize|barley|sorghum|cereal|endosperm|glutelin|gliadin|"
+    r"Arabidopsis|Oryza|Triticum|Zea\s+mays|Hordeum|"
+    r"chloroplast|photosynth"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def drop_nonhuman_collisions(papers: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Partition into (kept, dropped). Drops papers whose TITLE contains a
+    plant/microbial collision marker. Conservative: title-only, no abstract,
+    no metazoan organisms."""
+    kept, dropped = [], []
+    for p in papers:
+        title = p.get("title", "") or ""
+        (dropped if _NONHUMAN_COLLISION_RE.search(title) else kept).append(p)
+    return kept, dropped
 
 
 def drop_catalog_papers(

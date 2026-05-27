@@ -48,3 +48,18 @@ def test_drop_catalog_papers_partitions():
     kept, dropped = drop_catalog_papers(papers, {"cat"})
     assert [p["pmid"] for p in kept] == ["spec", ""]
     assert [p["pmid"] for p in dropped] == ["cat"]
+
+
+from affinage.corpus_filter import drop_nonhuman_collisions
+
+
+def test_drop_nonhuman_collisions_drops_plant_titles():
+    papers = [
+        {"pmid": "1", "title": "Characterization of a new rice glutelin gene GluD-1"},
+        {"pmid": "2", "title": "Glu-D1 alleles in wheat endosperm storage proteins"},
+        {"pmid": "3", "title": "GRID1 delta glutamate receptor in cerebellar synapses"},
+        {"pmid": "4", "title": "Yeast Cdc20 activates the APC/C"},  # metazoan ortholog -> KEEP
+    ]
+    kept, dropped = drop_nonhuman_collisions(papers)
+    assert {p["pmid"] for p in dropped} == {"1", "2"}
+    assert {p["pmid"] for p in kept} == {"3", "4"}
