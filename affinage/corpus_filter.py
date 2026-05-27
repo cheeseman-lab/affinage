@@ -144,3 +144,25 @@ def catalog_fraction(papers: list[dict], denylist: set[str]) -> float:
         return 0.0
     n = sum(1 for p in papers if (p.get("pmid") or "") in denylist)
     return n / len(papers)
+
+
+def papers_from_db(gene: str, db_path: Path = DB_PATH) -> list[dict]:
+    """Reconstruct paper dicts for a gene from the stored corpus (no network,
+    no abstracts — titles/citations/preprint flag are enough for inspection)."""
+    with _ro(db_path) as con:
+        rows = con.execute(
+            "SELECT pmid, title, journal, year, citations, is_preprint "
+            "FROM gene_corpus_paper WHERE gene = ?",
+            (gene.upper(),),
+        ).fetchall()
+    return [
+        {
+            "pmid": r["pmid"],
+            "title": r["title"] or "",
+            "source": r["journal"] or "",
+            "date": str(r["year"] or ""),
+            "citation_count": r["citations"] or 0,
+            "is_preprint": bool(r["is_preprint"]),
+        }
+        for r in rows
+    ]
