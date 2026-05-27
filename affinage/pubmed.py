@@ -16,6 +16,11 @@ import requests
 
 from ._ncbi import throttle as _ncbi_sleep
 from .alias_filter import safe_query_terms
+from .corpus_filter import (
+    drop_catalog_papers,
+    drop_nonhuman_collisions,
+    specificity_rank,
+)
 
 
 def _ncbi_params(**kw) -> dict:
@@ -477,11 +482,31 @@ def _is_noise_paper(paper: dict) -> bool:
     return any(pat in title for pat in _NOISE_PATTERNS)
 
 
+def apply_precision_layer(
+    papers: list[dict], denylist: set[str], fanout: dict[str, int]
+) -> tuple[list[dict], dict]:
+    """F1 + F2b + F4 over a fetched paper list. Returns (kept, report).
+    LLM-free and deterministic — the same function the inspector uses."""
+    after_cat, dropped_cat = drop_catalog_papers(papers, denylist)
+    after_plant, dropped_plant = drop_nonhuman_collisions(after_cat)
+    ranked = specificity_rank(after_plant, fanout)
+    report = {
+        "input": len(papers),
+        "dropped_catalog": len(dropped_cat),
+        "dropped_nonhuman": len(dropped_plant),
+        "kept": len(ranked),
+    }
+    return ranked, report
+
+
 def fetch_papers_pubmed(
     gene: str,
     aliases: list[str],
     full_name: str = "",
     include_biorxiv: bool = True,
+    canonical_universe: set[str] | None = None,
+    denylist: set[str] | None = None,
+    fanout: dict[str, int] | None = None,
 ) -> list[dict]:
     """Fetch papers via PubMed + optionally bioRxiv. Returns ranked paper list.
 
@@ -489,22 +514,15 @@ def fetch_papers_pubmed(
     """
     from .citations import fetch_citation_counts
 
-    # 1. Search PubMed
-    pmids = search_pubmed(gene, aliases)
-
-    # 2. Fetch abstracts
+    pmids = search_pubmed(gene, aliases, canonical_universe=canonical_universe)
     papers = fetch_abstracts(pmids)
-
-    # 3. Citation counts + ranking
     paper_pmids = [p["pmid"] for p in papers if p.get("pmid")]
     counts = fetch_citation_counts(paper_pmids) if paper_pmids else {}
-
     for p in papers:
         p["citation_count"] = counts.get(p.get("pmid", ""), 0)
         p["is_preprint"] = False
         p["source_track"] = "pubmed_title"
 
-    # 4. bioRxiv preprints
     if include_biorxiv:
         biorxiv_papers = search_biorxiv(gene, aliases)
         pubmed_titles = {p.get("title", "").lower().strip().rstrip(".") for p in papers}
@@ -515,22 +533,14 @@ def fetch_papers_pubmed(
                 bp["source_track"] = "europepmc_preprint"
                 papers.append(bp)
 
-    # 5. Sort: peer-reviewed first, then by citation count descending
-    papers.sort(
-        key=lambda p: (
-            0 if not p.get("is_preprint") else 1,
-            -p.get("citation_count", 0),
-        )
-    )
-
-    # 6. Filter noise papers (prognostic/expression studies) then cap corpus size
-    n_before = len(papers)
+    # Existing noise filter (prognostic/expression) stays.
     papers = [p for p in papers if not _is_noise_paper(p)]
-    n_filtered = n_before - len(papers)
-    if n_filtered:
-        logger.info(f"  Filtered {n_filtered} noise papers (prognostic/expression studies)")
-    papers = papers[:CORPUS_MAX]
 
+    # F1 + F2b + F4 precision layer (no-op if denylist/fanout not provided).
+    papers, report = apply_precision_layer(papers, denylist or set(), fanout or {})
+    logger.info(f"  precision layer: {report}")
+
+    papers = papers[:CORPUS_MAX]
     n_pmids = sum(1 for p in papers if p.get("pmid"))
     logger.info(f"fetch_papers_pubmed: {len(papers)} papers for {gene} ({n_pmids} with PMIDs)")
     return papers
