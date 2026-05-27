@@ -173,3 +173,29 @@ def test_empty_corpus_skips_gene(patched_runner):
     synth_mock.assert_not_called()
     assert result["ok"] == 0
     assert result["n"] == 1
+
+
+def test_one_gene_failure_does_not_abort_variant(patched_runner):
+    """A single gene raising in mine_timeline is counted as failed; the variant continues."""
+    rcv, mine_mock, synth_mock, corpus_mock, tmp_path = patched_runner
+
+    def _fail_first(gene, corpus, *args, **kwargs):
+        if gene == "BADGENE":
+            raise RuntimeError("boom")
+        return _TIMELINE, _EMPTY_COST, "raw_s1"
+
+    mine_mock.side_effect = _fail_first
+
+    result = rcv.run_variant(rcv.VARIANTS["v2_full"], ["BADGENE", "TP53"], workers=1)
+
+    # variant did NOT abort: one ok, one failed
+    assert result["ok"] == 1
+    assert result["failed"] == 1
+    assert result["n"] == 2
+
+    # only the surviving gene landed in the DB
+    db_path = tmp_path / "v2_full.db"
+    assert db_path.exists(), "DB file was not created"
+    with sqlite3.connect(db_path) as conn:
+        genes = {r[0] for r in conn.execute("SELECT gene FROM genes").fetchall()}
+    assert genes == {"TP53"}, f"Expected only TP53 in DB, got: {genes}"

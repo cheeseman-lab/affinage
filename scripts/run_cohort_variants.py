@@ -4,6 +4,9 @@ V0 is NOT here — it is the existing production DB (results/affinage.db), read 
 the comparison harness. This script only produces the three knockout variants.
 Two corpus fetches are shared: .prep_v0 (precision off) and .prep_v2 (F1-F4 on).
 
+Re-running a variant re-annotates every gene (INSERT OR REPLACE, no skip-if-done),
+so an interrupted run re-spends on already-completed genes.
+
     python scripts/run_cohort_variants.py                       # all three variants
     python scripts/run_cohort_variants.py --variants v2_full    # one variant
     python scripts/run_cohort_variants.py --limit 2             # smoke test
@@ -82,6 +85,7 @@ def run_variant(v: Variant, genes: list[str], workers: int) -> dict:
                 gene=gene,
                 timeline=timeline,
                 narrative=narrative,
+                # viewer bundle is comparison-irrelevant and never seen by the LLM — omit it
                 prefetch_data={},
                 corpus_meta=[],
                 cost={
@@ -98,14 +102,23 @@ def run_variant(v: Variant, genes: list[str], workers: int) -> dict:
         )
         return True
 
-    t0, ok = time.time(), 0
+    # Each variant writes to its OWN db, so the default workers=4 is safe under
+    # SQLite's busy-wait given LLM calls are slow/staggered; much higher risks "database is locked".
+    t0, ok, n_failed = time.time(), 0, 0
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        for fut in as_completed([ex.submit(_one, g) for g in genes]):
-            ok += int(fut.result())
+        futures = {ex.submit(_one, g): g for g in genes}
+        for fut in as_completed(futures):
+            gene = futures[fut]
+            try:
+                ok += int(fut.result())
+            except Exception as exc:  # one bad gene must not kill the variant
+                n_failed += 1
+                print(f"  [ERROR] {gene}: {exc}", flush=True)
     return {
         "variant": v.name,
         "db": str(out_db),
         "ok": ok,
+        "failed": n_failed,
         "n": len(genes),
         "seconds": round(time.time() - t0),
     }
@@ -117,7 +130,8 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
-    assert os.environ.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY not set"
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("ANTHROPIC_API_KEY not set")
 
     genes = _read_cohort()
     if args.limit:
