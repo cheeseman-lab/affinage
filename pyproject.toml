@@ -31,9 +31,12 @@ dev = [
 # GPU/CUDA-specific — install into a SEPARATE env (see scripts/setup_eval_env.sh),
 # NOT the pipeline `affinage` env.
 eval = [
-    # pinned to the tested versions for reproducible judge numbers (vllm is
-    # CUDA-sensitive — loosen the pin only if the target node's CUDA differs).
-    "vllm==0.21.0",
+    # Pinned to what RUNS on the cluster A100s (glibc 2.31, CUDA 12.6 driver): vllm
+    # 0.21 is cu13-only (driver too old) and 0.20-cu129 needs glibc 2.34 (OS too old);
+    # 0.10.2's manylinux1 + cu128 PyPI wheel is the newest that fits both. transformers
+    # pinned <5: vllm 0.10.2 calls GPT2Tokenizer.all_special_tokens_extended, dropped in 5.x.
+    "vllm==0.10.2",
+    "transformers==4.55.2",
     "prometheus-eval==0.1.20",
     "huggingface-hub>=0.24.0",
 ]
@@ -41,6 +44,9 @@ eval = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["affinage*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
