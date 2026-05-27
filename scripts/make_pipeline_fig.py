@@ -1,9 +1,9 @@
 """Render the two-stage pipeline schematic (paper Fig 0).
 
-Addresses the reviewer (NsAE) confusion between the two LLM *stages* (extraction
-vs synthesis) and the QC structure, by making the per-gene flow and the artifact
-that passes BETWEEN the stages (the timeline) explicit. Writes paper/fig0_pipeline.png
-to match the paper's ../figN_*.png include convention.
+Disambiguates the two LLM *stages* (extraction vs synthesis) from the QC
+structure, by making the per-gene flow and the artifact that passes BETWEEN the
+stages (the timeline) explicit. Writes paper/fig0_pipeline.png to match the
+paper's ../figN_*.png include convention.
 
     python scripts/make_pipeline_fig.py
 """
@@ -25,10 +25,14 @@ OUT = Path(__file__).resolve().parents[1] / "paper" / "fig0_pipeline.png"
 #   grey = deterministic QC, slate = output.
 STAGES = [
     ("Literature", "PubMed +\nEurope PMC", "#eef2f7", "#9aa7b5"),
-    ("Stage 0 · Retrieval", "[Title] search → precision layer:\ncatalog drop · alias filter ·\nspecificity rank", "#dbeafe", "#3b82f6"),
+    ("Stage 0 · Retrieval",
+     "[Title] search → precision layer:\ncatalog drop · alias filter ·\nspecificity rank",
+     "#dbeafe", "#3b82f6"),
     ("Stage 1 · Extraction", "Sonnet\ncorpus → timeline", "#ffedd5", "#f97316"),
     ("Stage 2 · Synthesis", "Opus\ntimeline → narrative", "#dcfce7", "#22c55e"),
-    ("R4–R9 QC", "deterministic concordance\n(regression tripwire,\nnot a quality gate)", "#f3f4f6", "#9ca3af"),
+    ("R4–R9 QC",
+     "deterministic concordance\n(regression tripwire,\nnot a quality gate)",
+     "#f3f4f6", "#9ca3af"),
     ("Record", "SQLite ·\nREST/MCP API ·\nviewer", "#e2e8f0", "#64748b"),
 ]
 

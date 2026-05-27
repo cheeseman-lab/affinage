@@ -1,8 +1,8 @@
-"""F2a — build a contamination-safe [Title] query term list.
+"""Build a contamination-safe [Title] query term list.
 
 Drops any alias that is itself a *canonical HGNC symbol for a different
 gene*, because searching that alias as a title token pulls the other gene's
-literature (the symmetric-alias / R2 failure mode). The query symbol itself
+literature (the symmetric-alias failure mode). The query symbol itself
 is always retained and placed first.
 
 HGNC is a naming authority for symbol identity — using it to decide which

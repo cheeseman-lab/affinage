@@ -205,9 +205,10 @@ def fetch_papers(
     Args:
         source: "pubmed" (PubMed + bioRxiv API), "paperclip" (Paperclip CLI),
                 or "both" (merge + deduplicate).
-        canonical_universe / denylist / fanout: precision-layer inputs (F2a / F1 /
-            F4). Forwarded to the PubMed backend; the Paperclip backend ignores
-            them. All default None -> the layer is a no-op (back-compat).
+        canonical_universe / denylist / fanout: precision-layer inputs (alias
+            filter / catalog denylist / specificity ranking). Forwarded to the
+            PubMed backend; the Paperclip backend ignores them. All default
+            None -> the layer is a no-op (back-compat).
     """
     if source == "paperclip":
         return fetch_papers_paperclip(gene, aliases, full_name=full_name)

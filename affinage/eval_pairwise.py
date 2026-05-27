@@ -4,8 +4,7 @@ A Prometheus rubric model judges, per gene, which of two annotations is the more
 reliable description of the gene — blind to which source is which, and run in
 BOTH orderings (A/B and B/A) so a verdict only counts when it survives swapping
 (LLM judges have a well-documented position bias). This is the "is Affinage
-better than the curated DB?" test the reviewers asked for, with Prometheus as the
-blind expert.
+better than the curated DB?" head-to-head, with Prometheus as the blind expert.
 
 The judge is pluggable (`PairwiseJudge`); the production backend wraps
 prometheus-eval's relative grading on vllm/GPU. The decomposition, blinding,

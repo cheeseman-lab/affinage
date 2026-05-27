@@ -141,7 +141,7 @@ def r3_trigger_from_corpora(
 
 
 # ---------------------------------------------------------------------------
-# F3 — gene2pubmed contamination tripwire (signal only; NEVER a corpus swap)
+# gene2pubmed contamination tripwire (signal only; NEVER a corpus swap)
 # ---------------------------------------------------------------------------
 
 

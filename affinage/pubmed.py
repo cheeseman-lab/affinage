@@ -151,7 +151,7 @@ def query_terms(
     gene: str, aliases: list[str], canonical_universe: set[str] | None = None
 ) -> list[str]:
     """The single source of truth for which terms a gene's search uses.
-    Drops aliases colliding with a different canonical symbol (F2a) when
+    Drops aliases colliding with a different canonical symbol when
     `canonical_universe` is provided; otherwise the back-compat [gene]+aliases[:5].
     Both the [Title] query and the [Title/Abstract] fallback derive from this
     so they cannot diverge."""
@@ -163,7 +163,7 @@ def query_terms(
 def build_title_query(
     gene: str, aliases: list[str], canonical_universe: set[str] | None = None
 ) -> str:
-    """Build the [Title] esearch term from `query_terms` (F2a-aware)."""
+    """Build the [Title] esearch term from `query_terms` (alias-collision-aware)."""
     title_parts = [f"{t}[Title]" for t in query_terms(gene, aliases, canonical_universe)]
     return f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
 
@@ -177,7 +177,7 @@ def search_pubmed(
     """Search PubMed for gene/aliases in title. Returns list of PMIDs.
 
     Uses [Title] field for precision; drops aliases colliding with other
-    canonical symbols when `canonical_universe` is provided (F2a).
+    canonical symbols when `canonical_universe` is provided.
     Falls back to [Title/Abstract] if fewer than 10 results.
     """
     terms = query_terms(gene, aliases, canonical_universe)
@@ -488,8 +488,9 @@ def _is_noise_paper(paper: dict) -> bool:
 def apply_precision_layer(
     papers: list[dict], denylist: set[str], fanout: dict[str, int]
 ) -> tuple[list[dict], dict]:
-    """F1 + F2b + F4 over a fetched paper list. Returns (kept, report).
-    LLM-free and deterministic — the same function the inspector uses."""
+    """Catalog drop, cross-kingdom drop, then specificity rank over a fetched
+    paper list. Returns (kept, report). LLM-free and deterministic — the same
+    function the inspector uses."""
     after_cat, dropped_cat = drop_catalog_papers(papers, denylist)
     after_plant, dropped_plant = drop_nonhuman_collisions(after_cat)
     ranked = specificity_rank(after_plant, fanout)
@@ -527,8 +528,8 @@ def fetch_papers_pubmed(
         p["source_track"] = "pubmed_title"
 
     if include_biorxiv:
-        # Apply the same F2a alias filter to the preprint search so colliding
-        # aliases can't re-introduce off-target papers via bioRxiv.
+        # Apply the same alias-collision filter to the preprint search so
+        # colliding aliases can't re-introduce off-target papers via bioRxiv.
         bio_aliases = query_terms(gene, aliases, canonical_universe)[1:]
         biorxiv_papers = search_biorxiv(gene, bio_aliases)
         pubmed_titles = {p.get("title", "").lower().strip().rstrip(".") for p in papers}
@@ -542,7 +543,8 @@ def fetch_papers_pubmed(
     # Existing noise filter (prognostic/expression) stays.
     papers = [p for p in papers if not _is_noise_paper(p)]
 
-    # F1 + F2b + F4 precision layer (no-op if denylist/fanout not provided).
+    # Precision layer: catalog drop, cross-kingdom drop, specificity rank
+    # (no-op if denylist/fanout not provided).
     papers, report = apply_precision_layer(papers, denylist or set(), fanout or {})
     logger.info(f"  precision layer: {report}")
 

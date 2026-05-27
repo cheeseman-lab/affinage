@@ -1,9 +1,9 @@
 """Deterministic, LLM-free corpus precision layer.
 
 Three responsibilities, all pure functions over the paper-dict shape:
-  F1  drop pan-gene catalog papers (high gene fan-out)
-  F2b drop cross-kingdom (plant/microbial) symbol collisions
-  F4  rank survivors by gene-specificity, not raw citation count
+  - drop pan-gene catalog papers (high gene fan-out)
+  - drop cross-kingdom (plant/microbial) symbol collisions
+  - rank survivors by gene-specificity, not raw citation count
 
 gene2pubmed is deliberately absent here — precision is earned from the
 corpus itself (fan-out), never borrowed from human curation.
@@ -169,9 +169,9 @@ def load_precision_inputs(
     per-gene fetch can pass them down. Any piece that can't be loaded degrades
     to an empty set/dict, leaving that filter a safe no-op.
 
-    - canonical_universe: all canonical HGNC symbols (for F2a alias filtering)
-    - denylist: cached catalog PMIDs (F1); rebuilt from the DB if the cache is absent
-    - fanout: pmid -> gene-corpus count (F4 specificity ranking)
+    - canonical_universe: all canonical HGNC symbols (for alias-collision filtering)
+    - denylist: cached catalog PMIDs; rebuilt from the DB if the cache is absent
+    - fanout: pmid -> gene-corpus count (for specificity ranking)
     """
     canonical: set[str] = set()
     denylist: set[str] = set()

@@ -2,11 +2,11 @@
 
 Measures FAITHFULNESS — does each narrative claim match the abstract it cites,
 *as the model actually saw it* — NOT biological correctness. Faithfulness is the
-defensible, sample-scalable reliability metric: it catches the failure modes the
-ICML reviewers flagged (negation-flips, memorization/uncited claims, and
-overconfidence beyond the source), all of which are claims unsupported by their
-cited abstract. Correctness (is the claim true?) needs a gold standard and is
-handled separately by the pairwise Affinage-vs-UniProt judge.
+defensible, sample-scalable reliability metric: it catches the failure modes that
+matter most (negation-flips, memorization/uncited claims, and overconfidence
+beyond the source), all of which are claims unsupported by their cited abstract.
+Correctness (is the claim true?) needs a gold standard and is handled separately
+by the pairwise Affinage-vs-UniProt judge.
 
 The cited abstracts are read from the per-gene prep cache (`results/.prep/{GENE}
 .json` -> `corpus`), i.e. the exact text fed to Stage 1 — so a "faithful" verdict

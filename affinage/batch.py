@@ -52,8 +52,9 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed", precision: dict | None
     prefetch_data is the viewer bundle — stored on the record, rendered in the
     viewer, and NEVER shown to the LLM. No prefetch_context text field anymore.
 
-    `precision` carries the F1/F2a/F4 inputs (canonical_universe, denylist,
-    fanout) loaded once per run; None leaves the precision layer a no-op.
+    `precision` carries the catalog-denylist / alias-filter / fan-out inputs
+    (canonical_universe, denylist, fanout) loaded once per run; None leaves the
+    precision layer a no-op.
     """
     gene = gene.upper()
     prefetch_data = fetch_viewer_bundle(gene)
@@ -107,9 +108,9 @@ def prefetch_all(
     Uses a ThreadPoolExecutor; NCBI rate limit is enforced by the shared
     throttle in affinage._ncbi. Returns {gene: prep_path}.
 
-    `use_precision` (default True) loads the F1/F2a/F4 inputs once and applies
-    the precision layer to every fetch. Set False to reproduce the pre-layer
-    (V0) corpus for comparison.
+    `use_precision` (default True) loads those inputs once and applies the
+    precision layer to every fetch. Set False to reproduce the pre-layer corpus
+    for comparison.
     """
     PREP_DIR.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]
