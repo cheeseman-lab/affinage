@@ -102,6 +102,7 @@ def prefetch_all(
     source: str = "pubmed",
     max_workers: int = 4,
     use_precision: bool = True,
+    prep_dir: Path = PREP_DIR,
 ) -> dict[str, Path]:
     """
     Parallel prefetch for all genes. Saves prep JSON per gene to disk.
@@ -111,8 +112,12 @@ def prefetch_all(
     `use_precision` (default True) loads those inputs once and applies the
     precision layer to every fetch. Set False to reproduce the pre-layer corpus
     for comparison.
+
+    `prep_dir` (default the module PREP_DIR) lets callers namespace corpora —
+    e.g. .prep_v0 (use_precision=False) vs .prep_v2 (use_precision=True) — so the
+    two retrieval variants do not overwrite each other.
     """
-    PREP_DIR.mkdir(parents=True, exist_ok=True)
+    prep_dir.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]
     results: dict[str, Path] = {}
 
@@ -121,7 +126,7 @@ def prefetch_all(
     cached: list[str] = []
     todo: list[str] = []
     for gene in genes:
-        path = PREP_DIR / f"{gene}.json"
+        path = prep_dir / f"{gene}.json"
         if path.exists() and path.stat().st_size > 0:
             results[gene] = path
             cached.append(gene)
@@ -129,7 +134,7 @@ def prefetch_all(
             todo.append(gene)
     if cached:
         logger.info(
-            f"Reusing {len(cached)} existing prep JSONs from {PREP_DIR} "
+            f"Reusing {len(cached)} existing prep JSONs from {prep_dir} "
             f"({len(todo)} genes still to fetch)"
         )
 
@@ -164,7 +169,7 @@ def prefetch_all(
             if err is not None or prep is None:
                 logger.error(f"  [{n_done}/{len(todo)}] {gene}: prefetch failed — {err}")
                 continue
-            path = PREP_DIR / f"{gene}.json"
+            path = prep_dir / f"{gene}.json"
             with open(path, "w") as f:
                 json.dump(prep, f)
             results[gene] = path
