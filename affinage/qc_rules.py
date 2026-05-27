@@ -141,6 +141,31 @@ def r3_trigger_from_corpora(
 
 
 # ---------------------------------------------------------------------------
+# F3 — gene2pubmed contamination tripwire (signal only; NEVER a corpus swap)
+# ---------------------------------------------------------------------------
+
+
+def contamination_signal(
+    corpus_pmids: set[str],
+    g2p_pmids: set[str],
+    overlap_frac: float = R3_OVERLAP_FRAC,
+    min_g2p: int = R3_MIN_G2P,
+) -> dict:
+    """Mirror of R3 as a *signal*, not a remediation trigger.
+
+    gene2pubmed is human-curated; we use it only to detect that a [Title]
+    corpus is suspiciously disjoint from what curators indexed. We never
+    swap in, rank by, or filter to it. Returns {g2p_overlap, disjoint}.
+    """
+    g2p = {str(p) for p in g2p_pmids}
+    if len(g2p) < min_g2p:
+        return {"g2p_overlap": 1.0, "disjoint": False}
+    corpus = {str(p) for p in corpus_pmids}
+    overlap = (len(corpus & g2p) / len(g2p)) if g2p else 0.0
+    return {"g2p_overlap": overlap, "disjoint": overlap < overlap_frac}
+
+
+# ---------------------------------------------------------------------------
 # R4 — Stage 2 schema-validation failure
 # ---------------------------------------------------------------------------
 
