@@ -106,3 +106,38 @@ def test_specificity_rank_demotes_high_fanout_and_catalog_titles():
 def test_catalog_fraction():
     papers = [{"pmid": "a"}, {"pmid": "b"}, {"pmid": "c"}, {"pmid": ""}]
     assert catalog_fraction(papers, {"a", "b"}) == 0.5
+
+
+def test_load_precision_inputs_degrades_on_empty_db(tmp_path):
+    from affinage.corpus_filter import load_precision_inputs
+
+    db = tmp_path / "empty.db"
+    db.touch()  # valid sqlite file, no tables
+    out = load_precision_inputs(db_path=db, denylist_cache=tmp_path / "nope.json")
+    assert out["canonical_universe"] == set()
+    assert out["denylist"] == set()
+    assert out["fanout"] == {}
+
+
+def test_load_precision_inputs_reads_db_and_cache(tmp_path):
+    import json
+
+    from affinage.corpus_filter import load_precision_inputs
+
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE genes (gene TEXT)")
+    con.executemany("INSERT INTO genes VALUES (?)", [("BRCA1",), ("TP53",)])
+    con.execute(
+        "CREATE TABLE gene_corpus_paper "
+        "(gene TEXT, pmid TEXT, title TEXT, journal TEXT, year INT, citations INT, is_preprint INT)"
+    )
+    con.execute("INSERT INTO gene_corpus_paper VALUES ('BRCA1','p1','t','j',2020,5,0)")
+    con.commit()
+    con.close()
+    cache = tmp_path / "deny.json"
+    cache.write_text(json.dumps({"pmids": ["cat1", "cat2"]}))
+    out = load_precision_inputs(db_path=db, denylist_cache=cache)
+    assert out["canonical_universe"] == {"BRCA1", "TP53"}
+    assert out["denylist"] == {"cat1", "cat2"}  # from cache
+    assert out["fanout"] == {"p1": 1}

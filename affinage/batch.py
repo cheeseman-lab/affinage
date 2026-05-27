@@ -26,6 +26,7 @@ from anthropic.types.messages.batch_create_params import Request
 
 from .annotate import PRICING, _parse_timeline, mine_timeline
 from .annotate import SYSTEM_PROMPT as STAGE1_PROMPT
+from .corpus_filter import load_precision_inputs
 from .fetch import fetch_papers, format_corpus, rank_papers
 from .prefetch import fetch_viewer_bundle
 from .schemas import GeneRecord, Narrative, Timeline
@@ -45,11 +46,14 @@ BATCH_DISCOUNT = 0.5
 # ---------------------------------------------------------------------------
 
 
-def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
+def _prefetch_one_gene(gene: str, source: str = "pubmed", precision: dict | None = None) -> dict:
     """Prefetch all data for one gene. Returns the prep dict.
 
     prefetch_data is the viewer bundle — stored on the record, rendered in the
     viewer, and NEVER shown to the LLM. No prefetch_context text field anymore.
+
+    `precision` carries the F1/F2a/F4 inputs (canonical_universe, denylist,
+    fanout) loaded once per run; None leaves the precision layer a no-op.
     """
     gene = gene.upper()
     prefetch_data = fetch_viewer_bundle(gene)
@@ -58,7 +62,13 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed") -> dict:
         "hgnc", {}
     ).get("prev_symbol", [])
     full_name = prefetch_data.get("uniprot", {}).get("full_name", "")
-    papers = fetch_papers(gene, aliases, full_name=full_name, source=source)
+    precision = precision or {}
+    papers = fetch_papers(
+        gene, aliases, full_name=full_name, source=source,
+        canonical_universe=precision.get("canonical_universe"),
+        denylist=precision.get("denylist"),
+        fanout=precision.get("fanout"),
+    )
     papers = rank_papers(papers, gene)
     corpus = format_corpus(papers, gene)
 
@@ -90,11 +100,16 @@ def prefetch_all(
     genes: list[str],
     source: str = "pubmed",
     max_workers: int = 4,
+    use_precision: bool = True,
 ) -> dict[str, Path]:
     """
     Parallel prefetch for all genes. Saves prep JSON per gene to disk.
     Uses a ThreadPoolExecutor; NCBI rate limit is enforced by the shared
     throttle in affinage._ncbi. Returns {gene: prep_path}.
+
+    `use_precision` (default True) loads the F1/F2a/F4 inputs once and applies
+    the precision layer to every fetch. Set False to reproduce the pre-layer
+    (V0) corpus for comparison.
     """
     PREP_DIR.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]
@@ -125,9 +140,17 @@ def prefetch_all(
         f"Prefetching {len(todo)} genes in parallel (workers={max_workers}, source={source})..."
     )
 
+    precision = load_precision_inputs() if use_precision else None
+    if precision:
+        logger.info(
+            f"  precision layer active — {len(precision['denylist'])} catalog PMIDs, "
+            f"{len(precision['canonical_universe'])} canonical symbols, "
+            f"fan-out for {len(precision['fanout'])} PMIDs"
+        )
+
     def _run(gene: str) -> tuple[str, dict | None, Exception | None]:
         try:
-            return gene, _prefetch_one_gene(gene, source=source), None
+            return gene, _prefetch_one_gene(gene, source=source, precision=precision), None
         except Exception as e:
             return gene, None, e
 

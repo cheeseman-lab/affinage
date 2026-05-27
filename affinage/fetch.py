@@ -196,24 +196,36 @@ def fetch_papers(
     aliases: list[str],
     full_name: str = "",
     source: str = "pubmed",
+    canonical_universe: set[str] | None = None,
+    denylist: set[str] | None = None,
+    fanout: dict[str, int] | None = None,
 ) -> list[dict]:
     """Unified entry point — dispatches to the selected backend.
 
     Args:
         source: "pubmed" (PubMed + bioRxiv API), "paperclip" (Paperclip CLI),
                 or "both" (merge + deduplicate).
+        canonical_universe / denylist / fanout: precision-layer inputs (F2a / F1 /
+            F4). Forwarded to the PubMed backend; the Paperclip backend ignores
+            them. All default None -> the layer is a no-op (back-compat).
     """
     if source == "paperclip":
         return fetch_papers_paperclip(gene, aliases, full_name=full_name)
     elif source == "pubmed":
         from .pubmed import fetch_papers_pubmed
 
-        return fetch_papers_pubmed(gene, aliases, full_name=full_name)
+        return fetch_papers_pubmed(
+            gene, aliases, full_name=full_name,
+            canonical_universe=canonical_universe, denylist=denylist, fanout=fanout,
+        )
     elif source == "both":
         from .pubmed import fetch_papers_pubmed
 
         paperclip_papers = fetch_papers_paperclip(gene, aliases, full_name=full_name)
-        pubmed_papers = fetch_papers_pubmed(gene, aliases, full_name=full_name)
+        pubmed_papers = fetch_papers_pubmed(
+            gene, aliases, full_name=full_name,
+            canonical_universe=canonical_universe, denylist=denylist, fanout=fanout,
+        )
         return _merge_papers(paperclip_papers, pubmed_papers)
     else:
         raise ValueError(f"Unknown source: {source!r}. Use 'pubmed', 'paperclip', or 'both'.")

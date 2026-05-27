@@ -12,12 +12,15 @@ corpus itself (fan-out), never borrowed from human curation.
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
 from .db import DB_PATH
+
+DENYLIST_CACHE = Path(".cache/catalog_denylist.json")
 
 CATALOG_FANOUT_THRESHOLD = 50  # PMIDs in > this many gene corpora are pan-gene catalogs
 
@@ -157,6 +160,42 @@ def catalog_fraction(papers: list[dict], denylist: set[str]) -> float:
         return 0.0
     n = sum(1 for p in papers if (p.get("pmid") or "") in denylist)
     return n / len(papers)
+
+
+def load_precision_inputs(
+    db_path: Path = DB_PATH, denylist_cache: Path = DENYLIST_CACHE
+) -> dict:
+    """Load the three inputs the precision layer needs, ONCE per run, so the
+    per-gene fetch can pass them down. Any piece that can't be loaded degrades
+    to an empty set/dict, leaving that filter a safe no-op.
+
+    - canonical_universe: all canonical HGNC symbols (for F2a alias filtering)
+    - denylist: cached catalog PMIDs (F1); rebuilt from the DB if the cache is absent
+    - fanout: pmid -> gene-corpus count (F4 specificity ranking)
+    """
+    canonical: set[str] = set()
+    denylist: set[str] = set()
+    fanout: dict[str, int] = {}
+    try:
+        with _ro(db_path) as con:
+            canonical = {r["gene"] for r in con.execute("SELECT gene FROM genes")}
+    except sqlite3.OperationalError:
+        pass
+    if denylist_cache.exists():
+        try:
+            denylist = set(json.loads(denylist_cache.read_text())["pmids"])
+        except (json.JSONDecodeError, OSError, KeyError):
+            denylist = set()
+    if not denylist:
+        try:
+            denylist = build_catalog_denylist(db_path)
+        except sqlite3.OperationalError:
+            pass
+    try:
+        fanout = load_fanout_map(db_path)
+    except sqlite3.OperationalError:
+        pass
+    return {"canonical_universe": canonical, "denylist": denylist, "fanout": fanout}
 
 
 def papers_from_db(gene: str, db_path: Path = DB_PATH) -> list[dict]:
