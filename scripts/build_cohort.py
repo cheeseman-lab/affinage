@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Build the 100-gene validation cohort: 50 prior failures spanning every audit
 subtype + over-refusal probes, and 50 clean controls. Persisted to
 results/cohort/cohort.txt — the identical set runs through every variant and
@@ -77,7 +78,7 @@ def build_cohort(db: Path, seed: int = 0) -> tuple[list[str], dict[str, list[str
             strata[sub] = picked
             chosen += picked
 
-        probes = [g for g in FORCE_INCLUDE]
+        probes = list(FORCE_INCLUDE)
         pool = [g for g in _over_refusal(con) if g not in chosen and g not in probes]
         rng.shuffle(pool)
         probes += pool[: max(0, 8 - len(probes))]
@@ -99,7 +100,12 @@ def build_cohort(db: Path, seed: int = 0) -> tuple[list[str], dict[str, list[str
         con.close()
     # de-dup preserving order, cap at 100
     seen: set[str] = set()
-    cohort = [g for g in chosen if not (g in seen or seen.add(g))][:100]
+    cohort: list[str] = []
+    for g in chosen:
+        if g not in seen:
+            seen.add(g)
+            cohort.append(g)
+    cohort = cohort[:100]
     return cohort, strata
 
 

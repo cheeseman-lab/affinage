@@ -21,6 +21,22 @@ def _fixture_db(path: Path):
     for i in range(20):
         con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
                     (f"AP{i}", "T", "v", "alt_product", "b", "R7", "x"))
+    # alias_collision and paralog quota rows
+    for i in range(12):
+        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+                    (f"AC{i}", "T", "v", "alias_collision", "b", "R4", "x"))
+    for i in range(5):
+        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+                    (f"PL{i}", "T", "v", "paralog", "b", "R6", "x"))
+    # over_refusal probes: 6 with rich corpus (eligible), 1 with thin corpus (excluded)
+    for i in range(6):
+        g = f"REF{i}"
+        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
+                    (g, "Insufficient on-target evidence."))
+        con.execute("INSERT INTO gene_round2 VALUES (?,?)", (g, 25))
+    con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
+                ("REFTHIN", "Insufficient evidence."))
+    con.execute("INSERT INTO gene_round2 VALUES (?,?)", ("REFTHIN", 5))
     for i in range(200):
         g = f"CLEAN{i}"
         con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
@@ -37,5 +53,40 @@ def test_cohort_is_100_balanced_unique(tmp_path):
     cohort, strata = bc.build_cohort(db, seed=0)
     assert len(cohort) == 100
     assert len(set(cohort)) == 100                       # unique
-    failures = [g for g in cohort if g.startswith(("RM", "AP"))]
+    failures = [g for g in cohort if g.startswith(("RM", "AP", "AC", "PL", "REF", "ATR"))]
     assert 45 <= len(failures) <= 55                      # ~50/50
+
+
+def test_over_refusal_gate(tmp_path):
+    db = tmp_path / "a.db"
+    _fixture_db(db)
+    cohort, strata = bc.build_cohort(db, seed=0)
+
+    # ATR is force-included and must land in over_refusal stratum
+    assert "ATR" in cohort
+    assert "ATR" in strata["over_refusal"]
+
+    # At least one REF* gene (rich corpus) is selected as an over_refusal probe
+    assert any(g.startswith("REF") for g in strata["over_refusal"])
+
+    # REFTHIN has corpus_v1_size=5 < 20, so it must NOT be in over_refusal
+    assert "REFTHIN" not in strata["over_refusal"]
+    assert "REFTHIN" not in cohort
+
+
+def test_alias_collision_and_paralog_quotas(tmp_path):
+    db = tmp_path / "a.db"
+    _fixture_db(db)
+    cohort, strata = bc.build_cohort(db, seed=0)
+
+    # Quotas fill when enough data exists
+    assert len(strata["alias_collision"]) == 12
+    assert len(strata["paralog"]) == 5
+
+
+def test_determinism(tmp_path):
+    db = tmp_path / "a.db"
+    _fixture_db(db)
+    cohort_a, _ = bc.build_cohort(db, seed=0)
+    cohort_b, _ = bc.build_cohort(db, seed=0)
+    assert cohort_a == cohort_b
