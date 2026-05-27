@@ -6,9 +6,14 @@ JSONs, no calls to compare(). Free, fast, no network.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 # ---------------------------------------------------------------------------
 # Canned fixtures
 # ---------------------------------------------------------------------------
+
+_REFERENCE = Path("results/affinage.db")
+_COHORT_PATH = Path("results/cohort/cohort.txt")
 
 _ONE_ROW = [
     (
@@ -61,7 +66,14 @@ def _import():
 def test_build_report_has_variant_row():
     """Deterministic table row contains formatted percentages for v2_full."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, _FAITH, _PAIR_UNIPROT, _PAIR_V0)
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        _PAIR_UNIPROT,
+        _PAIR_V0,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
 
     assert "v2_full" in md
     # n_genes
@@ -83,23 +95,59 @@ def test_build_report_has_variant_row():
 def test_build_report_faithfulness_present():
     """Faithfulness line shows the value when faith dict is provided."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, _FAITH, _PAIR_UNIPROT, _PAIR_V0)
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        _PAIR_UNIPROT,
+        _PAIR_V0,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
 
-    assert "0.93" in md or "93" in md  # value appears
+    assert "0.93" in md  # value appears literally
 
 
 def test_build_report_faithfulness_pending_when_none():
     """Faithfulness shows 'pending' when faith=None."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, None, None, None)
+    md = rcg.build_report(
+        _ONE_ROW, None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
+    )
 
     assert "pending" in md
+
+
+def test_build_report_faithfulness_na_when_key_missing():
+    """Non-None faith dict missing the key renders 'N/A', never the literal None.
+
+    A schema mismatch (judge JSON present but wrong shape) must be an obvious
+    reader signal in the gate doc, not a literal `None`.
+    """
+    rcg = _import()
+    md = rcg.build_report(
+        _ONE_ROW,
+        {"foo": 1},
+        None,
+        None,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
+
+    assert "- Faithfulness: N/A" in md
+    assert "- Faithfulness: None" not in md
 
 
 def test_build_report_pairwise_uniprot_present():
     """Pairwise vs UniProt line appears when pair_uniprot is provided."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, _FAITH, _PAIR_UNIPROT, _PAIR_V0)
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        _PAIR_UNIPROT,
+        _PAIR_V0,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
 
     assert "UniProt" in md or "uniprot" in md.lower()
     assert "0.72" in md
@@ -108,15 +156,41 @@ def test_build_report_pairwise_uniprot_present():
 def test_build_report_pairwise_v0_present():
     """Pairwise vs V0 line appears when pair_v0 is provided."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, _FAITH, _PAIR_UNIPROT, _PAIR_V0)
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        _PAIR_UNIPROT,
+        _PAIR_V0,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
 
     assert "0.61" in md
+
+
+def test_build_report_pairwise_na_when_key_missing():
+    """Non-None pairwise dict missing the win-rate key renders 'N/A', never None."""
+    rcg = _import()
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        {"other": 1},
+        {"other": 2},
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
+
+    assert "Pairwise vs UniProt: N/A" in md
+    assert "Pairwise vs V0: N/A" in md
+    assert "None" not in md
 
 
 def test_build_report_pairwise_omitted_when_none():
     """Pairwise lines are absent (no KeyError) when both pair dicts are None."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, None, None, None)
+    md = rcg.build_report(
+        _ONE_ROW, None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
+    )
 
     # Should not raise and should NOT contain the win-rate values from the canned dicts
     assert "0.72" not in md
@@ -126,7 +200,14 @@ def test_build_report_pairwise_omitted_when_none():
 def test_build_report_gate_checklist_present():
     """All gate checklist bullets are in the report."""
     rcg = _import()
-    md = rcg.build_report(_ONE_ROW, _FAITH, _PAIR_UNIPROT, _PAIR_V0)
+    md = rcg.build_report(
+        _ONE_ROW,
+        _FAITH,
+        _PAIR_UNIPROT,
+        _PAIR_V0,
+        reference=_REFERENCE,
+        cohort_path=_COHORT_PATH,
+    )
 
     assert "audit-flag rate" in md
     assert "discovery-recovery" in md
@@ -145,7 +226,9 @@ def test_build_report_empty_rows_no_crash():
     """With rows=[], faith=None, pair_uniprot=None, pair_v0=None, build_report
     returns a valid markdown string with header + empty table + pending."""
     rcg = _import()
-    md = rcg.build_report([], None, None, None)
+    md = rcg.build_report(
+        [], None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
+    )
 
     assert isinstance(md, str)
     assert len(md) > 0

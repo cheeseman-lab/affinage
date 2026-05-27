@@ -26,6 +26,9 @@ def build_report(
     faith: dict | None,
     pair_uniprot: dict | None,
     pair_v0: dict | None,
+    *,
+    reference: Path,
+    cohort_path: Path,
 ) -> str:
     """Pure report builder — no I/O. Returns a markdown string.
 
@@ -34,11 +37,13 @@ def build_report(
         faith: faithfulness judge JSON dict, or None if not yet produced.
         pair_uniprot: pairwise-vs-UniProt judge JSON dict, or None.
         pair_v0: pairwise-vs-V0 judge JSON dict, or None.
+        reference: path to the V0 reference DB (header text only).
+        cohort_path: path to the cohort gene list (header text only).
     """
     lines = [
         "# Cohort Gate Report",
         "",
-        f"Reference (V0): `{REFERENCE}` · cohort: `{OUT_DIR / 'cohort.txt'}`",
+        f"Reference (V0): `{reference}` · cohort: `{cohort_path}`",
         "",
         "## Deterministic comparison (per variant vs V0)",
         "",
@@ -55,16 +60,19 @@ def build_report(
         )
 
     lines += ["", "## Prometheus (v2_full)", ""]
-    lines.append(f"- Faithfulness: {faith.get('faithfulness_rate') if faith else 'pending'}")
+    lines.append(
+        f"- Faithfulness: {faith.get('faithfulness_rate', 'N/A') if faith else 'pending'}"
+    )
     if pair_uniprot:
         lines.append(
-            f"- Pairwise vs UniProt: {pair_uniprot.get('affinage_win_rate_over_decided')} "
-            f"(counts {pair_uniprot.get('counts')})"
+            f"- Pairwise vs UniProt: "
+            f"{pair_uniprot.get('affinage_win_rate_over_decided', 'N/A')} "
+            f"(counts {pair_uniprot.get('counts', 'N/A')})"
         )
     if pair_v0:
         lines.append(
-            f"- Pairwise vs V0: {pair_v0.get('affinage_win_rate_over_decided')} "
-            f"(counts {pair_v0.get('counts')})"
+            f"- Pairwise vs V0: {pair_v0.get('affinage_win_rate_over_decided', 'N/A')} "
+            f"(counts {pair_v0.get('counts', 'N/A')})"
         )
 
     lines += [
@@ -95,7 +103,14 @@ def main() -> None:
     pair_uniprot = _load_json(OUT_DIR / "pairwise_v2_full_vs_uniprot.json")
     pair_v0 = _load_json(OUT_DIR / "pairwise_v2_full_vs_v0.json")
 
-    report = build_report(rows, faith, pair_uniprot, pair_v0)
+    report = build_report(
+        rows,
+        faith,
+        pair_uniprot,
+        pair_v0,
+        reference=REFERENCE,
+        cohort_path=OUT_DIR / "cohort.txt",
+    )
     (OUT_DIR / "GATE_REPORT.md").write_text(report)
     print(f"wrote {OUT_DIR / 'GATE_REPORT.md'}")
 
