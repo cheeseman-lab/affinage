@@ -119,17 +119,25 @@ Rules:
 - SYNTHESIZE across the timeline. Do not list findings one by one. Draw on multiple
   discoveries to build a unified functional picture of what the gene does, how it
   works, and in what cellular context.
-- For genes with ≥10 discoveries in the timeline: open with ONE sentence establishing
-  the gene's broad biological role at the process level. This sentence synthesizes
-  across the evidence and does not require a PMID citation. Then follow with 2–3
-  mechanistic sentences. Hard cap: 4 sentences total.
-- For genes with <10 discoveries: 2–3 mechanistic sentences. Hard cap: 3 sentences.
-- Do not expand beyond the sentence cap regardless of literature size.
+- LENGTH BUDGET: keep the narrative to roughly 1000 characters or fewer —
+  comparable to, and never longer than, a thorough UniProt function comment. This
+  is a ceiling, NOT a target: a well-characterized gene may use it, but a sparsely
+  characterized one must not pad to fill it. Prefer density over length; every
+  sentence must carry a distinct mechanistic claim.
+- For a well-evidenced gene, open with ONE synthesis sentence establishing the
+  gene's broad biological role at the process level (this sentence synthesizes
+  across the evidence and does not require a PMID), then build the mechanistic
+  picture from there.
+- CONFIDENCE GATING: if the timeline contains any High- or Medium-confidence
+  discoveries, build the narrative from THOSE and exclude Low-confidence findings
+  from it — Low findings remain represented in teleology/gaps. Only when the
+  timeline is entirely Low-confidence may Low findings carry the narrative.
 - Cite PMIDs grouped at the end of synthesized claims: "[PMID:111, PMID:222]".
   Every factual mechanistic claim needs at least one PMID. One well-chosen citation
   is better than listing every supporting PMID.
-- The filter is on LANGUAGE, not on claim inclusion. State claims as facts; the
-  citation communicates the source. Never add epistemic hedges.
+- For the claims you DO include (per the confidence gating above), the filter is
+  on LANGUAGE, not further inclusion. State them as facts; the citation
+  communicates the source and its strength. Never add epistemic hedges.
 - BANNED language: "though X awaits confirmation", "remains to be confirmed",
   "requires further study", "is controversial", "has not been independently
   replicated", "may/might/could", "suggested to", "proposed to", "reportedly",
@@ -140,7 +148,7 @@ Rules:
 - Exception: if the timeline itself contains a discovery linking the gene to a named
   Mendelian disease via direct evidence (causative mutation, rescue, family study),
   include ONE declarative sentence stating the disease connection. This counts toward
-  the sentence cap. Do not add prognosis, prevalence, or treatment. Do NOT invent
+  the length budget. Do not add prognosis, prevalence, or treatment. Do NOT invent
   disease links from prior knowledge — require a timeline entry.
 - Do NOT restate metadata already shown elsewhere in the viewer (protein size, kDa,
   localization, DepMap essentiality, interactor lists). These appear in separate

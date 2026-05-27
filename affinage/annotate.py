@@ -55,8 +55,20 @@ EXCLUDE — do not create Discovery entries for:
   - Non-protein products of the same locus: circRNA, lncRNA, antisense
     transcript, or miRNA-host studies (e.g. circ-FAM169A, MYH7B-as1). These are
     NOT the canonical protein and must not enter the protein's discovery set.
+  - Hypotheses, proposals, or speculation the paper does NOT experimentally
+    confirm ("we hypothesized…", "X may regulate…", "suggests a role for…" with
+    no supporting experiment). A proposed-but-untested claim is not a discovery.
+  - Results the paper reports as NEGATIVE or rejects ("X does not bind Y", "no
+    effect on…", "failed to detect"). Never flip a negative result into a
+    positive discovery. If a negative result is itself mechanistically
+    informative, record it explicitly AS negative in the finding text.
 
 Many papers in the corpus will be irrelevant — skip them silently.
+
+EPISTEMIC STATUS: extract only what an experiment ESTABLISHED. Hold apart
+result vs hypothesis vs speculation, and positive vs negative findings. When
+papers CONTRADICT each other, do not average them — prefer the more rigorous or
+replicated result and lower the confidence accordingly.
 
 CLASSIFY EACH PAPER BEFORE EXTRACTING. For every paper, first decide: does it
 describe the canonical protein-coding gene being queried? If it is an alias
@@ -111,7 +123,18 @@ CONFIDENCE — two axes:
     Medium = Tier 1–2 + Weak, OR Tier 3 + Strong
     Low    = Tier 3 + Weak/Moderate, OR Tier 4
 
-  confidence_rationale: one phrase. E.g. "Tier 1 — reconstituted in vitro, replicated"
+  confidence_rationale: one phrase. E.g. "Tier 1 / Strong — reconstituted in vitro, replicated"
+
+  ENFORCEMENT (be strict — the downstream narrative is gated on these levels):
+  - confidence_rationale MUST name BOTH axes — e.g. "Tier 2 / Moderate — reciprocal
+    Co-IP, single lab, two orthogonal methods".
+  - You are reading ABSTRACTS, not full text. Abstracts compress methods, so when
+    the tier is not explicitly stated, assume the LOWER tier — do not infer
+    reconstitution/structure/mutagenesis from a vague phrase. Default to the more
+    conservative confidence whenever in doubt.
+  - High is reserved for genuinely strong evidence (Tier 1–2 with replication OR
+    multiple orthogonal methods in one rigorous study). Never assign High to a
+    single vague or single-method claim.
 
 CITATION RULE:
 - For PMC papers: use the PMID (e.g. "12345678").
