@@ -242,7 +242,8 @@ def mine_timeline(
     model: str = "claude-sonnet-4-6",
     max_tokens: int = 16000,
     api_key: str | None = None,
-) -> tuple[Timeline, dict]:
+    system_prompt: str | None = None,
+) -> tuple[Timeline, dict, str]:
     """
     Stage 1: read paper corpus → Timeline + cost dict.
 
@@ -250,6 +251,8 @@ def mine_timeline(
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
+
+    system = system_prompt or SYSTEM_PROMPT
 
     user_prompt = (
         f"Gene: {gene}\n\n"
@@ -263,7 +266,7 @@ def mine_timeline(
             response = client.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=SYSTEM_PROMPT,
+                system=system,
                 messages=[{"role": "user", "content": user_prompt}],
             )
             break

@@ -374,13 +374,16 @@ def synthesize_narrative(
     model: str = OPUS_MODEL,
     max_tokens: int = 8000,
     api_key: str | None = None,
-) -> tuple[Narrative, dict]:
+    system_prompt: str | None = None,
+) -> tuple[Narrative, dict, str]:
     """Stage 2: Timeline → Narrative + cost dict.
 
     The LLM sees ONLY the Timeline — no prefetch / database context.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
+
+    system = system_prompt or SYSTEM_PROMPT
 
     timeline_json = format_timeline_for_synthesis(timeline)
 
@@ -397,7 +400,7 @@ def synthesize_narrative(
             response = client.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=SYSTEM_PROMPT,
+                system=system,
                 messages=[{"role": "user", "content": user_prompt}],
             )
             break
