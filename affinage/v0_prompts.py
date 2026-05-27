@@ -2,7 +2,15 @@
 before the one-round prompt collapse (e8f54fa). Used ONLY by the cohort ablation
 (scripts/run_cohort_variants.py) so the K-retrieval knockout runs the new corpus
 through the old prompts. Do not edit to "improve" them: their job is to reproduce
-V0 exactly."""
+V0 exactly.
+
+STAGE2_V0 is assembled as _STAGE2_V0_BASE + the live MECHANISM_PROFILE_BLOCK,
+mirroring how synthesize.SYSTEM_PROMPT is built. This is necessary because the
+Task-2 system_prompt= override fully replaces synthesize's SYSTEM_PROMPT at
+runtime — it does NOT re-append the vocab block — so passing the base alone would
+omit the controlled-vocabulary table and not reproduce V0."""
+
+from affinage.synthesize import MECHANISM_PROFILE_BLOCK
 
 # Stage 1 (extraction) system prompt as of a7c4e6e — verbatim.
 STAGE1_V0 = """\
@@ -116,11 +124,9 @@ Return a single JSON object:
 }
 """
 
-# Stage 2 (synthesis) system prompt as of a7c4e6e — verbatim (static base;
-# the dynamic vocab appendix MECHANISM_PROFILE_BLOCK is intentionally omitted
-# since it is a data table injected at runtime from vocab files, not a prompt
-# design choice being ablated).
-STAGE2_V0 = """\
+# Stage 2 (synthesis) system prompt static base as of a7c4e6e — verbatim.
+# STAGE2_V0 below appends MECHANISM_PROFILE_BLOCK to form the full V0 system prompt.
+_STAGE2_V0_BASE = """\
 You are a molecular biology reviewer synthesizing a mechanistic narrative for a gene.
 
 You will receive a discovery timeline (already filtered to direct experimental evidence
@@ -227,3 +233,5 @@ Return a single JSON object:
   }
 }
 """
+
+STAGE2_V0 = _STAGE2_V0_BASE + MECHANISM_PROFILE_BLOCK
