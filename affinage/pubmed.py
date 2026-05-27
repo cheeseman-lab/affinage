@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from ._ncbi import throttle as _ncbi_sleep
+from .alias_filter import safe_query_terms
 
 
 def _ncbi_params(**kw) -> dict:
@@ -141,18 +142,38 @@ _BIO_FILTER = (
 )
 
 
-def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list[str]:
+def build_title_query(
+    gene: str, aliases: list[str], canonical_universe: set[str] | None = None
+) -> str:
+    """Build the [Title] esearch term, dropping aliases that collide with a
+    different canonical HGNC symbol (F2a). canonical_universe=None disables
+    filtering (back-compat)."""
+    if canonical_universe is None:
+        terms = [gene] + aliases[:5]
+    else:
+        terms = safe_query_terms(gene, aliases, canonical_universe)
+    title_parts = [f"{t}[Title]" for t in terms]
+    return f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
+
+
+def search_pubmed(
+    gene: str,
+    aliases: list[str],
+    max_results: int = 200,
+    canonical_universe: set[str] | None = None,
+) -> list[str]:
     """Search PubMed for gene/aliases in title. Returns list of PMIDs.
 
-    Uses [Title] field for precision. Does NOT filter on organism — model
-    organism ortholog studies (yeast Cdc20, Xenopus Plx1, Drosophila polo)
-    are load-bearing mechanism papers. Distinguishing orthologs from
-    cross-kingdom symbol collisions is Stage 1's responsibility.
+    Uses [Title] field for precision; drops aliases colliding with other
+    canonical symbols when `canonical_universe` is provided (F2a).
     Falls back to [Title/Abstract] if fewer than 10 results.
     """
-    terms = [gene] + aliases[:5]
-    title_parts = [f"{t}[Title]" for t in terms]
-    query = f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
+    terms = (
+        safe_query_terms(gene, aliases, canonical_universe)
+        if canonical_universe is not None
+        else [gene] + aliases[:5]
+    )
+    query = build_title_query(gene, aliases, canonical_universe)
 
     logger.info(f"PubMed search: {query}")
 
