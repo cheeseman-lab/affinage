@@ -63,3 +63,30 @@ def test_drop_nonhuman_collisions_drops_plant_titles():
     kept, dropped = drop_nonhuman_collisions(papers)
     assert {p["pmid"] for p in dropped} == {"1", "2"}
     assert {p["pmid"] for p in kept} == {"3", "4"}
+
+
+from affinage.corpus_filter import specificity_rank, catalog_fraction
+
+
+def test_specificity_rank_demotes_high_fanout_and_catalog_titles():
+    papers = [
+        {"pmid": "hi", "title": "A proteome-scale map of the human interactome",
+         "citation_count": 1000, "is_preprint": False},
+        {"pmid": "spec", "title": "GENE acts on substrate X",
+         "citation_count": 40, "is_preprint": False},
+        {"pmid": "mid", "title": "GENE in a small pathway study",
+         "citation_count": 200, "is_preprint": False},
+        {"pmid": "pre", "title": "GENE preprint finding",
+         "citation_count": 0, "is_preprint": True},
+    ]
+    fanout = {"hi": 30, "spec": 2, "mid": 12, "pre": 1}
+    ranked = specificity_rank(papers, fanout)
+    order = [p["pmid"] for p in ranked]
+    assert order[0] == "spec"          # gene-specific (fanout<=5) peer-reviewed -> first
+    assert order[-1] == "pre"          # preprint -> last
+    assert order.index("mid") < order.index("hi")  # catalog-title 'hi' demoted below 'mid'
+
+
+def test_catalog_fraction():
+    papers = [{"pmid": "a"}, {"pmid": "b"}, {"pmid": "c"}, {"pmid": ""}]
+    assert catalog_fraction(papers, {"a", "b"}) == 0.5

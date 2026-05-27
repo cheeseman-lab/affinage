@@ -89,3 +89,58 @@ def drop_catalog_papers(
         pmid = p.get("pmid") or ""
         (dropped if pmid and pmid in denylist else kept).append(p)
     return kept, dropped
+
+
+# Title patterns that mark a paper as a pan-gene catalog even if its DB
+# fan-out is low (e.g. a brand-new catalog not yet widely co-occurring).
+_CATALOG_TITLE_RE = re.compile(
+    r"\b("
+    r"interactome|proteome-scale|proteome scale|"
+    r"full-length cDNA|full length cDNA|"
+    r"atlas of|reference map of|census of|"
+    r"genome-wide (?:map|association)|"
+    r"protein.protein interaction network|"
+    r"phylogenetic-based propagation"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _fanout_tier(fanout: int, title: str) -> int:
+    """0 = gene-specific, 1 = moderate, 2 = catalog-like. A catalog-pattern
+    title forces tier >= 1 regardless of fan-out."""
+    if fanout <= 5:
+        tier = 0
+    elif fanout <= 20:
+        tier = 1
+    else:
+        tier = 2
+    if _CATALOG_TITLE_RE.search(title or ""):
+        tier = max(tier, 1)
+    return tier
+
+
+def specificity_rank(papers: list[dict], fanout: dict[str, int]) -> list[dict]:
+    """Rank by gene-specificity, NOT raw citations:
+       1. peer-reviewed before preprint
+       2. ascending fan-out tier (gene-specific first; catalogs sink)
+       3. citation count as the within-tier tiebreak
+    """
+    def key(p: dict):
+        pmid = p.get("pmid") or ""
+        fo = fanout.get(pmid, 1)
+        return (
+            0 if not p.get("is_preprint") else 1,
+            _fanout_tier(fo, p.get("title", "")),
+            -p.get("citation_count", 0),
+        )
+
+    return sorted(papers, key=key)
+
+
+def catalog_fraction(papers: list[dict], denylist: set[str]) -> float:
+    """Fraction of papers whose PMID is in the catalog denylist."""
+    if not papers:
+        return 0.0
+    n = sum(1 for p in papers if (p.get("pmid") or "") in denylist)
+    return n / len(papers)
