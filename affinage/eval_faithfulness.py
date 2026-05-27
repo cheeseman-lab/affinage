@@ -32,7 +32,8 @@ UNSUPPORTED = "unsupported"  # abstract neither supports nor contradicts (overre
 CONTRADICTED = "contradicted"  # abstract states the opposite (negation flip)
 # Verdicts assigned deterministically, before any judge call:
 UNCITED = "uncited"  # claim carries no PMID (e.g. the opening synthesis sentence)
-ABSTRACT_MISSING = "abstract_missing"  # claim cites a PMID absent from the gene's corpus
+CONFABULATED = "confabulated"  # claim cites only PMIDs NEVER shown to the model -> memorization
+ABSTRACT_MISSING = "abstract_missing"  # cited PMID was shown but had no parseable abstract (benign)
 
 
 @dataclass
@@ -59,6 +60,13 @@ def parse_corpus_abstracts(corpus: str) -> dict[str, str]:
         if pmid_m and abs_m:
             out[pmid_m.group(1)] = abs_m.group(1).strip()
     return out
+
+
+def corpus_pmids(corpus: str) -> set[str]:
+    """Every PMID the model was SHOWN — abstract or not (format_corpus prints a
+    `PMID:` line for each paper). Used to separate confabulated citations (PMID
+    never shown) from abstract-less papers (shown, but no text to score)."""
+    return set(re.findall(r"\bPMID:\s*(\d+)", corpus))
 
 
 def split_claims(narrative: str) -> list[Claim]:
@@ -120,20 +128,26 @@ def score_claims(
     without the judge; cited claims with available abstracts are sent to `judge`
     (left as None to do a dry decomposition pass with verdict=None)."""
     abstracts = parse_corpus_abstracts(corpus)
+    shown = corpus_pmids(corpus)
     results: list[dict] = []
     for c in split_claims(narrative):
         if not c.pmids:
             results.append({"claim": c.text, "pmids": [], "verdict": UNCITED})
             continue
         cited = [abstracts[p] for p in c.pmids if p in abstracts]
-        if not cited:
+        if cited:
+            if judge is None:
+                results.append({"claim": c.text, "pmids": c.pmids, "verdict": None})
+            else:
+                v = judge.judge(c.text, cited)
+                results.append({"claim": c.text, "pmids": c.pmids, **v})
+        elif any(p in shown for p in c.pmids):
+            # cited PMID(s) were shown to the model but carried no parseable
+            # abstract — benign, just unjudgeable.
             results.append({"claim": c.text, "pmids": c.pmids, "verdict": ABSTRACT_MISSING})
-            continue
-        if judge is None:
-            results.append({"claim": c.text, "pmids": c.pmids, "verdict": None})
         else:
-            v = judge.judge(c.text, cited)
-            results.append({"claim": c.text, "pmids": c.pmids, **v})
+            # none of the cited PMIDs were ever in the corpus — memorization.
+            results.append({"claim": c.text, "pmids": c.pmids, "verdict": CONFABULATED})
     return results
 
 

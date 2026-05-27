@@ -25,10 +25,12 @@ from pathlib import Path
 from affinage.db import DB_PATH
 from affinage.eval_faithfulness import (
     ABSTRACT_MISSING,
+    CONFABULATED,
     CONTRADICTED,
     FAITHFUL,
     UNCITED,
     UNSUPPORTED,
+    corpus_pmids,
     load_corpus,
     parse_corpus_abstracts,
     split_claims,
@@ -99,27 +101,31 @@ def main() -> None:
         sys.exit("empty cohort")
 
     # Build judgeable (gene, claim, abstract) triples; tally deterministic verdicts.
-    det = {UNCITED: 0, ABSTRACT_MISSING: 0}
+    det = {UNCITED: 0, ABSTRACT_MISSING: 0, CONFABULATED: 0}
     g_list, claims, abstracts_ref = [], [], []
     for gene, narrative in cohort:
         corpus = load_corpus(gene)
         if not corpus:
             continue
         abstracts = parse_corpus_abstracts(corpus)
+        shown = corpus_pmids(corpus)
         for c in split_claims(narrative):
             if not c.pmids:
                 det[UNCITED] += 1
                 continue
             cited = [abstracts[p] for p in c.pmids if p in abstracts]
-            if not cited:
-                det[ABSTRACT_MISSING] += 1
-                continue
-            g_list.append(gene)
-            claims.append(c.text)
-            abstracts_ref.append("\n\n".join(cited))
+            if cited:
+                g_list.append(gene)
+                claims.append(c.text)
+                abstracts_ref.append("\n\n".join(cited))
+            elif any(p in shown for p in c.pmids):
+                det[ABSTRACT_MISSING] += 1  # shown, no parseable abstract (benign)
+            else:
+                det[CONFABULATED] += 1  # cited a PMID never in the corpus (memorization)
     print(
         f"cohort {len(cohort)} genes | judgeable claims: {len(claims)} | "
-        f"uncited: {det[UNCITED]} | abstract_missing: {det[ABSTRACT_MISSING]}"
+        f"uncited: {det[UNCITED]} | abstract_missing: {det[ABSTRACT_MISSING]} | "
+        f"confabulated: {det[CONFABULATED]}"
     )
 
     from prometheus_eval import PrometheusEval

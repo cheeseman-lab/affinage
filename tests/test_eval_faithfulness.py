@@ -1,16 +1,18 @@
 from affinage.eval_faithfulness import (
     ABSTRACT_MISSING,
+    CONFABULATED,
     FAITHFUL,
     UNCITED,
     UNSUPPORTED,
     aggregate,
+    corpus_pmids,
     parse_corpus_abstracts,
     score_claims,
     split_claims,
 )
 
 CORPUS = """RETRIEVED PAPERS FOR GENE:
-Total: 2 papers
+Total: 3 papers
 
 [1] First paper title (2018) — 42 citations
     Authors: Smith J
@@ -21,13 +23,22 @@ Total: 2 papers
     Authors: Doe A
     Source: bioRxiv | ID:bio_abc
     Abstract: A preprint with no PMID.
+
+[3] Third paper, no abstract on record (2019) — 5 citations
+    Authors: Roe B
+    Source: Gene | PMID:222
 """
 
 
 def test_parse_corpus_abstracts_keys_by_pmid():
     abstracts = parse_corpus_abstracts(CORPUS)
-    assert set(abstracts) == {"111"}  # the ID:-only preprint block is skipped
+    assert set(abstracts) == {"111"}  # ID:-only preprint and abstract-less PMID:222 are skipped
     assert "binds substrate X" in abstracts["111"]
+
+
+def test_corpus_pmids_includes_abstract_less_papers():
+    # every PMID the model was SHOWN, regardless of abstract (222 has no abstract)
+    assert corpus_pmids(CORPUS) == {"111", "222"}
 
 
 def test_split_claims_extracts_pmids_and_strips_tags():
@@ -46,14 +57,18 @@ def test_split_claims_uncited_sentence_has_no_pmids():
 
 
 def test_score_claims_deterministic_verdicts():
-    # claim 1 cites 111 (present) -> goes to judge; claim 2 cites 999 (missing);
-    # claim 3 is uncited.
-    nar = "GENE binds X [PMID:111]. GENE does Z [PMID:999]. GENE matters broadly."
+    # 111: shown w/ abstract -> judgeable; 999: never shown -> CONFABULATED;
+    # 222: shown but no abstract -> ABSTRACT_MISSING; last: uncited.
+    nar = (
+        "GENE binds X [PMID:111]. GENE does Z [PMID:999]. "
+        "GENE per ref [PMID:222]. GENE matters broadly."
+    )
     results = score_claims(nar, CORPUS, judge=None)
     verdicts = [r["verdict"] for r in results]
     assert verdicts[0] is None  # judge=None -> dry pass, reached the judge slot
-    assert verdicts[1] == ABSTRACT_MISSING
-    assert verdicts[2] == UNCITED
+    assert verdicts[1] == CONFABULATED  # 999 was never in the corpus -> memorization
+    assert verdicts[2] == ABSTRACT_MISSING  # 222 shown, just no parseable abstract
+    assert verdicts[3] == UNCITED
 
 
 class _MockJudge:
