@@ -26,6 +26,11 @@ works, without asserting anything unsupported?
 Judge on substance, NOT style or length. A shorter answer is not worse; a longer
 answer is not better.
 
+Judge MECHANISM ONLY — molecular and cellular function. Do NOT reward or penalize
+clinical/disease-association content, prevalence, prognosis, or therapeutic
+relevance; that is out of scope for this comparison. If one response spends text
+on disease while the other describes mechanism, that does not make it better.
+
 Reward:
   - Factual accuracy: claims that are correct for this specific gene.
   - Mechanistic specificity: named substrates, binding partners, complexes,
