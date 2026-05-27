@@ -31,8 +31,10 @@ dev = [
 # GPU/CUDA-specific — install into a SEPARATE env (see scripts/setup_eval_env.sh),
 # NOT the pipeline `affinage` env.
 eval = [
-    "vllm>=0.6.0",
-    "prometheus-eval>=0.1.0",
+    # pinned to the tested versions for reproducible judge numbers (vllm is
+    # CUDA-sensitive — loosen the pin only if the target node's CUDA differs).
+    "vllm==0.21.0",
+    "prometheus-eval==0.1.20",
     "huggingface-hub>=0.24.0",
 ]
 
