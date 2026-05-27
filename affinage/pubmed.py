@@ -147,17 +147,24 @@ _BIO_FILTER = (
 )
 
 
+def query_terms(
+    gene: str, aliases: list[str], canonical_universe: set[str] | None = None
+) -> list[str]:
+    """The single source of truth for which terms a gene's search uses.
+    Drops aliases colliding with a different canonical symbol (F2a) when
+    `canonical_universe` is provided; otherwise the back-compat [gene]+aliases[:5].
+    Both the [Title] query and the [Title/Abstract] fallback derive from this
+    so they cannot diverge."""
+    if canonical_universe is None:
+        return [gene] + aliases[:5]
+    return safe_query_terms(gene, aliases, canonical_universe)
+
+
 def build_title_query(
     gene: str, aliases: list[str], canonical_universe: set[str] | None = None
 ) -> str:
-    """Build the [Title] esearch term, dropping aliases that collide with a
-    different canonical HGNC symbol (F2a). canonical_universe=None disables
-    filtering (back-compat)."""
-    if canonical_universe is None:
-        terms = [gene] + aliases[:5]
-    else:
-        terms = safe_query_terms(gene, aliases, canonical_universe)
-    title_parts = [f"{t}[Title]" for t in terms]
+    """Build the [Title] esearch term from `query_terms` (F2a-aware)."""
+    title_parts = [f"{t}[Title]" for t in query_terms(gene, aliases, canonical_universe)]
     return f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
 
 
@@ -173,11 +180,7 @@ def search_pubmed(
     canonical symbols when `canonical_universe` is provided (F2a).
     Falls back to [Title/Abstract] if fewer than 10 results.
     """
-    terms = (
-        safe_query_terms(gene, aliases, canonical_universe)
-        if canonical_universe is not None
-        else [gene] + aliases[:5]
-    )
+    terms = query_terms(gene, aliases, canonical_universe)
     query = build_title_query(gene, aliases, canonical_universe)
 
     logger.info(f"PubMed search: {query}")
@@ -524,7 +527,10 @@ def fetch_papers_pubmed(
         p["source_track"] = "pubmed_title"
 
     if include_biorxiv:
-        biorxiv_papers = search_biorxiv(gene, aliases)
+        # Apply the same F2a alias filter to the preprint search so colliding
+        # aliases can't re-introduce off-target papers via bioRxiv.
+        bio_aliases = query_terms(gene, aliases, canonical_universe)[1:]
+        biorxiv_papers = search_biorxiv(gene, bio_aliases)
         pubmed_titles = {p.get("title", "").lower().strip().rstrip(".") for p in papers}
         for bp in biorxiv_papers:
             bp_title = bp.get("title", "").lower().strip().rstrip(".")

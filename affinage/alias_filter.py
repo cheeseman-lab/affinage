@@ -22,6 +22,7 @@ def safe_query_terms(
     """Return [gene] + safe aliases (up to max_aliases), dropping any alias
     that is itself a canonical symbol for a different gene."""
     gene_u = gene.upper()
+    universe_u = {c.upper() for c in canonical_universe}  # built once, not per alias
     out = [gene]
     for a in aliases:
         if len(out) - 1 >= max_aliases:
@@ -29,7 +30,7 @@ def safe_query_terms(
         if not a or a.upper() == gene_u:
             continue
         # Collision risk: alias is a canonical symbol for some *other* gene.
-        if a.upper() in {c.upper() for c in canonical_universe} and a.upper() != gene_u:
+        if a.upper() in universe_u and a.upper() != gene_u:
             continue
         out.append(a)
     return out

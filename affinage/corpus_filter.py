@@ -11,8 +11,10 @@ corpus itself (fan-out), never borrowed from human curation.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 from .db import DB_PATH
@@ -20,10 +22,16 @@ from .db import DB_PATH
 CATALOG_FANOUT_THRESHOLD = 50  # PMIDs in > this many gene corpora are pan-gene catalogs
 
 
-def _ro(db_path: Path) -> sqlite3.Connection:
+@contextlib.contextmanager
+def _ro(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """Read-only connection that is always closed (sqlite3's own context
+    manager commits but does not close, leaking a handle per call)."""
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
-    return con
+    try:
+        yield con
+    finally:
+        con.close()
 
 
 def load_fanout_map(db_path: Path = DB_PATH) -> dict[str, int]:
@@ -53,14 +61,19 @@ def build_catalog_denylist(
         }
 
 
-# Plant / microbial collision markers. Deliberately NARROW: metazoan model
-# organisms (yeast, fly, worm, fish, frog, mouse) are load-bearing ortholog
-# sources and must NOT be filtered here. Only plant/cereal and storage-protein
-# tokens, which are the observed cross-kingdom symbol collisions (e.g. GRID1's
-# GluD1 alias pulling rice/wheat glutelin genes).
+# Plant / microbial collision markers. Deliberately NARROW and PRECISION-FIRST:
+# only tokens with no mammalian-biology usage. Metazoan model organisms (yeast,
+# fly, worm, fish, frog, mouse) are load-bearing ortholog sources and must NOT
+# be filtered. Bare crop words (rice, wheat, maize, barley, cereal) are also
+# EXCLUDED because they appear in mammalian contexts — "wheat germ agglutinin"
+# (a Golgi/nuclear-pore marker), "rice bran extract", "cereal"/gluten in celiac
+# papers — which we must not drop. We keep only botanical genus names and
+# cereal storage-protein terms; the LLM Stage-1 cross-kingdom rule catches the
+# rest (e.g. GRID1's GluD1 alias pulling rice glutelin papers — caught by
+# "glutelin"/"endosperm", not by the bare word "rice").
 _NONHUMAN_COLLISION_RE = re.compile(
     r"\b("
-    r"rice|wheat|maize|barley|sorghum|cereal|endosperm|glutelin|gliadin|"
+    r"glutelin|glutenin|gliadin|prolamin|endosperm|"
     r"Arabidopsis|Oryza|Triticum|Zea\s+mays|Hordeum|"
     r"chloroplast|photosynth\w*"
     r")\b",
@@ -99,7 +112,7 @@ _CATALOG_TITLE_RE = re.compile(
     r"full-length cDNA|full length cDNA|"
     r"atlas of|reference map of|census of|"
     r"genome-wide (?:map|association)|"
-    r"protein.protein interaction network|"
+    r"protein[-\s]protein interaction network|"
     r"phylogenetic-based propagation"
     r")\b",
     re.IGNORECASE,
@@ -152,7 +165,8 @@ def papers_from_db(gene: str, db_path: Path = DB_PATH) -> list[dict]:
     with _ro(db_path) as con:
         rows = con.execute(
             "SELECT pmid, title, journal, year, citations, is_preprint "
-            "FROM gene_corpus_paper WHERE gene = ?",
+            "FROM gene_corpus_paper WHERE gene = ? "
+            "ORDER BY citations DESC, pmid",  # deterministic order → stable specificity_rank ties
             (gene.upper(),),
         ).fetchall()
     return [

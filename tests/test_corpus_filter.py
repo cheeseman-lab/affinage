@@ -60,10 +60,28 @@ def test_drop_nonhuman_collisions_drops_plant_titles():
         {"pmid": "3", "title": "GRID1 delta glutamate receptor in cerebellar synapses"},
         {"pmid": "4", "title": "Yeast Cdc20 activates the APC/C"},  # metazoan ortholog -> KEEP
         {"pmid": "5", "title": "Regulation of photosynthesis in C4 leaves"},  # prefix-match
+        # bare crop words in mammalian contexts must NOT be dropped:
+        {"pmid": "6", "title": "Wheat germ agglutinin labeling of GENE in the Golgi"},
+        {"pmid": "7", "title": "Cereal gluten sensitivity and GENE in celiac disease"},
     ]
     kept, dropped = drop_nonhuman_collisions(papers)
     assert {p["pmid"] for p in dropped} == {"1", "2", "5"}
-    assert {p["pmid"] for p in kept} == {"3", "4"}
+    assert {p["pmid"] for p in kept} == {"3", "4", "6", "7"}
+
+
+def test_specificity_rank_catalog_title_sinks_low_fanout_paper():
+    # A low-fanout (tier-0 by fan-out) paper with a catalog title must be
+    # demoted to tier 1, below a genuinely gene-specific low-fanout paper —
+    # exercises the _CATALOG_TITLE_RE path independent of fan-out.
+    papers = [
+        {"pmid": "cat", "title": "An atlas of GENE-family interactions",
+         "citation_count": 900, "is_preprint": False},
+        {"pmid": "spec", "title": "GENE binds substrate X via its kinase domain",
+         "citation_count": 20, "is_preprint": False},
+    ]
+    fanout = {"cat": 2, "spec": 2}  # both tier-0 by fan-out; only the title differs
+    order = [p["pmid"] for p in specificity_rank(papers, fanout)]
+    assert order == ["spec", "cat"]  # catalog title sinks despite higher citations + low fan-out
 
 
 def test_specificity_rank_demotes_high_fanout_and_catalog_titles():

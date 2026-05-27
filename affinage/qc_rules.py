@@ -155,13 +155,17 @@ def contamination_signal(
 
     gene2pubmed is human-curated; we use it only to detect that a [Title]
     corpus is suspiciously disjoint from what curators indexed. We never
-    swap in, rank by, or filter to it. Returns {g2p_overlap, disjoint}.
+    swap in, rank by, or filter to it. Returns {g2p_overlap, disjoint},
+    where g2p_overlap is None when there is no usable signal (so callers
+    aggregating overlap are not corrupted by a sentinel value).
     """
     g2p = {str(p) for p in g2p_pmids}
-    if len(g2p) < min_g2p:
-        return {"g2p_overlap": 1.0, "disjoint": False}
     corpus = {str(p) for p in corpus_pmids}
-    overlap = (len(corpus & g2p) / len(g2p)) if g2p else 0.0
+    # No usable signal: too few curated PMIDs, or an empty corpus to compare.
+    # Mirror R3, which skips both cases rather than flagging them.
+    if len(g2p) < min_g2p or not corpus:
+        return {"g2p_overlap": None, "disjoint": False}
+    overlap = len(corpus & g2p) / len(g2p)
     return {"g2p_overlap": overlap, "disjoint": overlap < overlap_frac}
 
 

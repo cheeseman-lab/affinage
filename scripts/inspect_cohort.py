@@ -60,19 +60,21 @@ def main() -> None:
     fh = open(args.csv, "w", newline="") if args.csv else sys.stdout
     try:
         out = csv.writer(fh)
+        # Note: a "catalog_frac_after" column would be tautologically 0 — F1
+        # removes every denylist PMID — so we report the removed fraction instead.
         out.writerow(
             ["gene", "input", "dropped_catalog", "dropped_plant", "kept",
-             "catalog_frac_before", "catalog_frac_after"]
+             "catalog_frac_before", "removed_frac"]
         )
         for gene in genes:
             papers = papers_from_db(gene, args.db)
             before = catalog_fraction(papers, deny)
             kept, dcat = drop_catalog_papers(papers, deny)
             kept, dplant = drop_nonhuman_collisions(kept)
-            after = catalog_fraction(kept, deny)
+            removed = (len(dcat) + len(dplant)) / len(papers) if papers else 0.0
             out.writerow(
                 [gene, len(papers), len(dcat), len(dplant), len(kept),
-                 f"{before:.3f}", f"{after:.3f}"]
+                 f"{before:.3f}", f"{removed:.3f}"]
             )
     finally:
         if fh is not sys.stdout:
