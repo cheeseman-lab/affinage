@@ -11,7 +11,8 @@ Four signals, all gene-intrinsic or text-only:
     reference DB because variant DBs lack those tables.
   - refusal_rate     — fraction of narratives that are refusal placeholders.
   - discovery_recovery — of genes V0 refused, fraction the candidate answers.
-  - catalog_fraction — mean pan-gene-catalog contamination of the V0 corpus.
+  - catalog_fraction_v0 — mean pan-gene-catalog contamination of the V0 corpus
+    (``catalog_fraction_mean`` function; key ``catalog_fraction_v0`` in compare()).
 """
 
 from __future__ import annotations
@@ -30,7 +31,13 @@ from .corpus_filter import (
     papers_from_db,
 )
 
-REFUSAL_MARK = "nsufficient"  # matches "Insufficient on-target evidence." case-insensitively
+# "nsufficient" catches "Insufficient on-target evidence." — synthesize.py's
+# canonical refusal string and the same selector build_cohort.py uses (so the
+# cohort probes and these metrics stay consistent). NOTE: synthesize.py's other,
+# rare refusal "Parse failed — see logs" is NOT matched here; it is too infrequent
+# to move cohort statistics, and the audit-flag path catches refusals via R8's
+# separate regex. Keep this substring aligned with build_cohort.py if it changes.
+REFUSAL_MARK = "nsufficient"
 
 
 @contextlib.contextmanager
