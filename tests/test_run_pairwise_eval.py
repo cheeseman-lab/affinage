@@ -15,7 +15,7 @@ from pathlib import Path
 
 _LONG_NARRATIVE = "A" * 110  # length > 100 — passes the filter
 _REFUSAL = "Insufficient on-target evidence to annotate."  # matches _REFUSAL regex
-_V0_NARRATIVE = "V0 text — describes mechanism in detail." + " x" * 40  # > 100 chars
+_BASELINE_NARRATIVE = "Baseline text — describes mechanism in detail." + " x" * 40  # > 100 chars
 
 
 def _make_candidate_db(tmp_path: Path, genes: dict[str, str]) -> Path:
@@ -93,24 +93,24 @@ def test_load_cohort_uniprot_mode_uses_reference_db_for_uniprot(tmp_path):
     assert opponent == uniprot_text
 
 
-def test_load_cohort_v0_mode_pairs_candidate_against_v0_narrative(tmp_path):
-    """v0 mode: candidate narrative from candidate DB, opponent from
+def test_load_cohort_baseline_mode_pairs_candidate_against_baseline_narrative(tmp_path):
+    """baseline mode: candidate narrative from candidate DB, opponent from
     reference DB's gene_mechanistic_narrative."""
-    candidate_db = _make_candidate_db(tmp_path, {"TP53": "v2 text " + "x" * 100})
-    reference_db = _make_reference_db(tmp_path, narratives={"TP53": _V0_NARRATIVE})
+    candidate_db = _make_candidate_db(tmp_path, {"TP53": "candidate text " + "x" * 100})
+    reference_db = _make_reference_db(tmp_path, narratives={"TP53": _BASELINE_NARRATIVE})
 
     rpe = _import()
-    cohort = rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+    cohort = rpe.load_cohort(candidate_db, "baseline", reference_db, None, 0)
 
     assert len(cohort) == 1
     gene, candidate, opponent = cohort[0]
     assert gene == "TP53"
-    assert "v2 text" in candidate
-    assert opponent == _V0_NARRATIVE
+    assert "candidate text" in candidate
+    assert opponent == _BASELINE_NARRATIVE
 
 
-def test_load_cohort_v0_mode_excludes_v0_refusals(tmp_path):
-    """v0 mode: genes whose V0 narrative is a refusal are excluded (no
+def test_load_cohort_baseline_mode_excludes_baseline_refusals(tmp_path):
+    """baseline mode: genes whose baseline narrative is a refusal are excluded (no
     meaningful pair to compare against)."""
     candidate_db = _make_candidate_db(
         tmp_path, {"X": _LONG_NARRATIVE, "Y": _LONG_NARRATIVE}
@@ -118,13 +118,13 @@ def test_load_cohort_v0_mode_excludes_v0_refusals(tmp_path):
     reference_db = _make_reference_db(
         tmp_path,
         narratives={
-            "X": _REFUSAL,  # V0 refusal — should be excluded
-            "Y": _V0_NARRATIVE,  # real V0 narrative — should be included
+            "X": _REFUSAL,            # baseline refusal — should be excluded
+            "Y": _BASELINE_NARRATIVE,  # real baseline narrative — should be included
         },
     )
 
     rpe = _import()
-    cohort = rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+    cohort = rpe.load_cohort(candidate_db, "baseline", reference_db, None, 0)
 
     genes = [g for g, _, _ in cohort]
     assert "X" not in genes
@@ -156,7 +156,7 @@ def test_load_cohort_uniprot_mode_default_invocation_single_db(tmp_path):
     gene_mechanistic_narrative and gene_uniprot, the result is the same as
     the old single-DB JOIN.
     """
-    db = tmp_path / "v0.db"
+    db = tmp_path / "affinage.db"
     con = sqlite3.connect(str(db))
     con.execute(
         "CREATE TABLE gene_mechanistic_narrative "
@@ -201,7 +201,7 @@ def test_load_cohort_missing_uniprot_table_exits_with_hint(tmp_path):
     candidate_db = _make_candidate_db(tmp_path, {"TP53": _LONG_NARRATIVE})
     # reference DB has only gene_mechanistic_narrative — no gene_uniprot
     reference_db = _make_reference_db(
-        tmp_path, narratives={"TP53": _V0_NARRATIVE}, suffix="ref_no_uniprot"
+        tmp_path, narratives={"TP53": _BASELINE_NARRATIVE}, suffix="ref_no_uniprot"
     )
 
     rpe = _import()
@@ -213,8 +213,8 @@ def test_load_cohort_missing_uniprot_table_exits_with_hint(tmp_path):
     assert "--reference-db" in str(exc_info.value.code)
 
 
-def test_load_cohort_missing_narrative_table_v0_mode_exits_with_hint(tmp_path):
-    """v0 mode: reference DB without gene_mechanistic_narrative raises SystemExit
+def test_load_cohort_missing_narrative_table_baseline_mode_exits_with_hint(tmp_path):
+    """baseline mode: reference DB without gene_mechanistic_narrative raises SystemExit
     with a --reference-db hint."""
     candidate_db = _make_candidate_db(tmp_path, {"TP53": _LONG_NARRATIVE})
     # reference DB has only gene_uniprot — no gene_mechanistic_narrative
@@ -226,6 +226,6 @@ def test_load_cohort_missing_narrative_table_v0_mode_exits_with_hint(tmp_path):
     import pytest
 
     with pytest.raises(SystemExit) as exc_info:
-        rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+        rpe.load_cohort(candidate_db, "baseline", reference_db, None, 0)
 
     assert "--reference-db" in str(exc_info.value.code)

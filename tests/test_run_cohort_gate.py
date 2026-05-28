@@ -17,7 +17,7 @@ _COHORT_PATH = Path("results/cohort/cohort.txt")
 
 _ONE_ROW = [
     (
-        "v2_full",
+        "candidate",
         {
             "n_genes": 100,
             "audit_flags": {
@@ -41,7 +41,7 @@ _PAIR_UNIPROT = {
     "counts": {"win": 36, "loss": 14, "tie": 0},
 }
 
-_PAIR_V0 = {
+_PAIR_BASELINE = {
     "affinage_win_rate_over_decided": 0.61,
     "counts": {"win": 31, "loss": 19, "tie": 0},
 }
@@ -63,19 +63,19 @@ def _import():
 # ---------------------------------------------------------------------------
 
 
-def test_build_report_has_variant_row():
-    """Deterministic table row contains formatted percentages for v2_full."""
+def test_build_report_has_candidate_row():
+    """Deterministic table row contains formatted percentages for the candidate."""
     rcg = _import()
     md = rcg.build_report(
         _ONE_ROW,
         _FAITH,
         _PAIR_UNIPROT,
-        _PAIR_V0,
+        _PAIR_BASELINE,
         reference=_REFERENCE,
         cohort_path=_COHORT_PATH,
     )
 
-    assert "v2_full" in md
+    assert "candidate" in md
     # n_genes
     assert "100" in md
     # audit flagged/n
@@ -99,7 +99,7 @@ def test_build_report_faithfulness_present():
         _ONE_ROW,
         _FAITH,
         _PAIR_UNIPROT,
-        _PAIR_V0,
+        _PAIR_BASELINE,
         reference=_REFERENCE,
         cohort_path=_COHORT_PATH,
     )
@@ -144,7 +144,7 @@ def test_build_report_pairwise_uniprot_present():
         _ONE_ROW,
         _FAITH,
         _PAIR_UNIPROT,
-        _PAIR_V0,
+        _PAIR_BASELINE,
         reference=_REFERENCE,
         cohort_path=_COHORT_PATH,
     )
@@ -153,14 +153,14 @@ def test_build_report_pairwise_uniprot_present():
     assert "0.72" in md
 
 
-def test_build_report_pairwise_v0_present():
-    """Pairwise vs V0 line appears when pair_v0 is provided."""
+def test_build_report_pairwise_baseline_present():
+    """Pairwise vs baseline line appears when pair_baseline is provided."""
     rcg = _import()
     md = rcg.build_report(
         _ONE_ROW,
         _FAITH,
         _PAIR_UNIPROT,
-        _PAIR_V0,
+        _PAIR_BASELINE,
         reference=_REFERENCE,
         cohort_path=_COHORT_PATH,
     )
@@ -181,7 +181,7 @@ def test_build_report_pairwise_na_when_key_missing():
     )
 
     assert "Pairwise vs UniProt: N/A" in md
-    assert "Pairwise vs V0: N/A" in md
+    assert "Pairwise vs baseline: N/A" in md
     assert "None" not in md
 
 
@@ -204,7 +204,7 @@ def test_build_report_gate_checklist_present():
         _ONE_ROW,
         _FAITH,
         _PAIR_UNIPROT,
-        _PAIR_V0,
+        _PAIR_BASELINE,
         reference=_REFERENCE,
         cohort_path=_COHORT_PATH,
     )
@@ -223,7 +223,7 @@ def test_build_report_gate_checklist_present():
 
 
 def test_build_report_empty_rows_no_crash():
-    """With rows=[], faith=None, pair_uniprot=None, pair_v0=None, build_report
+    """With rows=[], faith=None, pair_uniprot=None, pair_baseline=None, build_report
     returns a valid markdown string with header + empty table + pending."""
     rcg = _import()
     md = rcg.build_report(
@@ -249,12 +249,12 @@ def test_build_report_empty_rows_no_crash():
 
 
 def test_main_writes_gate_report(tmp_path, monkeypatch):
-    """main() writes GATE_REPORT.md even when no variant DBs or judge JSONs exist."""
+    """main() writes GATE_REPORT.md even when candidate DB or judge JSONs don't exist."""
     import scripts.run_cohort_gate as rcg
 
     monkeypatch.setattr(rcg, "OUT_DIR", tmp_path)
     monkeypatch.setattr(rcg, "REFERENCE", tmp_path / "affinage.db")
-    # VARIANTS still has three names; none of those DBs exist -> all skipped
+    monkeypatch.setattr(rcg, "CANDIDATE_DB", tmp_path / "100_gene.db")
 
     rcg.main()
 

@@ -1,5 +1,6 @@
-"""Assemble the cohort gate report: deterministic compare() for each variant vs
-V0, plus the Prometheus faithfulness/pairwise numbers on v2_full (if present).
+"""Assemble the cohort gate report: deterministic compare() for the candidate
+pipeline run (results/100_gene.db) vs the reference DB, plus Prometheus
+faithfulness/pairwise numbers if present.
 Writes results/cohort/GATE_REPORT.md for review before the genome rerun.
 
     python scripts/run_cohort_gate.py
@@ -14,7 +15,7 @@ from affinage.eval_compare import compare
 
 OUT_DIR = Path("results/cohort")
 REFERENCE = Path("results/affinage.db")
-VARIANTS = ["k_retrieval", "k_prompt", "v2_full"]
+CANDIDATE_DB = Path("results/100_gene.db")
 
 
 def _load_json(p: Path) -> dict | None:
@@ -25,7 +26,7 @@ def build_report(
     rows: list[tuple[str, dict]],
     faith: dict | None,
     pair_uniprot: dict | None,
-    pair_v0: dict | None,
+    pair_baseline: dict | None,
     *,
     reference: Path,
     cohort_path: Path,
@@ -33,19 +34,19 @@ def build_report(
     """Pure report builder — no I/O. Returns a markdown string.
 
     Args:
-        rows: list of (variant_name, compare_dict) from compare().
+        rows: list of (name, compare_dict) from compare().
         faith: faithfulness judge JSON dict, or None if not yet produced.
         pair_uniprot: pairwise-vs-UniProt judge JSON dict, or None.
-        pair_v0: pairwise-vs-V0 judge JSON dict, or None.
-        reference: path to the V0 reference DB (header text only).
+        pair_baseline: pairwise-vs-baseline judge JSON dict, or None.
+        reference: path to the reference DB (header text only).
         cohort_path: path to the cohort gene list (header text only).
     """
     lines = [
         "# Cohort Gate Report",
         "",
-        f"Reference (V0): `{reference}` · cohort: `{cohort_path}`",
+        f"Reference: `{reference}` · cohort: `{cohort_path}`",
         "",
-        "## Deterministic comparison (per variant vs V0)",
+        "## Deterministic comparison (candidate vs reference)",
         "",
         "| Variant | n | audit-flag rate | refusal (cand) | refusal (V0 same) "
         "| discovery-recovery | catalog-frac V0 |",
@@ -59,7 +60,7 @@ def build_report(
             f"{c['discovery_recovery']:.1%} | {c['catalog_fraction_v0']:.1%} |"
         )
 
-    lines += ["", "## Prometheus (v2_full)", ""]
+    lines += ["", "## Prometheus", ""]
     lines.append(
         f"- Faithfulness: {faith.get('faithfulness_rate', 'N/A') if faith else 'pending'}"
     )
@@ -69,20 +70,21 @@ def build_report(
             f"{pair_uniprot.get('affinage_win_rate_over_decided', 'N/A')} "
             f"(counts {pair_uniprot.get('counts', 'N/A')})"
         )
-    if pair_v0:
+    if pair_baseline:
         lines.append(
-            f"- Pairwise vs V0: {pair_v0.get('affinage_win_rate_over_decided', 'N/A')} "
-            f"(counts {pair_v0.get('counts', 'N/A')})"
+            f"- Pairwise vs baseline: "
+            f"{pair_baseline.get('affinage_win_rate_over_decided', 'N/A')} "
+            f"(counts {pair_baseline.get('counts', 'N/A')})"
         )
 
     lines += [
         "",
         "## Gate (review, not auto-enforced)",
         "",
-        "- [ ] audit-flag rate ≈ 0 on v2_full failure slices",
+        "- [ ] audit-flag rate ≈ 0 on failure slices",
         "- [ ] discovery-recovery ≥ 70% (zero-discovery)",
-        "- [ ] over-refusal → 0 on probes (ATR not refused in v2_full)",
-        "- [ ] v2_full pairwise non-inferior to UniProt AND ≥ V0",
+        "- [ ] over-refusal → 0 on probes (ATR not refused)",
+        "- [ ] pairwise non-inferior to UniProt AND ≥ baseline",
         "- [ ] faithfulness ≥ 90% faithful/cited",
         "- [ ] clean-control regression ≤ 1 gene",
     ]
@@ -94,20 +96,18 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     rows = []
-    for name in VARIANTS:
-        db = OUT_DIR / f"{name}.db"
-        if db.exists():
-            rows.append((name, compare(db, REFERENCE)))
+    if CANDIDATE_DB.exists():
+        rows.append(("candidate", compare(CANDIDATE_DB, REFERENCE)))
 
-    faith = _load_json(OUT_DIR / "faithfulness_v2_full" / "summary.json")
-    pair_uniprot = _load_json(OUT_DIR / "pairwise_v2_full_vs_uniprot" / "summary.json")
-    pair_v0 = _load_json(OUT_DIR / "pairwise_v2_full_vs_v0" / "summary.json")
+    faith = _load_json(OUT_DIR / "faithfulness" / "summary.json")
+    pair_uniprot = _load_json(OUT_DIR / "pairwise_vs_uniprot" / "summary.json")
+    pair_baseline = _load_json(OUT_DIR / "pairwise_vs_baseline" / "summary.json")
 
     report = build_report(
         rows,
         faith,
         pair_uniprot,
-        pair_v0,
+        pair_baseline,
         reference=REFERENCE,
         cohort_path=OUT_DIR / "cohort.txt",
     )

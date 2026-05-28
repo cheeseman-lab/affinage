@@ -248,6 +248,9 @@ def mine_timeline(
     Stage 1: read paper corpus → Timeline + cost dict.
 
     The LLM sees ONLY the paper corpus — no prefetch / database context.
+
+    `system_prompt`: optional override for the Stage-1 system prompt; defaults
+    to the module SYSTEM_PROMPT.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)

@@ -113,9 +113,8 @@ def prefetch_all(
     precision layer to every fetch. Set False to reproduce the pre-layer corpus
     for comparison.
 
-    `prep_dir` (default the module PREP_DIR) lets callers namespace corpora —
-    e.g. .prep_v0 (use_precision=False) vs .prep_v2 (use_precision=True) — so the
-    two retrieval variants do not overwrite each other.
+    `prep_dir` lets callers namespace the on-disk corpus cache; defaults to the
+    module PREP_DIR.
     """
     prep_dir.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]

@@ -1,26 +1,26 @@
 """Run the Affinage-vs-opponent pairwise head-to-head with Prometheus-8x7b.
 
 Loads a cohort of genes that have BOTH a real Affinage narrative and an
-opponent text (UniProt function comment or V0 narrative), judges each pair in
-both orderings (blind + position-swapped) via Prometheus relative grading,
+opponent text (UniProt function comment or baseline narrative), judges each pair
+in both orderings (blind + position-swapped) via Prometheus relative grading,
 adjudicates with the swap-robust rule in affinage.eval_pairwise, and writes
 per-gene verdicts + an aggregate win/tie/loss.
 
 GPU only — runs under scripts/eval_prometheus.sbatch (A100 x2, tensor-parallel).
 The model is loaded from the in-repo cache (HF_HOME=.cache/huggingface).
 
-    python scripts/run_pairwise_eval.py --limit 500            # sampled baseline
+    python scripts/run_pairwise_eval.py --limit 500            # sampled run
     python scripts/run_pairwise_eval.py --all                  # full cohort
 
-    # v2_full vs UniProt (uniprot lives in V0 — variant DBs don't carry it)
-    python scripts/run_pairwise_eval.py --db results/cohort/v2_full.db \
+    # candidate vs UniProt
+    python scripts/run_pairwise_eval.py --db results/100_gene.db \
         --reference uniprot --reference-db results/affinage.db \
-        --out results/cohort/pairwise_v2_full_vs_uniprot
+        --out results/cohort/pairwise_vs_uniprot
 
-    # v2_full vs V0 narrative
-    python scripts/run_pairwise_eval.py --db results/cohort/v2_full.db \
-        --reference v0 --reference-db results/affinage.db \
-        --out results/cohort/pairwise_v2_full_vs_v0
+    # candidate vs baseline narrative
+    python scripts/run_pairwise_eval.py --db results/100_gene.db \
+        --reference baseline --reference-db results/affinage.db \
+        --out results/cohort/pairwise_vs_baseline
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def load_cohort(
 
     ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
     try:
-        if reference == "v0":
+        if reference == "baseline":
             ref_rows = ref_con.execute(
                 "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
                 "WHERE length(mechanistic_narrative) > 100"
@@ -122,7 +122,7 @@ def main() -> None:
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--tensor-parallel", type=int, default=2)
     ap.add_argument("--db", type=Path, default=DB_PATH)
-    ap.add_argument("--reference", choices=["uniprot", "v0"], default="uniprot")
+    ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
     ap.add_argument("--reference-db", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("results/pairwise_eval"))
     args = ap.parse_args()
@@ -131,10 +131,10 @@ def main() -> None:
     limit = None if args.all else (args.limit or None)
     cohort = load_cohort(args.db, args.reference, reference_db, limit, args.seed)
     if not cohort:
-        if args.reference == "v0":
+        if args.reference == "baseline":
             sys.exit(
                 "empty cohort — check --db has narratives and "
-                "--reference-db has v0 narratives (gene_mechanistic_narrative)"
+                "--reference-db has baseline narratives (gene_mechanistic_narrative)"
             )
         else:
             sys.exit(

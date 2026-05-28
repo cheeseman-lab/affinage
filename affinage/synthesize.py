@@ -379,6 +379,9 @@ def synthesize_narrative(
     """Stage 2: Timeline → Narrative + cost dict.
 
     The LLM sees ONLY the Timeline — no prefetch / database context.
+
+    `system_prompt`: optional override for the Stage-2 system prompt; defaults
+    to the module SYSTEM_PROMPT.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
