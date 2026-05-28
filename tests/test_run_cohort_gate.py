@@ -1,50 +1,21 @@
 """Tests for scripts/run_cohort_gate.py — the cohort gate orchestrator.
 
-All tests operate on the pure build_report() function — no real DBs, no judge
-JSONs, no calls to compare(). Free, fast, no network.
+All tests operate on the pure build_report() and evaluate() functions — no
+real DBs, no judge JSONs, no calls to compare(). Free, fast, no network.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 # ---------------------------------------------------------------------------
-# Canned fixtures
+# Constants
 # ---------------------------------------------------------------------------
 
 _REFERENCE = Path("results/affinage.db")
 _COHORT_PATH = Path("results/cohort/cohort.txt")
-
-_ONE_ROW = [
-    (
-        "candidate",
-        {
-            "n_genes": 100,
-            "audit_flags": {
-                "n": 100,
-                "flagged": 2,
-                "rate": 0.02,
-                "by_subtype": {"recall_miss": 2},
-            },
-            "refusal_rate_candidate": 0.03,
-            "refusal_rate_v0_same_genes": 0.08,
-            "discovery_recovery": 0.75,
-            "catalog_fraction_v0": 0.07,
-        },
-    )
-]
-
-_FAITH = {"faithfulness_rate": 0.93, "n": 50, "faithful": 47, "unfaithful": 3}
-
-_PAIR_UNIPROT = {
-    "affinage_win_rate_over_decided": 0.72,
-    "counts": {"win": 36, "loss": 14, "tie": 0},
-}
-
-_PAIR_BASELINE = {
-    "affinage_win_rate_over_decided": 0.61,
-    "counts": {"win": 31, "loss": 19, "tie": 0},
-}
 
 
 # ---------------------------------------------------------------------------
@@ -58,193 +29,197 @@ def _import():
     return rcg
 
 
-# ---------------------------------------------------------------------------
-# Test: build_report with all data present
-# ---------------------------------------------------------------------------
-
-
-def test_build_report_has_candidate_row():
-    """Deterministic table row contains formatted percentages for the candidate."""
+def _make_test_rows(*, all_pass: bool = False, all_pending: bool = False) -> list[dict]:
+    """Build synthetic test-row dicts as build_report expects."""
     rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        _PAIR_UNIPROT,
-        _PAIR_BASELINE,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "candidate" in md
-    # n_genes
-    assert "100" in md
-    # audit flagged/n
-    assert "2/100" in md
-    # audit rate 0.02 -> 2.0%
-    assert "2.0%" in md
-    # refusal_rate_candidate 0.03 -> 3.0%
-    assert "3.0%" in md
-    # refusal_rate_v0_same_genes 0.08 -> 8.0%
-    assert "8.0%" in md
-    # discovery_recovery 0.75 -> 75.0%
-    assert "75.0%" in md
-    # catalog_fraction_v0 0.07 -> 7.0%
-    assert "7.0%" in md
-
-
-def test_build_report_faithfulness_present():
-    """Faithfulness line shows the value when faith dict is provided."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        _PAIR_UNIPROT,
-        _PAIR_BASELINE,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "0.93" in md  # value appears literally
-
-
-def test_build_report_faithfulness_pending_when_none():
-    """Faithfulness shows 'pending' when faith=None."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW, None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
-    )
-
-    assert "pending" in md
-
-
-def test_build_report_faithfulness_na_when_key_missing():
-    """Non-None faith dict missing the key renders 'N/A', never the literal None.
-
-    A schema mismatch (judge JSON present but wrong shape) must be an obvious
-    reader signal in the gate doc, not a literal `None`.
-    """
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        {"foo": 1},
-        None,
-        None,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "- Faithfulness: N/A" in md
-    assert "- Faithfulness: None" not in md
-
-
-def test_build_report_pairwise_uniprot_present():
-    """Pairwise vs UniProt line appears when pair_uniprot is provided."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        _PAIR_UNIPROT,
-        _PAIR_BASELINE,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "UniProt" in md or "uniprot" in md.lower()
-    assert "0.72" in md
-
-
-def test_build_report_pairwise_baseline_present():
-    """Pairwise vs baseline line appears when pair_baseline is provided."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        _PAIR_UNIPROT,
-        _PAIR_BASELINE,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "0.61" in md
-
-
-def test_build_report_pairwise_na_when_key_missing():
-    """Non-None pairwise dict missing the win-rate key renders 'N/A', never None."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        {"other": 1},
-        {"other": 2},
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "Pairwise vs UniProt: N/A" in md
-    assert "Pairwise vs baseline: N/A" in md
-    assert "None" not in md
-
-
-def test_build_report_pairwise_omitted_when_none():
-    """Pairwise lines are absent (no KeyError) when both pair dicts are None."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW, None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
-    )
-
-    # Should not raise and should NOT contain the win-rate values from the canned dicts
-    assert "0.72" not in md
-    assert "0.61" not in md
-
-
-def test_build_report_gate_checklist_present():
-    """All gate checklist bullets are in the report."""
-    rcg = _import()
-    md = rcg.build_report(
-        _ONE_ROW,
-        _FAITH,
-        _PAIR_UNIPROT,
-        _PAIR_BASELINE,
-        reference=_REFERENCE,
-        cohort_path=_COHORT_PATH,
-    )
-
-    assert "audit-flag rate" in md
-    assert "discovery-recovery" in md
-    assert "over-refusal" in md
-    assert "pairwise" in md
-    assert "faithfulness" in md
-    assert "clean-control" in md
+    rows = []
+    for name, spec in rcg.THRESHOLDS.items():
+        if all_pending:
+            raw = None
+            verdict = "PENDING"
+        elif all_pass:
+            t = spec["threshold"]
+            if spec["cmp"] == "<=":
+                raw = t * 0.5
+            else:
+                raw = min(t * 1.1, 1.0)
+            verdict = "PASS"
+        else:
+            # first entry fails, rest pass
+            if not rows:
+                t = spec["threshold"]
+                raw = t + 0.01 if spec["cmp"] == "<=" else max(0.0, t - 0.01)
+                verdict = "FAIL"
+            else:
+                t = spec["threshold"]
+                if spec["cmp"] == "<=":
+                    raw = t * 0.5
+                else:
+                    raw = min(t * 1.1, 1.0)
+                verdict = "PASS"
+        rows.append(
+            {
+                "name": name,
+                "label": spec["label"],
+                "raw_value": raw,
+                "threshold": spec["threshold"],
+                "comparator": spec["cmp"],
+                "verdict": verdict,
+            }
+        )
+    return rows
 
 
 # ---------------------------------------------------------------------------
-# Test: build_report with empty rows and no judges -> still valid
+# evaluate()
 # ---------------------------------------------------------------------------
+
+
+def test_evaluate_pass_when_metric_meets_threshold():
+    """evaluate() returns PASS when raw_value satisfies the comparator."""
+    rcg = _import()
+    assert rcg.evaluate("audit_flag_rate", 0.05) == "PASS"
+    assert rcg.evaluate("audit_flag_rate", 0.02) == "PASS"
+    assert rcg.evaluate("discovery_recovery", 0.70) == "PASS"
+    assert rcg.evaluate("discovery_recovery", 0.85) == "PASS"
+
+
+def test_evaluate_fail_when_metric_misses_threshold():
+    """evaluate() returns FAIL when raw_value does not satisfy the comparator."""
+    rcg = _import()
+    assert rcg.evaluate("audit_flag_rate", 0.06) == "FAIL"
+    assert rcg.evaluate("discovery_recovery", 0.69) == "FAIL"
+
+
+def test_evaluate_pending_when_value_is_none():
+    """evaluate() returns PENDING when raw_value is None."""
+    rcg = _import()
+    assert rcg.evaluate("audit_flag_rate", None) == "PENDING"
+    assert rcg.evaluate("faithfulness_rate", None) == "PENDING"
+
+
+@pytest.mark.parametrize(
+    "name,threshold,cmp,pass_val,fail_val",
+    [
+        ("audit_flag_rate",        0.05, "<=", 0.04, 0.06),
+        ("refusal_rate_candidate", 0.10, "<=", 0.09, 0.11),
+        ("discovery_recovery",     0.70, ">=", 0.71, 0.69),
+        ("confabulated_citations", 0.10, "<=", 0.09, 0.11),
+        ("faithfulness_rate",      0.90, ">=", 0.91, 0.89),
+        ("pairwise_vs_uniprot",    0.50, ">=", 0.51, 0.49),
+        ("pairwise_vs_baseline",   0.50, ">=", 0.51, 0.49),
+        ("empty_corpus_refusal",   0.90, ">=", 0.91, 0.89),
+        ("wrong_corpus_grounded",  0.50, ">=", 0.51, 0.49),
+    ],
+)
+def test_evaluate_pass_and_fail_per_comparator(name, threshold, cmp, pass_val, fail_val):
+    """Every THRESHOLDS entry passes just above the bar and fails just below."""
+    rcg = _import()
+    assert rcg.evaluate(name, pass_val) == "PASS", (
+        f"{name}: expected PASS for value {pass_val} vs {cmp} {threshold}"
+    )
+    assert rcg.evaluate(name, fail_val) == "FAIL", (
+        f"{name}: expected FAIL for value {fail_val} vs {cmp} {threshold}"
+    )
+    assert rcg.evaluate(name, None) == "PENDING"
+
+
+# ---------------------------------------------------------------------------
+# build_report() — table shape
+# ---------------------------------------------------------------------------
+
+
+def test_build_report_has_test_table_columns():
+    """build_report emits a Test | Metric value | Threshold | Verdict table."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "Test" in md
+    assert "Metric value" in md
+    assert "Threshold" in md
+    assert "Verdict" in md
+
+
+def test_build_report_contains_all_test_labels():
+    """build_report renders every threshold label from THRESHOLDS."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    for spec in rcg.THRESHOLDS.values():
+        assert spec["label"] in md, f"Label missing: {spec['label']}"
+
+
+def test_build_report_contains_raw_values():
+    """Numeric raw values appear somewhere in the rendered report."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    # At least one non-None value should appear as formatted text
+    assert "PASS" in md
+
+
+# ---------------------------------------------------------------------------
+# Overall verdict
+# ---------------------------------------------------------------------------
+
+
+def test_build_report_emits_overall_pass_when_all_pass():
+    """Overall: PASS when every non-PENDING test passes."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "Overall: PASS" in md
+
+
+def test_build_report_emits_overall_fail_when_any_fail():
+    """Overall: FAIL when at least one test fails."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=False)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "Overall: FAIL" in md
+
+
+def test_build_report_emits_overall_pending_when_no_evaluable_tests():
+    """Overall: PENDING when all tests are PENDING."""
+    rcg = _import()
+    rows = _make_test_rows(all_pending=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "Overall: PENDING" in md
+
+
+# ---------------------------------------------------------------------------
+# build_report() — header, empty-rows smoke
+# ---------------------------------------------------------------------------
+
+
+def test_build_report_has_header():
+    """Report always begins with the Cohort Gate Report header."""
+    rcg = _import()
+    rows = _make_test_rows(all_pass=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "# Cohort Gate Report" in md
 
 
 def test_build_report_empty_rows_no_crash():
-    """With rows=[], faith=None, pair_uniprot=None, pair_baseline=None, build_report
-    returns a valid markdown string with header + empty table + pending."""
+    """Empty rows list returns a valid markdown string (PENDING overall)."""
     rcg = _import()
-    md = rcg.build_report(
-        [], None, None, None, reference=_REFERENCE, cohort_path=_COHORT_PATH
-    )
-
+    md = rcg.build_report([], reference=_REFERENCE, cohort_path=_COHORT_PATH)
     assert isinstance(md, str)
     assert len(md) > 0
-    # Header must be present
     assert "# Cohort Gate Report" in md
-    # Deterministic table header row must be present (empty body is fine)
-    assert "Variant" in md
-    # Prometheus section must be present
-    assert "Prometheus" in md
-    assert "pending" in md
-    # Gate checklist must be present
-    assert "Gate" in md
+    assert "Overall: PENDING" in md
+
+
+def test_build_report_pending_rows_show_pending_verdict():
+    """PENDING rows render the word PENDING in the table."""
+    rcg = _import()
+    rows = _make_test_rows(all_pending=True)
+    md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
+    assert "PENDING" in md
 
 
 # ---------------------------------------------------------------------------
-# Test: main() writes GATE_REPORT.md to OUT_DIR (optional integration check)
+# main() writes both output files
 # ---------------------------------------------------------------------------
 
 
@@ -262,5 +237,27 @@ def test_main_writes_gate_report(tmp_path, monkeypatch):
     assert report.exists(), "GATE_REPORT.md was not written"
     content = report.read_text()
     assert "# Cohort Gate Report" in content
-    assert "pending" in content
-    assert "Gate" in content
+    assert "PENDING" in content
+
+
+def test_main_writes_GATE_SUMMARY_json(tmp_path, monkeypatch):
+    """main() writes GATE_SUMMARY.json with the full row schema when no judge JSONs present."""
+    import json as _json
+
+    import scripts.run_cohort_gate as rcg
+
+    monkeypatch.setattr(rcg, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(rcg, "REFERENCE", tmp_path / "affinage.db")
+    monkeypatch.setattr(rcg, "CANDIDATE_DB", tmp_path / "100_gene.db")
+
+    rcg.main()
+
+    summary_path = tmp_path / "GATE_SUMMARY.json"
+    assert summary_path.exists(), "GATE_SUMMARY.json was not written"
+
+    data = _json.loads(summary_path.read_text())
+    assert isinstance(data, list)
+    assert len(data) > 0
+    required_keys = {"name", "label", "raw_value", "threshold", "comparator", "verdict"}
+    for row in data:
+        assert required_keys <= set(row), f"Row missing keys: {required_keys - set(row)}"

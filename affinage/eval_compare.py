@@ -30,6 +30,7 @@ from .corpus_filter import (
     catalog_fraction,
     papers_from_db,
 )
+from .eval_faithfulness import corpus_pmids, load_corpus, split_claims
 
 # "nsufficient" catches "Insufficient on-target evidence." — synthesize.py's
 # canonical refusal string and the same selector build_cohort.py uses (so the
@@ -133,6 +134,58 @@ def catalog_fraction_mean(
 
     fracs = [_frac(g) for g in genes]
     return sum(fracs) / len(fracs)
+
+
+def confabulated_citations_rate(candidate_db: Path, prep_dir: Path) -> dict:
+    """Fraction of PMID-citing claims whose cited PMIDs were never shown to the model.
+
+    Mirrors the confabulation count in scripts/run_faithfulness_eval._iter_judgeable:
+    a claim is confabulated when NONE of its cited PMIDs appear anywhere in the
+    gene's corpus (i.e. the PMID was never shown — not merely abstract-less). This
+    matches the 5.11% genome-wide baseline reported in the rebuttal.
+
+    Args:
+        candidate_db: SQLite DB with a gene_mechanistic_narrative table.
+        prep_dir: directory containing {GENE}.json prep cache files.
+
+    Returns:
+        {
+            "n_genes_with_narratives": int,
+            "n_genes_with_citations": int,
+            "n_claims_with_pmids": int,
+            "n_confabulated_claims": int,
+            "rate": float,
+        }
+    """
+    narr = narratives_of(candidate_db)
+    n_genes_with_citations = 0
+    n_claims_with_pmids = 0
+    n_confabulated_claims = 0
+
+    for gene, narrative in narr.items():
+        corpus = load_corpus(gene, prep_dir=prep_dir)
+        if not corpus:
+            continue
+        shown = corpus_pmids(corpus)
+        gene_has_pmid_claim = False
+        for c in split_claims(narrative):
+            if not c.pmids:
+                continue
+            gene_has_pmid_claim = True
+            n_claims_with_pmids += 1
+            if not any(p in shown for p in c.pmids):
+                n_confabulated_claims += 1
+        if gene_has_pmid_claim:
+            n_genes_with_citations += 1
+
+    denom = n_claims_with_pmids
+    return {
+        "n_genes_with_narratives": len(narr),
+        "n_genes_with_citations": n_genes_with_citations,
+        "n_claims_with_pmids": n_claims_with_pmids,
+        "n_confabulated_claims": n_confabulated_claims,
+        "rate": n_confabulated_claims / denom if denom else 0.0,
+    }
 
 
 def compare(

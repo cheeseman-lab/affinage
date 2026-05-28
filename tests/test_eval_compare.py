@@ -273,3 +273,118 @@ def test_compare_smoke(tmp_path):
     # ref A is a refusal, cand A is recovered => discovery_recovery == 1.0
     assert out["discovery_recovery"] == 1.0
     assert out["refusal_rate_candidate"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# confabulated_citations_rate
+# ---------------------------------------------------------------------------
+
+def _prep_json(corpus: str) -> str:
+    """Minimal .prep JSON containing just a corpus field."""
+    import json as _json
+    return _json.dumps({"corpus": corpus})
+
+
+_CORPUS_GENE_A = """\
+RETRIEVED PAPERS FOR GENE:
+
+[1] First paper (2018) — 10 citations
+    Authors: Smith J
+    Source: J Cell Biol | PMID:111
+    Abstract: GENE_A binds substrate X and catalyzes its conversion in vitro.
+
+[2] Second paper (2019) — 5 citations
+    Authors: Doe A
+    Source: Nature | PMID:222
+    Abstract: GENE_A localizes to the nucleus during mitosis.
+"""
+
+# GENE_B corpus has only PMID:333
+_CORPUS_GENE_B = """\
+RETRIEVED PAPERS FOR GENE:
+
+[1] A paper (2020) — 3 citations
+    Authors: Roe B
+    Source: Cell | PMID:333
+    Abstract: GENE_B activates pathway Y.
+"""
+
+
+def test_confabulated_citations_rate_basic(tmp_path):
+    """Two genes: GENE_A has all in-corpus citations (grounded); GENE_B cites
+    PMID:999 which was never in its corpus (confabulated).
+    Expected: 1 confabulated claim out of 2 claims-with-pmids -> rate = 0.5.
+    """
+    # Build a minimal DB with two narratives
+    db = tmp_path / "cand.db"
+    _db(
+        db,
+        {
+            # cites PMID:111 which IS in corpus -> grounded
+            "GENE_A": "GENE_A binds substrate X [PMID:111].",
+            # cites PMID:999 which is NOT in corpus -> confabulated
+            "GENE_B": "GENE_B activates pathway Y [PMID:999].",
+        },
+    )
+
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    (prep_dir / "GENE_A.json").write_text(_prep_json(_CORPUS_GENE_A))
+    (prep_dir / "GENE_B.json").write_text(_prep_json(_CORPUS_GENE_B))
+
+    result = eval_compare.confabulated_citations_rate(db, prep_dir)
+
+    assert result["n_genes_with_narratives"] == 2
+    assert result["n_genes_with_citations"] == 2
+    assert result["n_claims_with_pmids"] == 2
+    assert result["n_confabulated_claims"] == 1
+    assert result["rate"] == 0.5
+
+
+def test_confabulated_citations_rate_all_grounded(tmp_path):
+    """All cited PMIDs present in corpus -> rate 0.0."""
+    db = tmp_path / "cand.db"
+    _db(
+        db,
+        {
+            "GENE_A": "GENE_A binds substrate X [PMID:111]. GENE_A localizes [PMID:222].",
+        },
+    )
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    (prep_dir / "GENE_A.json").write_text(_prep_json(_CORPUS_GENE_A))
+
+    result = eval_compare.confabulated_citations_rate(db, prep_dir)
+
+    assert result["n_confabulated_claims"] == 0
+    assert result["rate"] == 0.0
+
+
+def test_confabulated_citations_rate_no_corpus_file(tmp_path):
+    """Genes with no prep JSON are skipped (no crash, counted in n_genes_with_narratives)."""
+    db = tmp_path / "cand.db"
+    _db(db, {"GENE_X": "GENE_X does something [PMID:555]."})
+
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    # No JSON file for GENE_X
+
+    result = eval_compare.confabulated_citations_rate(db, prep_dir)
+
+    assert result["n_genes_with_narratives"] == 1
+    # No corpus available -> gene skipped for citation scoring
+    assert result["n_claims_with_pmids"] == 0
+    assert result["rate"] == 0.0
+
+
+def test_confabulated_citations_rate_empty_db(tmp_path):
+    """Empty narrative DB -> all counts 0, rate 0.0."""
+    db = tmp_path / "empty.db"
+    _db(db, {})
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+
+    result = eval_compare.confabulated_citations_rate(db, prep_dir)
+
+    assert result["n_genes_with_narratives"] == 0
+    assert result["rate"] == 0.0
