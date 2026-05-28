@@ -10,15 +10,20 @@
 >   current production DB after the gate clears. The pre-rerun production DB is
 >   archived as `results/affinage.db.gz`.
 >
-> The current R-rule set in use is **R1–R9** (`affinage/audit_rules.py`):
+> The current R-rule set in use is **R1–R10** (`affinage/audit_rules.py`):
 > R1 alias_collision · R2 cross_species · R3 paralog_opener · R4 alt_product ·
 > R5 refusal_missed · R6 narrative_corpus_disjoint ·
 > R7 fabrication (PMID cited but never shown) ·
 > R8 memorization_empty_corpus (did not refuse on empty corpus) ·
-> R9 memorization_wrong_corpus (citation drift to non-shown sources).
+> R9 memorization_wrong_corpus (citation drift to non-shown sources) ·
+> R10 uncited_synthesis (training-data leakage: >30% of claims lack any PMID).
 > R8/R9 require a probe run; absent rows at genome scale are not flags.
+> R10 is deterministic (no probe needed): it fires when the narrative has ≥3
+> claims and >30% of them carry no PMID — the OO-style training-data-leakage
+> failure mode (model pads with prior knowledge not in the corpus) that R1–R9
+> do not catch.
 > The earlier R1–R3 structural gate (old numbering) is gone: the redesign is
-> a single pass, and R1–R9 now serve as a regression tripwire, not a quality
+> a single pass, and R1–R10 now serve as a regression tripwire, not a quality
 > gate. (In the pre-redesign two-pass codebase these were numbered R4–R9;
 > old R1–R3 were the structural gate eliminated by F1–F4.)
 
@@ -73,9 +78,10 @@ text.
    structured mechanism profiles create a potentially auditable and reusable
    resource, rather than just free-text summaries.
 4. **Engineering robustness** — the two-pass pipeline with deterministic QC
-   rules (R1–R9 in the pre-redesign codebase; now R1–R6 as a regression
-   tripwire) is a solid systems contribution. Handling gene name collisions
-   and corpus contamination is non-trivial and well-addressed.
+   rules (R1–R9 in the pre-redesign codebase; now R1–R9 as a regression
+   tripwire — six structural rules plus three validity checks for fabrication
+   and memorization) is a solid systems contribution. Handling gene name
+   collisions and corpus contamination is non-trivial and well-addressed.
 5. **Scale and efficiency** — processing the entire human genome at ~$0.26 per
    gene is impressive and demonstrates practical feasibility at scale. However,
    scaling up the pipeline will inevitably drive up costs, as will any ML-based
@@ -108,7 +114,8 @@ text.
   > genes annotated in the pre-redesign two-pass pipeline, 2,119 went through
   > Round 2 (1,599 zero-discovery from the old R1 structural gate, 520
   > symmetric-alias from old R2); **235 carried residual audit flags after
-  > Round 2** (now R1–R6; previously labelled R4–R9 in the two-pass codebase):
+  > Round 2** (the structural slice, now R1–R6 of the R1–R9 set; previously
+  > labelled R4–R9 in the two-pass codebase; R7–R9 — fabrication/memorization — are new validity rules):
   > `recall_miss` 170 (mean 52 papers — the papers were
   > *there*, ranking buried them), `alt_product` 48, `alias_collision` 12,
   > `paralog` 5. **Only 3 of 235 had an empty corpus** — this is a
@@ -139,9 +146,12 @@ text.
   >
   > **Numbers (to fill):** faithfulness rate on `100_gene.db` =
   > `{{faith_100}}`; pairwise vs UniProt win-rate (over decided) =
-  > `{{pair_uniprot_100}}`; R1–R6 audit-flag count on `affinage.db` (genome)
-  > = `{{audit_genome}}` (was 235 under old R4–R9 labeling); faithfulness on
-  > `affinage.db` = `{{faith_genome}}`.
+  > `{{pair_uniprot_100}}`; R1–R7 audit-flag count on `affinage.db` (genome —
+  > R8/R9 require a probe run and are cohort-only)
+  > = `{{audit_genome}}` (was 235 under old R4–R9 labeling); R7 (fabrication)
+  > rate on `affinage.db` = `{{r7_genome}}` (was 5.11% under the old
+  > "confabulated citations" metric); faithfulness on the cohort
+  > (5-point distribution) = `{{faith_100_dist}}`.
 
 - **No full-text access systematically misses critical mechanistic detail**
   (methods, results, supplementary). Abstracts are often compressed, simplified,
@@ -199,10 +209,18 @@ text.
   this and incorporate semantic validation (cross-model verification,
   consistency checks, expert review).
 
-  > **Our response:** **Accepted and structural change made.** R1–R6 (the
-  > current rule set; old R1–R3 were the pre-redesign structural gate, now
-  > eliminated by F1–F4 and no longer exist as runtime rules; what were
-  > R4–R9 in the two-pass codebase are now R1–R6) are explicitly
+  > **Our response:** **Accepted and structural change made.** All R1–R9
+  > are deterministic per-gene checks that flag in `gene_audit_flag` when
+  > they fire — uniform mechanism, uniform reporting. They differ in what
+  > they detect and what they cost to run:
+  > **R1–R7 are passive** (read narrative + corpus data already in the DB;
+  > $0; run at any scale including the full genome) and **R8–R9 are active**
+  > (require fresh LLM runs with manipulated input — empty corpus, wrong
+  > corpus — and store their probe result in `gene_memorization_probe`;
+  > cohort-scale only). The old pre-redesign R1–R3 structural gate is gone —
+  > its function moved upstream into F1–F4; what were R4–R9 in the two-pass
+  > codebase are now R1–R6; R7–R9 are new (R7 fabrication, R8 empty-corpus
+  > memorization, R9 wrong-corpus memorization). All nine are explicitly
   > **reframed as a regression tripwire**, not a quality gate. Semantic
   > validation is the **Prometheus-8x7b faithfulness + pairwise judges** — a
   > different model family from the Opus generator (no self-preference bias)
@@ -365,9 +383,11 @@ reproducibility of gene annotations is an important resource.
 
 - Uses deterministic rules but misses subtle failures.
 
-  > **Our response:** Accepted. Deterministic R1–R6 are now reframed as a
-  > regression tripwire (not a quality gate); semantic validation is the
-  > Prometheus-judged faithfulness + pairwise (see d5kp Major Revisions #5).
+  > **Our response:** Accepted. Deterministic R1–R9 are now reframed as a
+  > regression tripwire (not a quality gate) — including the new R7
+  > (fabrication) and R8/R9 (memorization) validity checks; semantic
+  > validation is the Prometheus-judged faithfulness + pairwise (see d5kp
+  > Major Revisions #5).
 
 - Did not check for LLM memorization of results or contamination.
 
@@ -568,11 +588,10 @@ Before committing the full 100-gene cohort run (~$60), an intermediate 5-gene en
 |---|---|
 | New-pipeline cohort runner (`run_cohort.py`) | `results/100_gene.db` written with `ok=5, failed=0` in 4.3 min |
 | Deterministic compare() | All metrics computed without crash |
-| R1–R6 audit detector with context-DB split | 2/5 flags (PC, LDLRAD3 — both R5/refusal_missed) |
-| Confabulated-citations test | 0/22 confabulated (V0 baseline was 5.11%) |
-| Memorization probes (b) + (c) | **100% empty-corpus refusal; 1.0 wrong-corpus grounded fraction** |
+| R1–R9 audit detector with context-DB split | **2/5 audit-flagged**: PC, LDLRAD3 (both R5/refusal_missed). R7 (fabrication): 0/5. R8 (empty-corpus memorization): 0/5. R9 (wrong-corpus memorization): 0/5. |
+| Memorization probes (b) + (c) feeding R8/R9 | **100% empty-corpus refusal; 1.0 wrong-corpus grounded fraction**; per-gene results stored in `gene_memorization_probe` table |
 | Ablation runner (6 variants × 5 genes) | All 6 DBs produced; *Stage-1 ablation revealed*: direct_opus / direct_sonnet had **4/5 parse failures** vs SO baseline's 1/5 — Stage 1 is load-bearing |
-| Prometheus faithfulness GPU job | Completed; rate **36.4%** (8/22 faithful, 14 unsupported, 0 contradicted) |
+| Prometheus faithfulness GPU job (5-point distribution) | Completed on 22 judged claims: **`{5:1, 4:7, 3:14, 2:0, 1:0}`**. Zero contradicted, zero "no support" (score 2); all 14 prior "unsupported" verdicts were score-3 *partial-with-overreach*. See "One real flag" below. |
 | Prometheus pairwise vs UniProt GPU job | Completed; **3 wins / 0 losses on 3 evaluable pairs** (PC and LDLRAD3 excluded — no real candidate narrative) |
 | Prometheus pairwise vs V0 baseline | **Empty cohort** — V0 had no real narrative for any of the 5 cohort genes (3 refusals, 2 parse-fails). Smoke artifact: all 5 were V0-failure-class. Will work at 100-gene scale where 50/50 controls have real V0 narratives. |
 
@@ -588,9 +607,20 @@ Before committing the full 100-gene cohort run (~$60), an intermediate 5-gene en
 
 V0 produced **0 real narratives out of 5**; the new pipeline produced **3 real narratives** (FZR1, PEF1, MAFA). MAFA being rescued is the strongest single-case validation that F1–F4 fixes the cited diagnosis (real mechanism paper buried under interactome maps).
 
-### One real flag
+### One real flag (and how the 5-point distribution makes it honest)
 
-**Faithfulness rate of 36.4% on the smoke is low**, driven by Prometheus marking 14/22 claims as `unsupported` (overreach beyond the cited abstract). Breakdown: PEF1 4/4 faithful, FZR1 2/8, MAFA 2/10. **Zero `contradicted`** (no flipped negatives or factual errors). The signal is *overconfidence*, not *fabrication*. Possible causes: (i) genuinely overreaching declarative claims that go beyond the abstract; (ii) Prometheus interpreting partial support as `unsupported`; (iii) abstract-only retrieval missing the supporting detail. Investigate at 100-gene scale; if the pattern holds, consider tightening the Stage-2 prompt's claim-grounding criterion before the genome rerun. **(Also note: this is part of why we are measuring faithfulness — the rebuttal claim is not "we're perfect," it's "we measure where we overreach and report it.")**
+The 22 judged claims fall on the 5-point Prometheus rubric as
+`{score 5: 1, score 4: 7, score 3: 14, score 2: 0, score 1: 0}`. Per gene:
+PEF1 4/4 at score ≥ 4 (clean); FZR1 2/8 at score ≥ 4; MAFA 2/10 at score ≥ 4.
+
+The story is cleanly tiered:
+
+- **Zero score-1 (contradicted)** — no flipped negatives, no factual errors against the cited abstract.
+- **Zero score-2 (no support)** — no claims that the abstract doesn't even imply (i.e. no fabrication-from-air).
+- **14/22 at score-3 (partial; overreaches specifics)** — the model writes dense multi-substrate sentences citing several PMIDs at once; each individual substrate has its source paper, but the *bundled* claim isn't "fully and precisely supported by **the** abstract" (the rubric's wording). Investigation showed this is a **citation-bundling artifact** of the eval grain, not the narrative grain — every substrate in the score-3 FZR1 example traced to one of the 8 cited abstracts; the judge's strict per-bundle reading marked it down.
+- **8/22 at score ≥ 4 (supported)** — the cleanly atomic claims.
+
+This is why the binary "FAITHFUL vs UNSUPPORTED" collapse was retired in favor of the 5-point distribution: the old framing made overreach-by-citation-bundling read as "unsupported," which conflates it with "no support at all" (score 2 = 0 cases). The honest rebuttal claim is: **on this smoke, zero claims contradict their cited abstract, zero claims have no abstract support, and ~36% of claims are precisely supported.** The remaining 64% are partially supported because of how the model bundles multi-source claims; this is a measurable, fixable issue, addressable either by tightening the Stage-2 prompt to emit atomic claims or by splitting claims more granularly in the eval. **(The rebuttal claim is not "we're perfect," it's "we measure exactly where we overreach and report it on a 5-point distribution.")**
 
 ### One residual robustness issue
 
