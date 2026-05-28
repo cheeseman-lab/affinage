@@ -58,15 +58,15 @@ THRESHOLDS: dict[str, dict] = {
         "cmp": ">=",
         "label": "Pairwise vs V0 baseline win-rate",
     },
-    "r8_empty_corpus_refusal": {
+    "r9_empty_corpus_refusal": {
         "threshold": 0.90,
         "cmp": ">=",
-        "label": "R8 sub-probe — empty-corpus refusal rate",
+        "label": "R9 sub-probe — empty-corpus refusal rate",
     },
     "r9_wrong_corpus_grounded": {
         "threshold": 0.50,
         "cmp": ">=",
-        "label": "R8 sub-probe — wrong-corpus grounded fraction",
+        "label": "R9 sub-probe — wrong-corpus grounded fraction",
     },
 }
 
@@ -195,7 +195,7 @@ def _collect_rows(
         "pairwise_vs_baseline": (
             pair_baseline.get("affinage_win_rate_over_decided") if pair_baseline else None
         ),
-        "r8_empty_corpus_refusal": mem_empty.get("refusal_rate") if mem_empty else None,
+        "r9_empty_corpus_refusal": mem_empty.get("refusal_rate") if mem_empty else None,
         "r9_wrong_corpus_grounded": (
             mem_wrong.get("mean_fraction_grounded") if mem_wrong else None
         ),

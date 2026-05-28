@@ -108,8 +108,8 @@ def test_evaluate_pending_when_value_is_none():
         ("faithfulness_rate",      0.90, ">=", 0.91, 0.89),
         ("pairwise_vs_uniprot",    0.50, ">=", 0.51, 0.49),
         ("pairwise_vs_baseline",   0.50, ">=", 0.51, 0.49),
-        # R8 sub-probe diagnostic rows (both feed into the composite R8 audit rule)
-        ("r8_empty_corpus_refusal", 0.90, ">=", 0.91, 0.89),
+        # R9 sub-probe diagnostic rows (both feed into the composite R9 memorization audit rule)
+        ("r9_empty_corpus_refusal", 0.90, ">=", 0.91, 0.89),
         ("r9_wrong_corpus_grounded", 0.50, ">=", 0.51, 0.49),
     ],
 )
@@ -150,14 +150,14 @@ def test_build_report_contains_all_test_labels():
         assert spec["label"] in md, f"Label missing: {spec['label']}"
 
 
-def test_thresholds_uses_r8_r9_keys():
-    """THRESHOLDS must use r8_empty_corpus_refusal and r9_wrong_corpus_grounded keys."""
+def test_thresholds_uses_r9_keys():
+    """THRESHOLDS must use r9_empty_corpus_refusal and r9_wrong_corpus_grounded keys."""
     rcg = _import()
-    assert "r8_empty_corpus_refusal" in rcg.THRESHOLDS
+    assert "r9_empty_corpus_refusal" in rcg.THRESHOLDS
     assert "r9_wrong_corpus_grounded" in rcg.THRESHOLDS
-    # Old keys must not exist
+    # Old R8 key must not exist (memorization is now R9)
+    assert "r8_empty_corpus_refusal" not in rcg.THRESHOLDS
     assert "empty_corpus_refusal" not in rcg.THRESHOLDS
-    assert "wrong_corpus_grounded" not in rcg.THRESHOLDS
 
 
 def test_thresholds_has_faithfulness_headline_in_report(tmp_path, monkeypatch):

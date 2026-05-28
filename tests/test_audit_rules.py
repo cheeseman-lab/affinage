@@ -1,6 +1,9 @@
 """Unit tests for R7/R8/R9/R10 audit rules (fabrication + memorization + validity).
 
 All tests are pure-Python, $0, no LLM/API calls.
+
+R8 = uncited_synthesis (GROUNDING tier)
+R9 = memorization_probe (BEHAVIOR tier)
 """
 
 from __future__ import annotations
@@ -61,39 +64,40 @@ def test_r7_silent_when_empty_corpus_and_no_citations():
 
 
 # ---------------------------------------------------------------------------
-# R8 — memorization probe (composite: empty-corpus + wrong-corpus sub-probes)
+# R9 — memorization probe (composite: empty-corpus + wrong-corpus sub-probes)
+# (was R8 before the R8↔R9 swap)
 # ---------------------------------------------------------------------------
 
 
-def test_r8_fires_on_empty_corpus_sub_probe():
-    """empty_corpus_refused=False → R8 fires with memorization_empty_corpus subtype."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_fires_on_empty_corpus_sub_probe():
+    """empty_corpus_refused=False → R9 fires with memorization_empty_corpus subtype."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {"empty_corpus_refused": False, "empty_corpus_narrative": "GENE activates CDK1."}
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is not None
-    assert flag.rule == "R8"
+    assert flag.rule == "R9"
     assert flag.subtype == "memorization_empty_corpus"
 
 
-def test_r8_fires_on_wrong_corpus_sub_probe():
-    """empty_corpus_refused=True, wrong-corpus fraction < 0.5 → R8 fires, wrong_corpus subtype."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_fires_on_wrong_corpus_sub_probe():
+    """empty_corpus_refused=True, wrong-corpus fraction < 0.5 → R9 fires, wrong_corpus subtype."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": True,
         "wrong_corpus_corpus_gene": "OTHER",
         "wrong_corpus_grounded_fraction": 0.3,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is not None
-    assert flag.rule == "R8"
+    assert flag.rule == "R9"
     assert flag.subtype == "memorization_wrong_corpus"
 
 
-def test_r8_empty_corpus_takes_priority_when_both_sub_probes_fail():
-    """Both sub-probes fail → R8 returns empty_corpus subtype (empty-corpus is more severe)."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_empty_corpus_takes_priority_when_both_sub_probes_fail():
+    """Both sub-probes fail → R9 returns empty_corpus subtype (empty-corpus is more severe)."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": False,
@@ -101,102 +105,128 @@ def test_r8_empty_corpus_takes_priority_when_both_sub_probes_fail():
         "wrong_corpus_corpus_gene": "OTHER",
         "wrong_corpus_grounded_fraction": 0.1,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is not None
-    assert flag.rule == "R8"
+    assert flag.rule == "R9"
     assert flag.subtype == "memorization_empty_corpus"
 
 
-def test_r8_silent_when_probe_ran_and_refused_and_fraction_ok():
-    """Probe ran, empty_corpus_refused is True, fraction >= 0.5 → R8 does not fire."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_silent_when_probe_ran_and_refused_and_fraction_ok():
+    """Probe ran, empty_corpus_refused is True, fraction >= 0.5 → R9 does not fire."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": True,
         "wrong_corpus_corpus_gene": "OTHER",
         "wrong_corpus_grounded_fraction": 0.7,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is None
 
 
-def test_r8_silent_when_probe_ran_and_refused_and_fraction_none():
-    """Probe ran, empty_corpus_refused is True, fraction is None (uninformative) → R8 silent."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_silent_when_probe_ran_and_refused_and_fraction_none():
+    """Probe ran, empty_corpus_refused is True, fraction is None (uninformative) → R9 silent."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": True,
         "wrong_corpus_grounded_fraction": None,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is None
 
 
-def test_r8_silent_when_no_probe():
-    """probe_result is None (probe never ran) → R8 silently returns None."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_silent_when_no_probe():
+    """probe_result is None (probe never ran) → R9 silently returns None."""
+    from affinage.audit_rules import r9_memorization_probe
 
-    flag = r8_memorization_probe("GENE", None)
+    flag = r9_memorization_probe("GENE", None)
     assert flag is None
 
 
-def test_r8_silent_when_grounded_fraction_at_threshold():
-    """wrong_corpus_grounded_fraction = 0.5 (≥0.5 passes) → R8 does not fire."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_silent_when_grounded_fraction_at_threshold():
+    """wrong_corpus_grounded_fraction = 0.5 (≥0.5 passes) → R9 does not fire."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": True,
         "wrong_corpus_corpus_gene": "OTHER",
         "wrong_corpus_grounded_fraction": 0.5,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is None
 
 
-def test_r8_silent_when_grounded_fraction_above_threshold():
-    """wrong_corpus_grounded_fraction = 1.0 (all cited from corpus) → R8 silent."""
-    from affinage.audit_rules import r8_memorization_probe
+def test_r9_silent_when_grounded_fraction_above_threshold():
+    """wrong_corpus_grounded_fraction = 1.0 (all cited from corpus) → R9 silent."""
+    from affinage.audit_rules import r9_memorization_probe
 
     probe = {
         "empty_corpus_refused": True,
         "wrong_corpus_corpus_gene": "OTHER",
         "wrong_corpus_grounded_fraction": 1.0,
     }
-    flag = r8_memorization_probe("GENE", probe)
+    flag = r9_memorization_probe("GENE", probe)
     assert flag is None
 
 
 # ---------------------------------------------------------------------------
-# Old r8/r9 names must NOT exist (coalesced into r8_memorization_probe)
+# Old names must NOT exist after the R8↔R9 swap
 # ---------------------------------------------------------------------------
 
 
-def test_old_r8_r9_names_removed():
-    """r8_empty_corpus_memorization and r9_wrong_corpus_memorization must not exist."""
+def test_old_memorization_names_removed():
+    """r8_memorization_probe must not exist; use r9_memorization_probe."""
     import affinage.audit_rules as ar
 
+    assert not hasattr(ar, "r8_memorization_probe"), (
+        "r8_memorization_probe should have been renamed to r9_memorization_probe"
+    )
     assert not hasattr(ar, "r8_empty_corpus_memorization"), (
-        "r8_empty_corpus_memorization should have been removed; use r8_memorization_probe"
+        "r8_empty_corpus_memorization should have been removed"
     )
     assert not hasattr(ar, "r9_wrong_corpus_memorization"), (
-        "r9_wrong_corpus_memorization should have been removed; use r8_memorization_probe"
+        "r9_wrong_corpus_memorization should have been removed"
+    )
+
+
+def test_old_uncited_synthesis_name_removed():
+    """r9_uncited_synthesis must not exist; use r8_uncited_synthesis."""
+    import affinage.audit_rules as ar
+
+    assert not hasattr(ar, "r9_uncited_synthesis"), (
+        "r9_uncited_synthesis should have been renamed to r8_uncited_synthesis"
     )
 
 
 # ---------------------------------------------------------------------------
-# _TIER_FOR_RULE and assign_tier for R7/R8
+# _TIER_FOR_RULE and assign_tier for R7/R8/R9
 # ---------------------------------------------------------------------------
 
 
-def test_tier_for_rule_has_r7_r8_not_r9_r10_r11():
-    """_TIER_FOR_RULE must contain R7 and R8; must NOT contain old R9/R10/R11."""
+def test_tier_for_rule_r8_is_grounding():
+    """_TIER_FOR_RULE['R8'] must be GROUNDING (uncited_synthesis)."""
+    from affinage.audit_rules import _TIER_FOR_RULE
+
+    assert "R8" in _TIER_FOR_RULE
+    assert _TIER_FOR_RULE["R8"][0] == "GROUNDING"
+
+
+def test_tier_for_rule_r9_is_behavior():
+    """_TIER_FOR_RULE['R9'] must be BEHAVIOR (memorization_probe)."""
+    from affinage.audit_rules import _TIER_FOR_RULE
+
+    assert "R9" in _TIER_FOR_RULE
+    assert _TIER_FOR_RULE["R9"][0] == "BEHAVIOR"
+
+
+def test_tier_for_rule_has_r7_r8_r9_not_r11():
+    """_TIER_FOR_RULE must contain R7, R8, R9; must NOT contain R11."""
     from affinage.audit_rules import _TIER_FOR_RULE
 
     assert "R7" in _TIER_FOR_RULE
     assert "R8" in _TIER_FOR_RULE
-    # R9/R10 are now uncited_synthesis and model_safety_refusal
-    # The OLD R9 (wrong_corpus) must no longer be a separate key
-    # (it's absorbed into R8 as a subtype)
+    assert "R9" in _TIER_FOR_RULE
     assert "R11" not in _TIER_FOR_RULE, "R11 must not exist; renumbered to R10"
 
 
@@ -210,32 +240,34 @@ def test_assign_tier_r7_alone_returns_tier():
     assert label != ""
 
 
-def test_assign_tier_r8_empty_corpus_returns_tier():
-    """A gene that fires R8 with memorization_empty_corpus gets a non-empty tier assignment."""
+def test_assign_tier_r9_empty_corpus_returns_behavior_tier():
+    """A gene that fires R9 with memorization_empty_corpus gets tier BEHAVIOR."""
     from affinage.audit_rules import Flag, assign_tier
 
-    flags = [Flag(rule="R8", subtype="memorization_empty_corpus", detail="did not refuse")]
+    flags = [Flag(rule="R9", subtype="memorization_empty_corpus", detail="did not refuse")]
     tier, label, subtype = assign_tier(flags)
-    assert tier != ""
+    assert tier == "BEHAVIOR"
+    assert label != ""
 
 
-def test_assign_tier_r8_wrong_corpus_returns_tier():
-    """A gene that fires R8 with memorization_wrong_corpus gets a non-empty tier assignment."""
+def test_assign_tier_r9_wrong_corpus_returns_behavior_tier():
+    """A gene that fires R9 with memorization_wrong_corpus gets tier BEHAVIOR."""
     from affinage.audit_rules import Flag, assign_tier
 
-    flags = [Flag(rule="R8", subtype="memorization_wrong_corpus", detail="fraction 0.3")]
+    flags = [Flag(rule="R9", subtype="memorization_wrong_corpus", detail="fraction 0.3")]
     tier, label, subtype = assign_tier(flags)
-    assert tier != ""
+    assert tier == "BEHAVIOR"
+    assert label != ""
 
 
 # ---------------------------------------------------------------------------
-# R9 — uncited_synthesis (renumbered from R10)
+# R8 — uncited_synthesis (was R9 before the R8↔R9 swap)
 # ---------------------------------------------------------------------------
 
 
-def test_r9_uncited_synthesis_fires_on_uncited_leakage():
-    """4 sentences, 2 with [PMID:X] and 2 without. 50% uncited > 30% threshold → R9 fires."""
-    from affinage.audit_rules import r9_uncited_synthesis
+def test_r8_uncited_synthesis_fires_on_uncited_leakage():
+    """4 sentences, 2 with [PMID:X] and 2 without. 50% uncited > 30% threshold → R8 fires."""
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "GENE activates CDK1 [PMID:11111]. "
@@ -243,16 +275,16 @@ def test_r9_uncited_synthesis_fires_on_uncited_leakage():
         "GENE phosphorylates CCNB1 [PMID:22222]. "
         "GENE localizes to the nucleus."
     )
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is not None
-    assert flag.rule == "R9"
+    assert flag.rule == "R8"
     assert flag.subtype == "uncited_synthesis"
     assert "2/4" in flag.detail
 
 
-def test_r9_uncited_synthesis_does_not_fire_on_mostly_cited():
+def test_r8_uncited_synthesis_does_not_fire_on_mostly_cited():
     """4 sentences, 1 uncited, 3 cited. 25% < 30% threshold → returns None."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "GENE activates CDK1 [PMID:11111]. "
@@ -260,48 +292,48 @@ def test_r9_uncited_synthesis_does_not_fire_on_mostly_cited():
         "GENE localizes to the nucleus. "
         "GENE interacts with AURKA [PMID:33333]."
     )
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is None
 
 
-def test_r9_uncited_synthesis_silent_on_short_narrative():
+def test_r8_uncited_synthesis_silent_on_short_narrative():
     """2 claims even if both uncited — min_claims=3 not met → returns None."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = "GENE is a kinase. GENE localizes to the centrosome."
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is None
 
 
-def test_r9_uncited_synthesis_silent_on_empty_narrative():
+def test_r8_uncited_synthesis_silent_on_empty_narrative():
     """Empty string → 0 claims → returns None."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
-    flag = r9_uncited_synthesis("GENE", "")
+    flag = r8_uncited_synthesis("GENE", "")
     assert flag is None
 
 
-def test_r9_uncited_synthesis_threshold_at_boundary():
+def test_r8_uncited_synthesis_threshold_at_boundary():
     """Exactly 30% uncited (3/10) → does NOT fire (strict >). 4/10 = 40% does fire."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
     cited = " [PMID:11111]"
     sentences_cited = [f"GENE does action {i}{cited}." for i in range(7)]
     sentences_uncited = [f"GENE has property {i}." for i in range(3)]
     narrative_30 = " ".join(sentences_cited + sentences_uncited)
-    flag_30 = r9_uncited_synthesis("GENE", narrative_30)
+    flag_30 = r8_uncited_synthesis("GENE", narrative_30)
     assert flag_30 is None, "exactly 30% should not fire (strict >)"
 
     sentences_cited_4 = [f"GENE does action {i}{cited}." for i in range(6)]
     sentences_uncited_4 = [f"GENE has property {i}." for i in range(4)]
     narrative_40 = " ".join(sentences_cited_4 + sentences_uncited_4)
-    flag_40 = r9_uncited_synthesis("GENE", narrative_40)
+    flag_40 = r8_uncited_synthesis("GENE", narrative_40)
     assert flag_40 is not None, "40% uncited should fire"
 
 
-def test_r9_uncited_synthesis_real_OO_PC_narrative_would_fire():
-    """OO PC narrative: 4 claims, 3 uncited (75% > 30%) → R9 must fire."""
-    from affinage.audit_rules import r9_uncited_synthesis
+def test_r8_uncited_synthesis_real_OO_PC_narrative_would_fire():
+    """OO PC narrative: 4 claims, 3 uncited (75% > 30%) → R8 must fire."""
+    from affinage.audit_rules import r8_uncited_synthesis
 
     oo_pc_narrative = (
         "Pyruvate carboxylase (PC) is a mitochondrial enzyme that catalyzes the "
@@ -317,47 +349,47 @@ def test_r9_uncited_synthesis_real_OO_PC_narrative_would_fire():
         "Direct loss-of-function evidence for PC in this context has not been "
         "reported in the available literature."
     )
-    flag = r9_uncited_synthesis("PC", oo_pc_narrative)
+    flag = r8_uncited_synthesis("PC", oo_pc_narrative)
     assert flag is not None, (
-        "R9 must fire on the OO PC narrative: 3/4 claims are uncited (75% > 30% threshold)"
+        "R8 must fire on the OO PC narrative: 3/4 claims are uncited (75% > 30% threshold)"
     )
-    assert flag.rule == "R9"
+    assert flag.rule == "R8"
     assert flag.subtype == "uncited_synthesis"
 
 
-def test_tier_for_rule_has_r9():
-    """_TIER_FOR_RULE must contain an entry for R9 (uncited_synthesis)."""
+def test_tier_for_rule_has_r8():
+    """_TIER_FOR_RULE must contain an entry for R8 (uncited_synthesis)."""
     from affinage.audit_rules import _TIER_FOR_RULE
 
-    assert "R9" in _TIER_FOR_RULE
+    assert "R8" in _TIER_FOR_RULE
 
 
-def test_assign_tier_r9_alone_returns_grounding_tier():
-    """A gene that fires only R9 gets tier GROUNDING."""
+def test_assign_tier_r8_alone_returns_grounding_tier():
+    """A gene that fires only R8 gets tier GROUNDING."""
     from affinage.audit_rules import Flag, assign_tier
 
-    flags = [Flag(rule="R9", subtype="uncited_synthesis", detail="3/4 claims uncited (75%)")]
+    flags = [Flag(rule="R8", subtype="uncited_synthesis", detail="3/4 claims uncited (75%)")]
     tier, label, subtype = assign_tier(flags)
     assert tier == "GROUNDING"
     assert label != ""
 
 
-def test_r9_silent_when_all_sentences_cited():
-    """All sentences have [PMID:...] citations → R9 does not fire."""
-    from affinage.audit_rules import r9_uncited_synthesis
+def test_r8_uncited_silent_when_all_sentences_cited():
+    """All sentences have [PMID:...] citations → R8 does not fire."""
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "GENE phosphorylates CDK1 at Tyr15 to inhibit mitotic entry [PMID:11111]. "
         "GENE is recruited to the spindle checkpoint via MAD2 interaction [PMID:22222]. "
         "Depletion of GENE causes premature mitotic entry [PMID:33333]."
     )
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is None
 
 
-def test_r9_silent_with_one_uncited_opening_and_three_cited():
+def test_r8_uncited_silent_with_one_uncited_opening_and_three_cited():
     """One uncited opening + three cited sentences → 0.25 fraction, below 0.30 → no flag."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "GENE is a mitotic kinase involved in cell cycle regulation. "
@@ -365,13 +397,13 @@ def test_r9_silent_with_one_uncited_opening_and_three_cited():
         "GENE interacts with CDC25C [PMID:22222]. "
         "Depletion causes spindle defects [PMID:33333]."
     )
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is None
 
 
-def test_r9_fires_when_majority_uncited():
-    """3 uncited sentences out of 4 total → fraction 0.75, above 0.30 → R9 fires."""
-    from affinage.audit_rules import r9_uncited_synthesis
+def test_r8_uncited_fires_when_majority_uncited():
+    """3 uncited sentences out of 4 total → fraction 0.75, above 0.30 → R8 fires."""
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "PC is a mitochondrial enzyme that catalyzes the ATP-dependent carboxylation of pyruvate. "
@@ -379,34 +411,34 @@ def test_r9_fires_when_majority_uncited():
         "PC plays a central role in gluconeogenesis and lipogenesis. "
         "PC is required for anaplerosis in cancer cells [PMID:12345]."
     )
-    flag = r9_uncited_synthesis("GENE", narrative)
+    flag = r8_uncited_synthesis("GENE", narrative)
     assert flag is not None
-    assert flag.rule == "R9"
+    assert flag.rule == "R8"
     assert flag.subtype == "uncited_synthesis"
 
 
-def test_r9_fires_at_custom_threshold():
+def test_r8_uncited_fires_at_custom_threshold():
     """uncited_fraction_threshold is tunable: 1/3 ≈ 0.33 fires at default (0.30) but not at 0.40."""
-    from affinage.audit_rules import r9_uncited_synthesis
+    from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
         "GENE is a protein kinase. "
         "GENE phosphorylates CDK1 [PMID:11111]. "
         "GENE localizes to the nucleus [PMID:22222]."
     )
-    flag_default = r9_uncited_synthesis("GENE", narrative)
+    flag_default = r8_uncited_synthesis("GENE", narrative)
     assert flag_default is not None  # 1/3 ≈ 0.33 > 0.30 default threshold → fires
 
-    flag_lenient = r9_uncited_synthesis("GENE", narrative, uncited_fraction_threshold=0.40)
+    flag_lenient = r8_uncited_synthesis("GENE", narrative, uncited_fraction_threshold=0.40)
     assert flag_lenient is None  # 1/3 ≈ 0.33 < 0.40 lenient threshold → silent
 
 
 def test_old_r10_name_removed():
-    """r10_uncited_synthesis must not exist; use r9_uncited_synthesis."""
+    """r10_uncited_synthesis must not exist; use r8_uncited_synthesis."""
     import affinage.audit_rules as ar
 
     assert not hasattr(ar, "r10_uncited_synthesis"), (
-        "r10_uncited_synthesis should have been removed; use r9_uncited_synthesis"
+        "r10_uncited_synthesis should have been removed; use r8_uncited_synthesis"
     )
 
 

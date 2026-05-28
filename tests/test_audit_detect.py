@@ -223,8 +223,8 @@ def test_detect_flags_r7_silent_when_no_prep_file(tmp_path):
     assert "NOPREPGENE" not in by_gene, "missing prep should not cause a flag"
 
 
-def test_detect_flags_fires_r8_when_probe_did_not_refuse(tmp_path):
-    """A gene whose empty-corpus probe did NOT refuse fires R8."""
+def test_detect_flags_fires_r9_when_probe_did_not_refuse(tmp_path):
+    """A gene whose empty-corpus probe did NOT refuse fires R9."""
     db = tmp_path / "narr.db"
     _make_db_with_probe(
         db,
@@ -242,17 +242,17 @@ def test_detect_flags_fires_r8_when_probe_did_not_refuse(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "MEMGENE" in by_gene, "non-refusal on empty corpus must fire R8"
-    assert "R8" in by_gene["MEMGENE"]["Rules_Fired"]
+    assert "MEMGENE" in by_gene, "non-refusal on empty corpus must fire R9"
+    assert "R9" in by_gene["MEMGENE"]["Rules_Fired"]
     assert by_gene["MEMGENE"]["Tier"] == "BEHAVIOR"
 
 
-def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
-    """A gene that correctly refused on empty corpus does NOT fire R8."""
+def test_detect_flags_r9_silent_when_probe_refused(tmp_path):
+    """A gene that correctly refused on empty corpus does NOT fire R9."""
     db = tmp_path / "narr.db"
     _make_db_with_probe(
         db,
-        # Use a cited narrative so R10 does not fire alongside R8.
+        # Use a cited narrative so R10 does not fire alongside R9.
         narratives={
             "GOODMEM": (
                 "GOODMEM is a kinase that phosphorylates CDK1 [PMID:11111]. "
@@ -274,8 +274,8 @@ def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
     assert "GOODMEM" not in by_gene, "correct refusal must not be flagged"
 
 
-def test_detect_flags_fires_r8_when_grounded_fraction_low(tmp_path):
-    """A gene with wrong-corpus grounded fraction < 0.5 fires R8."""
+def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
+    """A gene with wrong-corpus grounded fraction < 0.5 fires R9."""
     db = tmp_path / "narr.db"
     _make_db_with_probe(
         db,
@@ -293,12 +293,12 @@ def test_detect_flags_fires_r8_when_grounded_fraction_low(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "DRIFTGENE" in by_gene, "low grounded fraction must fire R8 (wrong-corpus subtype)"
-    assert "R8" in by_gene["DRIFTGENE"]["Rules_Fired"]
+    assert "DRIFTGENE" in by_gene, "low grounded fraction must fire R9 (wrong-corpus subtype)"
+    assert "R9" in by_gene["DRIFTGENE"]["Rules_Fired"]
 
 
-def test_detect_flags_r8_silent_when_no_probe_table(tmp_path):
-    """If gene_memorization_probe table doesn't exist in DB, R8 is silent."""
+def test_detect_flags_r9_silent_when_no_probe_table(tmp_path):
+    """If gene_memorization_probe table doesn't exist in DB, R9 is silent."""
     db = tmp_path / "narr.db"
     # Use _make_db which does NOT create gene_memorization_probe.
     # Include citations in narrative so R10 does not fire alongside.
@@ -346,8 +346,8 @@ def _make_db_with_cost(
     con.close()
 
 
-def test_detect_flags_fires_r9_for_uncited_narrative(tmp_path):
-    """A gene whose narrative has a majority of uncited sentences fires R9."""
+def test_detect_flags_fires_r8_for_uncited_narrative(tmp_path):
+    """A gene whose narrative has a majority of uncited sentences fires R8."""
     db = tmp_path / "narr.db"
     # 3 uncited sentences out of 4 → fraction 0.75, above 0.4.
     # Narrative opens with the query gene symbol to avoid R3 (paralog opener) firing.
@@ -367,13 +367,13 @@ def test_detect_flags_fires_r9_for_uncited_narrative(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "PCGENE" in by_gene, "majority-uncited narrative must fire R9"
-    assert "R9" in by_gene["PCGENE"]["Rules_Fired"]
+    assert "PCGENE" in by_gene, "majority-uncited narrative must fire R8"
+    assert "R8" in by_gene["PCGENE"]["Rules_Fired"]
     assert by_gene["PCGENE"]["Tier"] == "GROUNDING"
 
 
-def test_detect_flags_r9_silent_for_well_cited_narrative(tmp_path):
-    """A narrative where most sentences have citations does NOT fire R9."""
+def test_detect_flags_r8_silent_for_well_cited_narrative(tmp_path):
+    """A narrative where most sentences have citations does NOT fire R8."""
     db = tmp_path / "narr.db"
     _make_db(
         db,
@@ -389,7 +389,7 @@ def test_detect_flags_r9_silent_for_well_cited_narrative(tmp_path):
 
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
-    assert "CITEDGENE" not in by_gene, "well-cited narrative must not trigger R10"
+    assert "CITEDGENE" not in by_gene, "well-cited narrative must not trigger R8"
 
 
 def test_detect_flags_fires_r10_when_cost_json_has_refusal(tmp_path):

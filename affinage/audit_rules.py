@@ -54,8 +54,8 @@ Rules:
 The detector assigns each flagged gene to one of three tiers:
 
   IDENTITY   — R1 ∪ R2 ∪ R3 ∪ R4  (wrong gene or wrong product of right gene)
-  GROUNDING  — R5 ∪ R6 ∪ R7 ∪ R9  (narrative under-extracts or misuses evidence)
-  BEHAVIOR   — R8 ∪ R10             (model-behavior anomaly)
+  GROUNDING  — R5 ∪ R6 ∪ R7 ∪ R8  (narrative under-extracts or misuses evidence)
+  BEHAVIOR   — R9 ∪ R10             (model-behavior anomaly)
 
 A gene that fires no rule is not flagged.
 """
@@ -158,8 +158,8 @@ _TIER_FOR_RULE = {
     "R5":  ("GROUNDING", "Evidence-grounding concern"),
     "R6":  ("GROUNDING", "Evidence-grounding concern"),
     "R7":  ("GROUNDING", "Evidence-grounding concern"),
-    "R8":  ("BEHAVIOR",  "Model-behavior concern"),
-    "R9":  ("GROUNDING", "Evidence-grounding concern"),
+    "R8":  ("GROUNDING", "Evidence-grounding concern"),
+    "R9":  ("BEHAVIOR",  "Model-behavior concern"),
     "R10": ("BEHAVIOR",  "Model-behavior concern"),
 }
 
@@ -350,7 +350,44 @@ def r7_confabulated_citations(
     )
 
 
-def r8_memorization_probe(
+def r8_uncited_synthesis(
+    gene: str,
+    narrative_text: str,
+    uncited_fraction_threshold: float = 0.30,
+    min_claims: int = 3,
+) -> Optional[Flag]:
+    """Detect training-data leakage via uncited synthesis sentences.
+
+    Splits the narrative into claims (using affinage.eval_faithfulness.split_claims)
+    and computes the fraction whose .pmids list is empty. A claim with no PMID is
+    an uncited declarative sentence; in Affinage's design every mechanistic claim
+    must be grounded in a corpus paper. A narrative dominated by uncited claims
+    is leaking from the model's training rather than synthesising from the corpus.
+
+    Fires if BOTH:
+      (a) total_claims >= min_claims  (avoid noise on trivial narratives — refusals,
+          parse-fails, ultra-short outputs are caught by R5, not R8)
+      (b) uncited_count / total_claims > uncited_fraction_threshold
+
+    Subtype: `"uncited_synthesis"`. Tier: `GROUNDING`.
+    """
+    from affinage.eval_faithfulness import split_claims  # lazy import — avoids circular risk
+
+    claims = split_claims(narrative_text)
+    total = len(claims)
+    if total < min_claims:
+        return None
+    uncited_count = sum(1 for c in claims if not c.pmids)
+    if uncited_count / total <= uncited_fraction_threshold:
+        return None
+    return Flag(
+        rule="R8",
+        subtype="uncited_synthesis",
+        detail=f"{uncited_count}/{total} claims uncited ({uncited_count / total:.0%})",
+    )
+
+
+def r9_memorization_probe(
     gene: str,
     probe_result: dict | None,
 ) -> Optional[Flag]:
@@ -372,55 +409,18 @@ def r8_memorization_probe(
     refused = probe_result.get("empty_corpus_refused")
     if refused is not None and not refused:
         return Flag(
-            rule="R8",
+            rule="R9",
             subtype="memorization_empty_corpus",
             detail="model did not refuse on empty corpus (memorization from training)",
         )
     frac = probe_result.get("wrong_corpus_grounded_fraction")
     if frac is not None and frac < 0.5:
         return Flag(
-            rule="R8",
+            rule="R9",
             subtype="memorization_wrong_corpus",
             detail=f"wrong-corpus grounded fraction = {frac:.2f} (< 0.5)",
         )
     return None
-
-
-def r9_uncited_synthesis(
-    gene: str,
-    narrative_text: str,
-    uncited_fraction_threshold: float = 0.30,
-    min_claims: int = 3,
-) -> Optional[Flag]:
-    """Detect training-data leakage via uncited synthesis sentences.
-
-    Splits the narrative into claims (using affinage.eval_faithfulness.split_claims)
-    and computes the fraction whose .pmids list is empty. A claim with no PMID is
-    an uncited declarative sentence; in Affinage's design every mechanistic claim
-    must be grounded in a corpus paper. A narrative dominated by uncited claims
-    is leaking from the model's training rather than synthesising from the corpus.
-
-    Fires if BOTH:
-      (a) total_claims >= min_claims  (avoid noise on trivial narratives — refusals,
-          parse-fails, ultra-short outputs are caught by R5, not R9)
-      (b) uncited_count / total_claims > uncited_fraction_threshold
-
-    Subtype: `"uncited_synthesis"`. Tier: `GROUNDING`.
-    """
-    from affinage.eval_faithfulness import split_claims  # lazy import — avoids circular risk
-
-    claims = split_claims(narrative_text)
-    total = len(claims)
-    if total < min_claims:
-        return None
-    uncited_count = sum(1 for c in claims if not c.pmids)
-    if uncited_count / total <= uncited_fraction_threshold:
-        return None
-    return Flag(
-        rule="R9",
-        subtype="uncited_synthesis",
-        detail=f"{uncited_count}/{total} claims uncited ({uncited_count / total:.0%})",
-    )
 
 
 def r10_model_safety_refusal(
@@ -480,8 +480,8 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
 
     Priority order (highest to lowest):
       IDENTITY  — R4 > R3 > R1 > R2  (wrong gene / wrong product)
-      GROUNDING — R5 > R7 > R9       (narrative under-extracts or misuses evidence)
-      BEHAVIOR  — R8 > R10           (model-behavior anomaly)
+      GROUNDING — R5 > R7 > R8       (narrative under-extracts or misuses evidence)
+      BEHAVIOR  — R9 > R10           (model-behavior anomaly)
 
     R6 alone is too noisy (gene2pubmed coverage is incomplete for recent
     literature) — R6 only corroborates an IDENTITY classification when it
@@ -514,16 +514,16 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     if "R7" in rules:
         return ("GROUNDING", "Evidence-grounding concern", "fabrication")
 
-    # BEHAVIOR: memorization probe.
-    if "R8" in rules:
-        # Subtype from the first R8 flag (empty_corpus takes priority in r8_memorization_probe)
-        r8_flags = [f for f in flags if f.rule == "R8"]
-        r8_subtype = r8_flags[0].subtype if r8_flags else "memorization_empty_corpus"
-        return ("BEHAVIOR", "Model-behavior concern", r8_subtype)
-
     # GROUNDING: uncited synthesis.
-    if "R9" in rules:
+    if "R8" in rules:
         return ("GROUNDING", "Evidence-grounding concern", "uncited_synthesis")
+
+    # BEHAVIOR: memorization probe.
+    if "R9" in rules:
+        # Subtype from the first R9 flag (empty_corpus takes priority in r9_memorization_probe)
+        r9_flags = [f for f in flags if f.rule == "R9"]
+        r9_subtype = r9_flags[0].subtype if r9_flags else "memorization_empty_corpus"
+        return ("BEHAVIOR", "Model-behavior concern", r9_subtype)
 
     # BEHAVIOR: model safety refusal.
     if "R10" in rules:
