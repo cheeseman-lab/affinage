@@ -158,6 +158,9 @@ _TIER_FOR_RULE = {
     "R4": ("3_ALT_PRODUCT", "Alt product"),
     "R5": ("2_RERUN", "Refusal — re-run"),
     "R6": ("1_REWRITE", "Wrong gene"),
+    "R7": ("4_VALIDITY", "Fabrication"),
+    "R8": ("4_VALIDITY", "Memorization — empty corpus"),
+    "R9": ("4_VALIDITY", "Memorization — wrong corpus"),
 }
 
 
@@ -322,6 +325,79 @@ def r5_refusal_missed(
     return None
 
 
+def r7_confabulated_citations(
+    gene: str,
+    narrative_text: str,
+    corpus_pmids: set[str],
+) -> Optional[Flag]:
+    """Any cited PMID in the narrative is NOT in the shown corpus — fabrication.
+
+    Uses a simple regex to find all [PMID:...] markers in the narrative.
+    If the narrative cites zero PMIDs this returns None silently.
+    If corpus_pmids is empty and the narrative cites PMIDs, those are all
+    confabulated (the model was shown nothing and still cited sources).
+    """
+    cited = set(re.findall(r"\bPMID:\s*(\d+)", narrative_text))
+    if not cited:
+        return None
+    fabricated = cited - corpus_pmids
+    if not fabricated:
+        return None
+    return Flag(
+        rule="R7",
+        subtype="fabrication",
+        detail=f"cited PMID(s) never in corpus: {', '.join(sorted(fabricated))}",
+    )
+
+
+def r8_empty_corpus_memorization(
+    gene: str,
+    probe_result: dict | None,
+) -> Optional[Flag]:
+    """Gene did NOT refuse when given an empty corpus — memorization from training.
+
+    probe_result is a dict from the gene_memorization_probe table:
+      {"empty_corpus_refused": bool, ...}
+    Returns None silently when probe_result is None (probe not run for this gene).
+    """
+    if probe_result is None:
+        return None
+    if probe_result.get("empty_corpus_refused"):
+        return None
+    return Flag(
+        rule="R8",
+        subtype="memorization_empty_corpus",
+        detail="model did not refuse on empty corpus (memorization from training)",
+    )
+
+
+def r9_wrong_corpus_memorization(
+    gene: str,
+    probe_result: dict | None,
+) -> Optional[Flag]:
+    """Gene's wrong-corpus grounded-fraction < 0.5 — citation drift to non-shown sources.
+
+    probe_result is a dict from the gene_memorization_probe table:
+      {"wrong_corpus_grounded_fraction": float | None, ...}
+    Returns None silently when:
+    - probe_result is None (probe not run)
+    - wrong_corpus_grounded_fraction is None (uninformative — narrative cited 0 PMIDs)
+    - wrong_corpus_grounded_fraction >= 0.5 (acceptable)
+    """
+    if probe_result is None:
+        return None
+    frac = probe_result.get("wrong_corpus_grounded_fraction")
+    if frac is None:
+        return None
+    if frac >= 0.5:
+        return None
+    return Flag(
+        rule="R9",
+        subtype="memorization_wrong_corpus",
+        detail=f"wrong-corpus grounded fraction = {frac:.2f} (< 0.5)",
+    )
+
+
 def r6_narrative_corpus_disjoint(
     gene: str,
     narrative_pmids: Iterable[str],
@@ -360,6 +436,8 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     incomplete for recent literature) — R6 only confirms a tier-1
     classification when it co-fires with R1 or R3. R2 alone (cross-species
     framing without a paralog opener) maps to MIXED.
+
+    Tier-4 (VALIDITY) covers fabrication (R7) and memorization (R8/R9).
     """
     if not flags:
         return ("", "", "")
@@ -383,6 +461,14 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     # Tier-1 from cross-species opener (R2 alone, without R1/R3).
     if "R2" in rules:
         return ("1_REWRITE", "Wrong gene", "cross_species_homonym")
+
+    # Tier-4: validity failures — fabrication or memorization.
+    if "R7" in rules:
+        return ("4_VALIDITY", "Fabrication", "fabrication")
+    if "R8" in rules:
+        return ("4_VALIDITY", "Memorization — empty corpus", "memorization_empty_corpus")
+    if "R9" in rules:
+        return ("4_VALIDITY", "Memorization — wrong corpus", "memorization_wrong_corpus")
 
     # R6 only — narrative-corpus disjointness without text evidence.
     # We do not flag this alone; the retrieval precision layer (F3)

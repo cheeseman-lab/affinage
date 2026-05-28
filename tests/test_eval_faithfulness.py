@@ -1,7 +1,10 @@
 from affinage.eval_faithfulness import (
     ABSTRACT_MISSING,
     CONFABULATED,
-    FAITHFUL,
+    CONTRADICTED,
+    LOOSELY,
+    PARTIAL,
+    SUPPORTED,
     UNCITED,
     UNSUPPORTED,
     aggregate,
@@ -77,14 +80,14 @@ class _MockJudge:
     def judge(self, claim: str, abstracts: list[str]) -> dict:
         joined = " ".join(abstracts).lower()
         if "substrate x" in joined and "substrate x" in claim.lower():
-            return {"verdict": FAITHFUL, "rationale": "abstract states it"}
+            return {"verdict": SUPPORTED, "rationale": "abstract states it"}
         return {"verdict": UNSUPPORTED, "rationale": "not in abstract"}
 
 
 def test_score_claims_with_judge_and_aggregate():
     nar = "GENE binds substrate X [PMID:111]. GENE cures cancer [PMID:111]."
     results = score_claims(nar, CORPUS, judge=_MockJudge())
-    assert results[0]["verdict"] == FAITHFUL
+    assert results[0]["verdict"] == SUPPORTED
     assert results[1]["verdict"] == UNSUPPORTED
     agg = aggregate(results)
     assert agg["n_cited_judged"] == 2
@@ -95,3 +98,63 @@ def test_aggregate_handles_no_cited_claims():
     agg = aggregate([{"claim": "x", "pmids": [], "verdict": UNCITED}])
     assert agg["faithfulness_rate"] is None
     assert agg["counts"][UNCITED] == 1
+
+
+# ---------------------------------------------------------------------------
+# 5-point verdict constants and _verdict_for_score mapping
+# ---------------------------------------------------------------------------
+
+
+def test_five_point_verdict_constants_exist():
+    """The five rubric-aligned verdict labels must be importable."""
+    assert SUPPORTED == "supported"
+    assert LOOSELY == "loosely_supported"
+    assert PARTIAL == "partial_overreach"
+    assert UNSUPPORTED == "unsupported"
+    assert CONTRADICTED == "contradicted"
+
+
+def test_verdict_for_score_maps_all_five_points():
+    """_verdict_for_score must return the correct label for each score 1-5."""
+    from affinage.eval_faithfulness import _verdict_for_score
+
+    assert _verdict_for_score(5) == SUPPORTED
+    assert _verdict_for_score(4) == LOOSELY
+    assert _verdict_for_score(3) == PARTIAL
+    assert _verdict_for_score(2) == UNSUPPORTED
+    assert _verdict_for_score(1) == CONTRADICTED
+
+
+def test_aggregate_five_point_distribution_counts():
+    """aggregate() returns a 'headline' dict with counts keyed by '1'-'5'
+    and a faithfulness_rate counting score 4+5 / judged."""
+    from affinage.eval_faithfulness import _verdict_for_score
+
+    # Simulate: 1 supported (5), 7 loosely (4), 14 partial (3), 0 unsupported, 0 contradicted
+    judged_results = (
+        [{"claim": "c", "pmids": ["1"], "verdict": SUPPORTED}]
+        + [{"claim": "c", "pmids": ["1"], "verdict": LOOSELY}] * 7
+        + [{"claim": "c", "pmids": ["1"], "verdict": PARTIAL}] * 14
+    )
+    agg = aggregate(judged_results)
+
+    assert agg["n_cited_judged"] == 22
+    # faithfulness_rate = (supported + loosely) / judged = 8/22
+    assert abs(agg["faithfulness_rate"] - 8 / 22) < 1e-9
+    # headline keyed by string score
+    assert "headline" in agg
+    assert agg["headline"]["5"] == 1
+    assert agg["headline"]["4"] == 7
+    assert agg["headline"]["3"] == 14
+    assert agg["headline"]["2"] == 0
+    assert agg["headline"]["1"] == 0
+
+
+def test_aggregate_faithfulness_rate_counts_loosely_as_faithful():
+    """LOOSELY (score 4) must count toward the faithfulness rate, not against it."""
+    results = [
+        {"claim": "a", "pmids": ["1"], "verdict": LOOSELY},
+        {"claim": "b", "pmids": ["1"], "verdict": PARTIAL},
+    ]
+    agg = aggregate(results)
+    assert agg["faithfulness_rate"] == 0.5  # 1/2

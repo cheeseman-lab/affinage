@@ -10,13 +10,17 @@
 >   current production DB after the gate clears. The pre-rerun production DB is
 >   archived as `results/affinage.db.gz`.
 >
-> The current R-rule set in use is **R1–R6** (`affinage/audit_rules.py`):
+> The current R-rule set in use is **R1–R9** (`affinage/audit_rules.py`):
 > R1 alias_collision · R2 cross_species · R3 paralog_opener · R4 alt_product ·
-> R5 refusal_missed · R6 narrative_corpus_disjoint. The earlier R1–R3 structural
-> gate (old numbering) is gone: the redesign is a single pass, and R1–R6 now
-> serve as a regression tripwire, not a quality gate. (In the pre-redesign
-> two-pass codebase these were numbered R4–R9; old R1–R3 were the structural
-> gate eliminated by F1–F4.)
+> R5 refusal_missed · R6 narrative_corpus_disjoint ·
+> R7 fabrication (PMID cited but never shown) ·
+> R8 memorization_empty_corpus (did not refuse on empty corpus) ·
+> R9 memorization_wrong_corpus (citation drift to non-shown sources).
+> R8/R9 require a probe run; absent rows at genome scale are not flags.
+> The earlier R1–R3 structural gate (old numbering) is gone: the redesign is
+> a single pass, and R1–R9 now serve as a regression tripwire, not a quality
+> gate. (In the pre-redesign two-pass codebase these were numbered R4–R9;
+> old R1–R3 were the structural gate eliminated by F1–F4.)
 
 Both reviewers rated the paper **7 / accept**. The reviews converge on a
 single dominant ask: **the paper does not evaluate factual correctness** —
@@ -551,6 +555,50 @@ demonstration that the cost-effectiveness story holds across model choices.
   > Affinage and UniProt annotations; the 1,766 novel-vs-UniProt annotations
   > are reported separately as "additions" — the headline coverage story
   > stays, but it is no longer framed as the validity story.
+
+---
+
+## Appendix: 5-gene smoke validation (intermediate, not the gate)
+
+Before committing the full 100-gene cohort run (~$60), an intermediate 5-gene end-to-end smoke was executed on the first five cohort genes (PC, FZR1, PEF1, MAFA, LDLRAD3 — all drawn from the failure half of the cohort). Total spend: ~$13 (cohort + ablations + memorization probes; GPU judges free at this scale). The purpose was to validate the full evaluation chain runs end-to-end before scaling; the pre-committed thresholds are calibrated for n=100, so PASS/FAIL on n=5 is diagnostic, not gating.
+
+### What the smoke validated
+
+| Component | Validation |
+|---|---|
+| New-pipeline cohort runner (`run_cohort.py`) | `results/100_gene.db` written with `ok=5, failed=0` in 4.3 min |
+| Deterministic compare() | All metrics computed without crash |
+| R1–R6 audit detector with context-DB split | 2/5 flags (PC, LDLRAD3 — both R5/refusal_missed) |
+| Confabulated-citations test | 0/22 confabulated (V0 baseline was 5.11%) |
+| Memorization probes (b) + (c) | **100% empty-corpus refusal; 1.0 wrong-corpus grounded fraction** |
+| Ablation runner (6 variants × 5 genes) | All 6 DBs produced; *Stage-1 ablation revealed*: direct_opus / direct_sonnet had **4/5 parse failures** vs SO baseline's 1/5 — Stage 1 is load-bearing |
+| Prometheus faithfulness GPU job | Completed; rate **36.4%** (8/22 faithful, 14 unsupported, 0 contradicted) |
+| Prometheus pairwise vs UniProt GPU job | Completed; **3 wins / 0 losses on 3 evaluable pairs** (PC and LDLRAD3 excluded — no real candidate narrative) |
+| Prometheus pairwise vs V0 baseline | **Empty cohort** — V0 had no real narrative for any of the 5 cohort genes (3 refusals, 2 parse-fails). Smoke artifact: all 5 were V0-failure-class. Will work at 100-gene scale where 50/50 controls have real V0 narratives. |
+
+### Narrative-level outcomes (the directional signal)
+
+| Gene | V0 narrative | New pipeline narrative | Outcome |
+|------|--------------|------------------------|---------|
+| **PC** | refusal ("Insufficient on-target evidence") | refusal (same) | not rescued — ambiguous symbol, hard case |
+| **FZR1** | "Parse failed" (12 chars) | 15,902-char rich PMID-anchored narrative | **rescued from parse-fail** |
+| **PEF1** | refusal | 1,111-char narrative | **rescued from refusal** |
+| **MAFA** | refusal (the canonical failure case cited above) | 2,311-char rich narrative naming RIPE3b/C1, PDX-1, BETA2/NeuroD, GSK3 phosphodegron, S64F insulinomatosis | **rescued — the canonical R5 case is fixed** |
+| **LDLRAD3** | "Parse failed — see logs" (23 chars) | "Parse failed" fallback (23 chars) | not rescued — residual Stage-2 JSON robustness issue, see below |
+
+V0 produced **0 real narratives out of 5**; the new pipeline produced **3 real narratives** (FZR1, PEF1, MAFA). MAFA being rescued is the strongest single-case validation that F1–F4 fixes the cited diagnosis (real mechanism paper buried under interactome maps).
+
+### One real flag
+
+**Faithfulness rate of 36.4% on the smoke is low**, driven by Prometheus marking 14/22 claims as `unsupported` (overreach beyond the cited abstract). Breakdown: PEF1 4/4 faithful, FZR1 2/8, MAFA 2/10. **Zero `contradicted`** (no flipped negatives or factual errors). The signal is *overconfidence*, not *fabrication*. Possible causes: (i) genuinely overreaching declarative claims that go beyond the abstract; (ii) Prometheus interpreting partial support as `unsupported`; (iii) abstract-only retrieval missing the supporting detail. Investigate at 100-gene scale; if the pattern holds, consider tightening the Stage-2 prompt's claim-grounding criterion before the genome rerun. **(Also note: this is part of why we are measuring faithfulness — the rebuttal claim is not "we're perfect," it's "we measure where we overreach and report it.")**
+
+### One residual robustness issue
+
+**LDLRAD3 parse-fails consistently** — at Stage 1 in the production SO combo, at Stage 2 in 4 of 6 ablation variants. The Stage-2 fallback path ("Parse failed — see logs") triggers cleanly (no crash), but produces no narrative. Worth investigating before camera-ready whether the LDLRAD3 corpus contains JSON-breaking sequences (e.g. unescaped braces in titles) or whether it's model-output instability. Smoke-scale issue; minor blast radius.
+
+### Aggregate gate verdict
+
+`results/cohort/GATE_REPORT.md` shows **4 PASS / 4 FAIL / 1 PENDING** on the 5-gene smoke against the n=100-calibrated thresholds — as expected for failure-packed n=5. The numbers prove the chain works; the FAIL verdicts are diagnostic, not real failures. The 100-gene cohort run is what determines gate outcome.
 
 ---
 

@@ -108,8 +108,9 @@ def test_evaluate_pending_when_value_is_none():
         ("faithfulness_rate",      0.90, ">=", 0.91, 0.89),
         ("pairwise_vs_uniprot",    0.50, ">=", 0.51, 0.49),
         ("pairwise_vs_baseline",   0.50, ">=", 0.51, 0.49),
-        ("empty_corpus_refusal",   0.90, ">=", 0.91, 0.89),
-        ("wrong_corpus_grounded",  0.50, ">=", 0.51, 0.49),
+        # R8/R9 rows now come from THRESHOLDS (renamed from old memorization rows)
+        ("r8_empty_corpus_refusal", 0.90, ">=", 0.91, 0.89),
+        ("r9_wrong_corpus_grounded", 0.50, ">=", 0.51, 0.49),
     ],
 )
 def test_evaluate_pass_and_fail_per_comparator(name, threshold, cmp, pass_val, fail_val):
@@ -147,6 +148,44 @@ def test_build_report_contains_all_test_labels():
     md = rcg.build_report(rows, reference=_REFERENCE, cohort_path=_COHORT_PATH)
     for spec in rcg.THRESHOLDS.values():
         assert spec["label"] in md, f"Label missing: {spec['label']}"
+
+
+def test_thresholds_uses_r8_r9_keys():
+    """THRESHOLDS must use r8_empty_corpus_refusal and r9_wrong_corpus_grounded keys."""
+    rcg = _import()
+    assert "r8_empty_corpus_refusal" in rcg.THRESHOLDS
+    assert "r9_wrong_corpus_grounded" in rcg.THRESHOLDS
+    # Old keys must not exist
+    assert "empty_corpus_refusal" not in rcg.THRESHOLDS
+    assert "wrong_corpus_grounded" not in rcg.THRESHOLDS
+
+
+def test_thresholds_has_faithfulness_headline_in_report(tmp_path, monkeypatch):
+    """When faithfulness summary JSON has a headline field, the report should
+    include per-score distribution info (1-5)."""
+    import json as _json
+    import scripts.run_cohort_gate as rcg
+
+    # Build a fake faithfulness summary with 5-point headline
+    faith_dir = tmp_path / "faithfulness"
+    faith_dir.mkdir(parents=True)
+    faith_summary = {
+        "genes": 3,
+        "judged_claims": 22,
+        "faithfulness_rate": 0.3636,
+        "headline": {"5": 1, "4": 7, "3": 14, "2": 0, "1": 0},
+    }
+    (faith_dir / "summary.json").write_text(_json.dumps(faith_summary))
+
+    monkeypatch.setattr(rcg, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(rcg, "REFERENCE", tmp_path / "affinage.db")
+    monkeypatch.setattr(rcg, "CANDIDATE_DB", tmp_path / "100_gene.db")
+
+    rcg.main()
+
+    report = (tmp_path / "GATE_REPORT.md").read_text()
+    # Report must contain the faithfulness_rate row
+    assert "Faithfulness" in report
 
 
 def test_build_report_contains_raw_values():

@@ -7,6 +7,18 @@ verdicts (UNCITED synthesis sentences, ABSTRACT_MISSING) are counted without the
 judge. Writes per-claim scores + an aggregate faithfulness rate.
 
 GPU only — runs under scripts/eval_prometheus.sbatch (mode `faithfulness`).
+This runner is **cohort-scale only** — per-claim Prometheus scoring is too
+expensive for genome-wide use.
+
+Two intended invocation patterns:
+
+  (a) Cohort faithfulness check (100-gene gate + full genome subset):
+        python scripts/run_faithfulness_eval.py --db results/100_gene.db
+
+  (b) Variant-specific faithfulness (e.g. ablation variant):
+        python scripts/run_faithfulness_eval.py --db results/cohort/v2_full.db \\
+            --prep-dir results/.prep_v2 \\
+            --out results/cohort/faithfulness_v2_full
 
     python scripts/run_faithfulness_eval.py --limit 500
 
@@ -32,10 +44,13 @@ from affinage.eval_faithfulness import (
     ABSTRACT_MISSING,
     CONFABULATED,
     CONTRADICTED,
-    FAITHFUL,
+    LOOSELY,
+    PARTIAL,
     PREP_DIR,
+    SUPPORTED,
     UNCITED,
     UNSUPPORTED,
+    _verdict_for_score,
     corpus_pmids,
     load_corpus,
     parse_corpus_abstracts,
@@ -68,12 +83,6 @@ _INSTRUCTION = (
 )
 
 
-def _verdict_for_score(score: int) -> str:
-    if score >= 4:
-        return FAITHFUL
-    if score <= 1:
-        return CONTRADICTED
-    return UNSUPPORTED
 
 
 def load_cohort(db_path: Path, limit: int | None, seed: int) -> list[tuple[str, str]]:
@@ -168,20 +177,29 @@ def main() -> None:
     )
 
     rows = []
-    counts = {FAITHFUL: 0, UNSUPPORTED: 0, CONTRADICTED: 0}
+    counts: dict[str, int] = {SUPPORTED: 0, LOOSELY: 0, PARTIAL: 0, UNSUPPORTED: 0, CONTRADICTED: 0}
     for gene, claim, score, feedback in zip(g_list, claims, scores, feedbacks):
         verdict = _verdict_for_score(int(score))
-        counts[verdict] += 1
+        counts[verdict] = counts.get(verdict, 0) + 1
         rows.append({"gene": gene, "claim": claim, "score": int(score),
                      "verdict": verdict, "feedback": feedback})
 
     judged = sum(counts.values())
+    faithful_n = counts[SUPPORTED] + counts[LOOSELY]
+    headline = {
+        "5": counts[SUPPORTED],
+        "4": counts[LOOSELY],
+        "3": counts[PARTIAL],
+        "2": counts[UNSUPPORTED],
+        "1": counts[CONTRADICTED],
+    }
     summary = {
         "genes": len(cohort),
         "judged_claims": judged,
         "deterministic": det,
         "counts": counts,
-        "faithfulness_rate": (counts[FAITHFUL] / judged) if judged else None,
+        "headline": headline,
+        "faithfulness_rate": (faithful_n / judged) if judged else None,
         "mean_score": (sum(r["score"] for r in rows) / judged) if judged else None,
     }
     args.out.mkdir(parents=True, exist_ok=True)

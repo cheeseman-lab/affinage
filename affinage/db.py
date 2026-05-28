@@ -5,6 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .memorization_probes import EmptyCorpusResult, WrongCorpusResult
 
 from .schemas import GeneRecord
 
@@ -200,6 +204,18 @@ _CREATE_GENE_CORPUS_PAPER_CITATIONS_INDEX = (
 )
 
 
+_CREATE_GENE_MEMORIZATION_PROBE_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_memorization_probe (
+    gene                          TEXT PRIMARY KEY,
+    empty_corpus_refused          INTEGER,
+    empty_corpus_narrative        TEXT,
+    wrong_corpus_corpus_gene      TEXT,
+    wrong_corpus_grounded_fraction REAL,
+    run_date                      TEXT
+)
+"""
+
+
 def init_db(db_path: Path = DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
@@ -231,6 +247,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
         conn.execute(_CREATE_GENE_CORPUS_PAPER_TABLE)
         conn.execute(_CREATE_GENE_CORPUS_PAPER_PMID_INDEX)
         conn.execute(_CREATE_GENE_CORPUS_PAPER_CITATIONS_INDEX)
+        conn.execute(_CREATE_GENE_MEMORIZATION_PROBE_TABLE)
 
 
 def replace_audit_flags(rows: list[dict], db_path: Path = DB_PATH) -> None:
@@ -252,6 +269,39 @@ def replace_audit_flags(rows: list[dict], db_path: Path = DB_PATH) -> None:
             rows,
         )
         conn.commit()
+
+
+def upsert_memorization_probe(
+    gene: str,
+    ec_result: EmptyCorpusResult | None,
+    wc_result: WrongCorpusResult | None,
+    db_path: Path = DB_PATH,
+) -> None:
+    """Write one row per gene into gene_memorization_probe.
+
+    ec_result: EmptyCorpusResult from run_empty_corpus_probe (may be None).
+    wc_result: WrongCorpusResult from run_wrong_corpus_probe (may be None).
+    Upserts idempotently; re-running overwrites the previous row.
+    """
+    import datetime
+
+    run_date = datetime.datetime.utcnow().isoformat()
+    ec_refused = (1 if ec_result.refused else 0) if ec_result is not None else None
+    ec_narrative = ec_result.narrative if ec_result is not None else None
+    wc_corpus_gene = wc_result.corpus_gene if wc_result is not None else None
+    wc_fraction = wc_result.fraction_grounded if wc_result is not None else None
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(_CREATE_GENE_MEMORIZATION_PROBE_TABLE)
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO gene_memorization_probe
+                (gene, empty_corpus_refused, empty_corpus_narrative,
+                 wrong_corpus_corpus_gene, wrong_corpus_grounded_fraction, run_date)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (gene, ec_refused, ec_narrative, wc_corpus_gene, wc_fraction, run_date),
+        )
 
 
 def upsert_retry(

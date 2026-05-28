@@ -26,7 +26,7 @@ THRESHOLDS: dict[str, dict] = {
     "audit_flag_rate": {
         "threshold": 0.05,
         "cmp": "<=",
-        "label": "R1–R6 audit-flag rate",
+        "label": "R1–R9 audit-flag rate",
     },
     "refusal_rate_candidate": {
         "threshold": 0.10,
@@ -58,15 +58,15 @@ THRESHOLDS: dict[str, dict] = {
         "cmp": ">=",
         "label": "Pairwise vs V0 baseline win-rate",
     },
-    "empty_corpus_refusal": {
+    "r8_empty_corpus_refusal": {
         "threshold": 0.90,
         "cmp": ">=",
-        "label": "Empty-corpus probe refusal rate (b)",
+        "label": "R8 — memorization empty-corpus refusal rate",
     },
-    "wrong_corpus_grounded": {
+    "r9_wrong_corpus_grounded": {
         "threshold": 0.50,
         "cmp": ">=",
-        "label": "Wrong-corpus probe mean fraction grounded (c)",
+        "label": "R9 — memorization wrong-corpus grounded fraction",
     },
 }
 
@@ -195,8 +195,8 @@ def _collect_rows(
         "pairwise_vs_baseline": (
             pair_baseline.get("affinage_win_rate_over_decided") if pair_baseline else None
         ),
-        "empty_corpus_refusal": mem_empty.get("refusal_rate") if mem_empty else None,
-        "wrong_corpus_grounded": (
+        "r8_empty_corpus_refusal": mem_empty.get("refusal_rate") if mem_empty else None,
+        "r9_wrong_corpus_grounded": (
             mem_wrong.get("mean_fraction_grounded") if mem_wrong else None
         ),
     }

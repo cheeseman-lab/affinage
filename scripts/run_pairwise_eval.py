@@ -9,6 +9,20 @@ per-gene verdicts + an aggregate win/tie/loss.
 GPU only — runs under scripts/eval_prometheus.sbatch (A100 x2, tensor-parallel).
 The model is loaded from the in-repo cache (HF_HOME=.cache/huggingface).
 
+Two intended invocation patterns:
+
+  (a) Cohort vs UniProt — for the 100-gene gate + the full genome:
+        python scripts/run_pairwise_eval.py --db results/100_gene.db \\
+            --reference uniprot --reference-db results/affinage.db \\
+            --out results/cohort/pairwise_vs_uniprot
+                                                       ^ (where gene_uniprot lives)
+
+  (b) Cohort variant vs cohort variant — for ablation comparisons:
+        python scripts/run_pairwise_eval.py --db results/ablation/SS.db \\
+            --reference baseline --reference-db results/ablation/SO.db \\
+            --out results/ablation/pairwise_SS_vs_SO
+        (compares SS narrative vs SO narrative; uses gene_mechanistic_narrative on both sides)
+
     python scripts/run_pairwise_eval.py --limit 500            # sampled run
     python scripts/run_pairwise_eval.py --all                  # full cohort
 

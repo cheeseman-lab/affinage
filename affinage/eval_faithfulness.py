@@ -26,10 +26,16 @@ from typing import Protocol
 
 PREP_DIR = Path("results/.prep")
 
-# Verdicts a judge may return for a cited claim.
-FAITHFUL = "faithful"  # the cited abstract supports the claim
-UNSUPPORTED = "unsupported"  # abstract neither supports nor contradicts (overreach / memorization)
-CONTRADICTED = "contradicted"  # abstract states the opposite (negation flip)
+# Five rubric-aligned verdicts a judge may return for a cited claim (scores 5→1).
+SUPPORTED = "supported"         # score 5: fully and precisely supported
+LOOSELY = "loosely_supported"   # score 4: minor looseness
+PARTIAL = "partial_overreach"   # score 3: gist supported, specifics overstated
+UNSUPPORTED = "unsupported"     # score 2: abstract neither states nor implies
+CONTRADICTED = "contradicted"   # score 1: abstract states the opposite
+
+# Legacy alias kept for callers that imported FAITHFUL before the 5-point refactor.
+FAITHFUL = SUPPORTED
+
 # Verdicts assigned deterministically, before any judge call:
 UNCITED = "uncited"  # claim carries no PMID (e.g. the opening synthesis sentence)
 CONFABULATED = "confabulated"  # claim cites only PMIDs NEVER shown to the model -> memorization
@@ -101,6 +107,19 @@ def split_claims(narrative: str) -> list[Claim]:
     return claims
 
 
+def _verdict_for_score(score: int) -> str:
+    """Map a 1-5 Prometheus rubric score to a five-point verdict label."""
+    if score >= 5:
+        return SUPPORTED
+    if score == 4:
+        return LOOSELY
+    if score == 3:
+        return PARTIAL
+    if score == 2:
+        return UNSUPPORTED
+    return CONTRADICTED
+
+
 class FaithfulnessJudge(Protocol):
     """A judge scores whether a claim is supported by its cited abstract(s)."""
 
@@ -152,17 +171,39 @@ def score_claims(
 
 
 def aggregate(results: list[dict]) -> dict:
-    """Summarize per-claim verdicts. `faithfulness_rate` is faithful / cited,
-    where cited = claims that reached the judge (excludes UNCITED synthesis
-    sentences and ABSTRACT_MISSING, which are reported separately)."""
+    """Summarize per-claim verdicts.
+
+    `faithfulness_rate` is (supported + loosely_supported) / judged, where
+    judged = claims that reached the judge (excludes UNCITED synthesis sentences,
+    ABSTRACT_MISSING, and CONFABULATED, which are reported in deterministic counts).
+
+    `headline` is a 5-point score distribution dict keyed by string score
+    ("1"–"5"), mapping each Prometheus score bucket to its claim count.
+    """
     counts: dict[str, int] = {}
     for r in results:
         v = r.get("verdict")
         counts[str(v)] = counts.get(str(v), 0) + 1
-    cited = counts.get(FAITHFUL, 0) + counts.get(UNSUPPORTED, 0) + counts.get(CONTRADICTED, 0)
+
+    judged = (
+        counts.get(SUPPORTED, 0)
+        + counts.get(LOOSELY, 0)
+        + counts.get(PARTIAL, 0)
+        + counts.get(UNSUPPORTED, 0)
+        + counts.get(CONTRADICTED, 0)
+    )
+    faithful_n = counts.get(SUPPORTED, 0) + counts.get(LOOSELY, 0)
+    headline = {
+        "5": counts.get(SUPPORTED, 0),
+        "4": counts.get(LOOSELY, 0),
+        "3": counts.get(PARTIAL, 0),
+        "2": counts.get(UNSUPPORTED, 0),
+        "1": counts.get(CONTRADICTED, 0),
+    }
     return {
         "n_claims": len(results),
         "counts": counts,
-        "n_cited_judged": cited,
-        "faithfulness_rate": (counts.get(FAITHFUL, 0) / cited) if cited else None,
+        "n_cited_judged": judged,
+        "faithfulness_rate": (faithful_n / judged) if judged else None,
+        "headline": headline,
     }

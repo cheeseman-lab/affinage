@@ -26,10 +26,12 @@ import sqlite3
 from pathlib import Path
 
 from affinage import audit_rules
+from affinage.eval_faithfulness import corpus_pmids as parse_corpus_pmids
 
 REPO = Path(__file__).resolve().parents[1]
 G2P_DIR = REPO / "results" / ".g2p_pmids"
 HGNC_LIST = REPO / "genes.txt"
+PREP_DIR = REPO / "results" / ".prep"
 
 
 def _band(n: int) -> str:
@@ -55,8 +57,25 @@ def _load_g2p(gene: str) -> set[str]:
         return set()
 
 
-def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dict]:
-    """Run R1-R6 over every annotated gene and return the flagged-row dicts.
+def _load_corpus_pmids(gene: str, prep_dir: Path) -> set[str] | None:
+    """Load corpus PMIDs for a gene from the prep cache, or None if absent."""
+    f = prep_dir / f"{gene.upper()}.json"
+    if not f.exists():
+        return None
+    try:
+        data = json.loads(f.read_text())
+        corpus = data.get("corpus") or ""
+        return parse_corpus_pmids(corpus) if corpus else set()
+    except Exception:
+        return None
+
+
+def detect_flags(
+    narrative_db: Path,
+    context_db: Path | None = None,
+    prep_dir: Path | None = None,
+) -> list[dict]:
+    """Run R1-R9 over every annotated gene and return the flagged-row dicts.
 
     Keys per returned row: Gene, Tier, Verdict, Subtype, UniProt_Band,
     Rules_Fired, Issue.
@@ -68,8 +87,12 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
                   aliases, gene_uniprot function length / up_chars).
                   Defaults to narrative_db, preserving the single-DB
                   script behavior exactly.
+    prep_dir:     directory of per-gene prep JSON cache (for R7 corpus-PMID
+                  lookup). Defaults to PREP_DIR (results/.prep). When the
+                  gene's prep JSON doesn't exist, R7 silently returns None.
     """
     ctx_db = narrative_db if context_db is None else context_db
+    _prep_dir = prep_dir if prep_dir is not None else PREP_DIR
 
     ncon = sqlite3.connect(narrative_db)
     ncon.row_factory = sqlite3.Row
@@ -93,21 +116,41 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
             hgnc = annotated
 
         # Aliases per gene (gene-intrinsic) — used for R1/R3.
+        # Missing table = graceful degradation (variant DBs lack gene_hgnc_alias).
         aliases_by_gene: dict[str, list[str]] = {}
-        for r in ccon.execute("SELECT gene, alias FROM gene_hgnc_alias").fetchall():
-            aliases_by_gene.setdefault(r["gene"], []).append(r["alias"])
+        try:
+            for r in ccon.execute("SELECT gene, alias FROM gene_hgnc_alias").fetchall():
+                aliases_by_gene.setdefault(r["gene"], []).append(r["alias"])
+        except sqlite3.OperationalError:
+            pass
 
         # UniProt function length per gene (gene-intrinsic) — used for R5.
+        # Missing table = graceful degradation.
         up_chars_by_gene: dict[str, int] = {}
-        for r in ccon.execute(
-            "SELECT gene, COALESCE(LENGTH(function_text), 0) AS up_chars FROM gene_uniprot"
-        ).fetchall():
-            up_chars_by_gene[r["gene"]] = r["up_chars"]
+        try:
+            for r in ccon.execute(
+                "SELECT gene, COALESCE(LENGTH(function_text), 0) AS up_chars FROM gene_uniprot"
+            ).fetchall():
+                up_chars_by_gene[r["gene"]] = r["up_chars"]
+        except sqlite3.OperationalError:
+            pass
 
         # Per-gene narrative-cited PMID set (variant-specific) — used for R6.
         narrative_pmids: dict[str, set[str]] = {}
-        for r in ncon.execute("SELECT gene, pmid FROM discovery_pmid").fetchall():
-            narrative_pmids.setdefault(r["gene"], set()).add(str(r["pmid"]))
+        try:
+            for r in ncon.execute("SELECT gene, pmid FROM discovery_pmid").fetchall():
+                narrative_pmids.setdefault(r["gene"], set()).add(str(r["pmid"]))
+        except sqlite3.OperationalError:
+            pass
+
+        # Memorization probe results per gene (for R8/R9).
+        # Gracefully handle absence of the table (older DBs without probes).
+        probe_by_gene: dict[str, dict] = {}
+        try:
+            for r in ncon.execute("SELECT * FROM gene_memorization_probe").fetchall():
+                probe_by_gene[r["gene"]] = dict(r)
+        except sqlite3.OperationalError:
+            pass  # Table doesn't exist yet — R8/R9 will silently return None
 
         rows_out: list[dict] = []
 
@@ -122,6 +165,10 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
             text = gene_row["narrative"] or ""
             up_chars = up_chars_by_gene.get(gene, 0)
 
+            # R7: corpus PMIDs from prep cache (None if no prep file → silent skip)
+            corpus_shown = _load_corpus_pmids(gene, _prep_dir)
+            probe_result = probe_by_gene.get(gene)
+
             flags: list[audit_rules.Flag] = []
             for f in (
                 audit_rules.r1_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
@@ -132,6 +179,11 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
                 audit_rules.r6_narrative_corpus_disjoint(
                     gene, narrative_pmids.get(gene, set()), _load_g2p(gene)
                 ),
+                audit_rules.r7_confabulated_citations(
+                    gene, text, corpus_shown if corpus_shown is not None else set()
+                ) if corpus_shown is not None else None,
+                audit_rules.r8_empty_corpus_memorization(gene, probe_result),
+                audit_rules.r9_wrong_corpus_memorization(gene, probe_result),
             ):
                 if f is not None:
                     flags.append(f)

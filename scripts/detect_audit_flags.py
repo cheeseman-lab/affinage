@@ -1,4 +1,4 @@
-"""Run the deterministic post-pass concordance rules (R1–R6) across
+"""Run the deterministic post-pass concordance rules (R1–R9) across
 every gene in the database and write the result to:
   - the `gene_audit_flag` table in `results/affinage.db`
     (read by the live web service to render audit-flag chips + banners)
@@ -15,10 +15,11 @@ this script is the thin CLI that persists the returned rows (CSV +
 Output columns:
   Gene,Tier,Verdict,Subtype,UniProt_Band,Issue,Rules_Fired
 
-  Tier        ∈ {1_REWRITE, 2_RERUN, 3_ALT_PRODUCT, 5_MIXED}
+  Tier        ∈ {1_REWRITE, 2_RERUN, 3_ALT_PRODUCT, 4_VALIDITY, 5_MIXED}
   Verdict     human-readable tier label
   Subtype     ∈ {alias_collision, cross_species_homonym, paralog,
-                 alt_product, recall_miss}
+                 alt_product, recall_miss, fabrication,
+                 memorization_empty_corpus, memorization_wrong_corpus}
   UniProt_Band ∈ {empty, sparse, medium, rich}
   Rules_Fired comma-separated list of R-rule IDs that triggered
 
@@ -39,15 +40,23 @@ from affinage.db import replace_audit_flags
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_DB = REPO / "results" / "affinage.db"
 DEFAULT_OUT = REPO / "results" / "audit_flags.csv"
+DEFAULT_PREP_DIR = REPO / "results" / ".prep"
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", type=Path, default=DEFAULT_DB)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument(
+        "--prep-dir",
+        type=Path,
+        default=DEFAULT_PREP_DIR,
+        help="Per-gene prep cache directory for R7 corpus-PMID lookup "
+        "(default: results/.prep)",
+    )
     args = ap.parse_args()
 
-    rows_out = audit_detect.detect_flags(args.db)
+    rows_out = audit_detect.detect_flags(args.db, prep_dir=args.prep_dir)
 
     con = sqlite3.connect(args.db)
     n_scanned = con.execute("SELECT COUNT(*) FROM gene_mechanistic_narrative").fetchone()[0]

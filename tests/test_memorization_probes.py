@@ -266,3 +266,109 @@ def test_wrong_corpus_probe_identity_and_corpus_genes_recorded():
 
     assert result.identity_gene == "GENE_A"
     assert result.corpus_gene == "GENE_B"
+
+
+# ---------------------------------------------------------------------------
+# DB write path: upsert_memorization_probe + gene_memorization_probe table
+# ---------------------------------------------------------------------------
+
+
+def test_upsert_memorization_probe_writes_row(tmp_path):
+    """upsert_memorization_probe writes one row per gene into gene_memorization_probe."""
+    import sqlite3
+
+    from affinage.db import init_db, upsert_memorization_probe
+    from affinage.memorization_probes import EmptyCorpusResult, WrongCorpusResult
+
+    db = tmp_path / "test.db"
+    init_db(db)
+
+    ec = EmptyCorpusResult(gene="CDCA3", narrative="Insufficient evidence.", refused=True)
+    wc = WrongCorpusResult(
+        identity_gene="CDCA3",
+        corpus_gene="CKAP2L",
+        narrative="CDCA3 activates CDK1 [PMID:11111].",
+        narrative_pmids={"11111"},
+        corpus_pmids={"11111"},
+        grounded_pmids={"11111"},
+        memorized_pmids=set(),
+        fraction_grounded=1.0,
+    )
+    upsert_memorization_probe("CDCA3", ec, wc, db)
+
+    con = sqlite3.connect(db)
+    row = con.execute(
+        "SELECT * FROM gene_memorization_probe WHERE gene = 'CDCA3'"
+    ).fetchone()
+    con.close()
+
+    assert row is not None
+    # Row schema: gene, empty_corpus_refused, empty_corpus_narrative,
+    #             wrong_corpus_corpus_gene, wrong_corpus_grounded_fraction, run_date
+    assert row[0] == "CDCA3"
+    assert row[1] == 1  # empty_corpus_refused stored as 1 (True)
+    assert row[3] == "CKAP2L"
+    assert abs(row[4] - 1.0) < 1e-9
+
+
+def test_upsert_memorization_probe_idempotent(tmp_path):
+    """Re-upserting the same gene overwrites (not duplicates) the row."""
+    import sqlite3
+
+    from affinage.db import init_db, upsert_memorization_probe
+    from affinage.memorization_probes import EmptyCorpusResult
+
+    db = tmp_path / "test.db"
+    init_db(db)
+
+    ec = EmptyCorpusResult(gene="GENE_X", narrative="Refused.", refused=True)
+    upsert_memorization_probe("GENE_X", ec, None, db)
+    upsert_memorization_probe("GENE_X", ec, None, db)
+
+    con = sqlite3.connect(db)
+    count = con.execute(
+        "SELECT COUNT(*) FROM gene_memorization_probe WHERE gene = 'GENE_X'"
+    ).fetchone()[0]
+    con.close()
+    assert count == 1
+
+
+def test_upsert_memorization_probe_none_wc_writes_nulls(tmp_path):
+    """When wrong-corpus result is None, the wc columns are NULL."""
+    import sqlite3
+
+    from affinage.db import init_db, upsert_memorization_probe
+    from affinage.memorization_probes import EmptyCorpusResult
+
+    db = tmp_path / "test.db"
+    init_db(db)
+
+    ec = EmptyCorpusResult(gene="GENE_Y", narrative="Refused.", refused=False)
+    upsert_memorization_probe("GENE_Y", ec, None, db)
+
+    con = sqlite3.connect(db)
+    row = con.execute(
+        "SELECT wrong_corpus_corpus_gene, wrong_corpus_grounded_fraction "
+        "FROM gene_memorization_probe WHERE gene = 'GENE_Y'"
+    ).fetchone()
+    con.close()
+    assert row[0] is None
+    assert row[1] is None
+
+
+def test_gene_memorization_probe_table_created_by_init_db(tmp_path):
+    """init_db creates the gene_memorization_probe table."""
+    import sqlite3
+
+    from affinage.db import init_db
+
+    db = tmp_path / "test.db"
+    init_db(db)
+
+    con = sqlite3.connect(db)
+    tables = {
+        r[0]
+        for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    }
+    con.close()
+    assert "gene_memorization_probe" in tables

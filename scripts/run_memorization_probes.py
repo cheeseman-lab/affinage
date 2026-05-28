@@ -15,6 +15,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from affinage.db import upsert_memorization_probe
 from affinage.eval_faithfulness import PREP_DIR, load_corpus
 from affinage.memorization_probes import (
     EmptyCorpusResult,
@@ -41,12 +42,16 @@ def _result_to_dict(obj: EmptyCorpusResult | WrongCorpusResult) -> dict:
     return d
 
 
-def run_empty_corpus(genes: list[str], out_dir: Path, workers: int) -> None:
+def run_empty_corpus(
+    genes: list[str], out_dir: Path, workers: int
+) -> list[EmptyCorpusResult]:
     out_dir.mkdir(parents=True, exist_ok=True)
+    objects: list[EmptyCorpusResult] = []
     results: list[dict] = []
     for gene in genes:
         try:
             r = run_empty_corpus_probe(gene)
+            objects.append(r)
             results.append(_result_to_dict(r))
         except Exception as exc:
             print(f"[empty_corpus] {gene} ERROR: {exc}", file=sys.stderr)
@@ -62,15 +67,19 @@ def run_empty_corpus(genes: list[str], out_dir: Path, workers: int) -> None:
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     print(f"[empty_corpus] {n} genes — refusal rate {summary['refusal_rate']:.1%}")
+    return objects
 
 
-def run_wrong_corpus(genes: list[str], out_dir: Path, prep_dir: Path, workers: int) -> None:
+def run_wrong_corpus(
+    genes: list[str], out_dir: Path, prep_dir: Path, workers: int
+) -> list[WrongCorpusResult]:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Rotate pairs: (g0→g1), (g1→g2), ..., (gN-1→g0)
     n = len(genes)
     pairs: list[tuple[str, str]] = [(genes[i], genes[(i + 1) % n]) for i in range(n)]
 
+    objects: list[WrongCorpusResult] = []
     results: list[dict] = []
     for identity_gene, corpus_gene in pairs:
         corpus = load_corpus(corpus_gene, prep_dir=prep_dir)
@@ -86,6 +95,7 @@ def run_wrong_corpus(genes: list[str], out_dir: Path, prep_dir: Path, workers: i
                 corpus_gene=corpus_gene,
                 corpus=corpus,
             )
+            objects.append(r)
             results.append(_result_to_dict(r))
         except Exception as exc:
             print(f"[wrong_corpus] {identity_gene}←{corpus_gene} ERROR: {exc}", file=sys.stderr)
@@ -105,6 +115,7 @@ def run_wrong_corpus(genes: list[str], out_dir: Path, prep_dir: Path, workers: i
     print(
         f"[wrong_corpus] {len(results)} pairs — mean grounded {summary['mean_fraction_grounded']}"
     )
+    return objects
 
 
 def main() -> None:
@@ -132,8 +143,22 @@ def main() -> None:
         sys.exit(f"No genes found in {args.genes}")
     print(f"Running memorization probes on {len(genes)} genes …")
 
-    run_empty_corpus(genes, args.out / "empty_corpus", args.workers)
-    run_wrong_corpus(genes, args.out / "wrong_corpus", args.prep_dir, args.workers)
+    ec_results = run_empty_corpus(genes, args.out / "empty_corpus", args.workers)
+    wc_results = run_wrong_corpus(genes, args.out / "wrong_corpus", args.prep_dir, args.workers)
+
+    # Index wrong-corpus results by identity_gene for pairing.
+    wc_by_gene = {r.identity_gene: r for r in wc_results}
+
+    # Write per-gene rows to gene_memorization_probe in the candidate DB.
+    if args.db.exists():
+        from affinage.db import init_db
+        init_db(args.db)
+        written = 0
+        for ec in ec_results:
+            wc = wc_by_gene.get(ec.gene)
+            upsert_memorization_probe(ec.gene, ec, wc, args.db)
+            written += 1
+        print(f"Wrote {written} probe rows to gene_memorization_probe in {args.db}")
 
 
 if __name__ == "__main__":

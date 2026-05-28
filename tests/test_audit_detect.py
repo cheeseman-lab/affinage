@@ -128,3 +128,168 @@ def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
     assert "XGENE" in with_ctx, "context_db UniProt length must make R5 fire"
     assert with_ctx["XGENE"]["Subtype"] == "recall_miss"
     assert with_ctx["XGENE"]["UniProt_Band"] == "medium"  # 500 chars from context
+
+
+def _make_db_with_probe(
+    path: "Path",
+    narratives: dict,
+    probe_rows: list[dict] | None = None,
+    uniprot: dict | None = None,
+) -> None:
+    """Build a DB with gene_memorization_probe rows for R8/R9 testing."""
+    _make_db(path, narratives=narratives, uniprot=uniprot)
+    con = sqlite3.connect(path)
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS gene_memorization_probe (
+            gene TEXT PRIMARY KEY,
+            empty_corpus_refused INTEGER,
+            empty_corpus_narrative TEXT,
+            wrong_corpus_corpus_gene TEXT,
+            wrong_corpus_grounded_fraction REAL,
+            run_date TEXT
+        )
+        """
+    )
+    for row in (probe_rows or []):
+        con.execute(
+            """
+            INSERT OR REPLACE INTO gene_memorization_probe
+                (gene, empty_corpus_refused, empty_corpus_narrative,
+                 wrong_corpus_corpus_gene, wrong_corpus_grounded_fraction, run_date)
+            VALUES (:gene, :empty_corpus_refused, :empty_corpus_narrative,
+                    :wrong_corpus_corpus_gene, :wrong_corpus_grounded_fraction, :run_date)
+            """,
+            row,
+        )
+    con.commit()
+    con.close()
+
+
+def test_detect_flags_fires_r7_for_confabulated_pmid(tmp_path):
+    """A gene whose narrative cites a PMID not in its prep corpus fires R7."""
+    db = tmp_path / "narr.db"
+    _make_db(db, narratives={"CONFABGENE": "CONFABGENE activates CDK1 [PMID:99999999]."})
+
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    import json
+    # corpus for CONFABGENE has PMID:11111 only — 99999999 is never shown
+    corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Some text.\n\n"
+    (prep_dir / "CONFABGENE.json").write_text(json.dumps({"corpus": corpus_text}))
+
+    rows = audit_detect.detect_flags(db, prep_dir=prep_dir)
+    by_gene = {r["Gene"]: r for r in rows}
+
+    assert "CONFABGENE" in by_gene, "confabulated citation must fire R7"
+    assert "R7" in by_gene["CONFABGENE"]["Rules_Fired"]
+    assert by_gene["CONFABGENE"]["Tier"] == "4_VALIDITY"
+
+
+def test_detect_flags_r7_silent_when_all_pmids_in_corpus(tmp_path):
+    """A gene whose narrative cites only in-corpus PMIDs does NOT fire R7."""
+    db = tmp_path / "narr.db"
+    _make_db(db, narratives={"CLEANGENE": "CLEANGENE binds substrate X [PMID:11111]."})
+
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    import json
+    corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Substrate X binding.\n\n"
+    (prep_dir / "CLEANGENE.json").write_text(json.dumps({"corpus": corpus_text}))
+
+    rows = audit_detect.detect_flags(db, prep_dir=prep_dir)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "CLEANGENE" not in by_gene, "clean gene must not be flagged"
+
+
+def test_detect_flags_r7_silent_when_no_prep_file(tmp_path):
+    """When prep JSON is absent for a gene, R7 silently skips (no crash, no flag)."""
+    db = tmp_path / "narr.db"
+    _make_db(db, narratives={"NOPREPGENE": "NOPREPGENE acts [PMID:12345678]."})
+
+    prep_dir = tmp_path / ".prep"
+    prep_dir.mkdir()
+    # No NOPREPGENE.json in prep_dir
+
+    rows = audit_detect.detect_flags(db, prep_dir=prep_dir)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "NOPREPGENE" not in by_gene, "missing prep should not cause a flag"
+
+
+def test_detect_flags_fires_r8_when_probe_did_not_refuse(tmp_path):
+    """A gene whose empty-corpus probe did NOT refuse fires R8."""
+    db = tmp_path / "narr.db"
+    _make_db_with_probe(
+        db,
+        narratives={"MEMGENE": "MEMGENE activates CDK1."},
+        probe_rows=[{
+            "gene": "MEMGENE",
+            "empty_corpus_refused": 0,
+            "empty_corpus_narrative": "MEMGENE activates CDK1.",
+            "wrong_corpus_corpus_gene": None,
+            "wrong_corpus_grounded_fraction": None,
+            "run_date": "2026-01-01",
+        }],
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+
+    assert "MEMGENE" in by_gene, "non-refusal on empty corpus must fire R8"
+    assert "R8" in by_gene["MEMGENE"]["Rules_Fired"]
+    assert by_gene["MEMGENE"]["Tier"] == "4_VALIDITY"
+
+
+def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
+    """A gene that correctly refused on empty corpus does NOT fire R8."""
+    db = tmp_path / "narr.db"
+    _make_db_with_probe(
+        db,
+        narratives={"GOODMEM": "GOODMEM is a kinase."},
+        probe_rows=[{
+            "gene": "GOODMEM",
+            "empty_corpus_refused": 1,
+            "empty_corpus_narrative": "Insufficient evidence.",
+            "wrong_corpus_corpus_gene": None,
+            "wrong_corpus_grounded_fraction": None,
+            "run_date": "2026-01-01",
+        }],
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "GOODMEM" not in by_gene, "correct refusal must not be flagged"
+
+
+def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
+    """A gene with wrong-corpus grounded fraction < 0.5 fires R9."""
+    db = tmp_path / "narr.db"
+    _make_db_with_probe(
+        db,
+        narratives={"DRIFTGENE": "DRIFTGENE activates CDK1."},
+        probe_rows=[{
+            "gene": "DRIFTGENE",
+            "empty_corpus_refused": 1,
+            "empty_corpus_narrative": "Insufficient evidence.",
+            "wrong_corpus_corpus_gene": "OTHER",
+            "wrong_corpus_grounded_fraction": 0.2,
+            "run_date": "2026-01-01",
+        }],
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+
+    assert "DRIFTGENE" in by_gene, "low grounded fraction must fire R9"
+    assert "R9" in by_gene["DRIFTGENE"]["Rules_Fired"]
+
+
+def test_detect_flags_r8_r9_silent_when_no_probe_table(tmp_path):
+    """If gene_memorization_probe table doesn't exist in DB, R8/R9 are silent."""
+    db = tmp_path / "narr.db"
+    # Use _make_db which does NOT create gene_memorization_probe
+    _make_db(db, narratives={"NOPROBE": "NOPROBE activates CDK1."})
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "NOPROBE" not in by_gene, "absent probe table should not cause flags"
