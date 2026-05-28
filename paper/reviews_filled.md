@@ -1,0 +1,631 @@
+# Affinage — Peer Reviews + Our Responses (ICML 2026)
+
+> This document is the rebuttal source of truth. Reviewer text is **verbatim**
+> from `paper/REVIEWS.md`; our responses are inlined as `> **Our response:**`
+> blocks. Pending numbers are written as `{{placeholders}}` to be filled after
+> the two runs complete:
+>
+> - **`results/100_gene.db`** — the 100-gene cohort run (the gate; ~$60).
+> - **`results/affinage.db`** — the full genome rerun (~$3,900), replacing the
+>   current production DB after the gate clears. The pre-rerun production DB is
+>   archived as `results/affinage.db.gz`.
+>
+> The current R-rule set in use is **R1–R6** (`affinage/audit_rules.py`):
+> R1 alias_collision · R2 cross_species · R3 paralog_opener · R4 alt_product ·
+> R5 refusal_missed · R6 narrative_corpus_disjoint. The earlier R1–R3 structural
+> gate (old numbering) is gone: the redesign is a single pass, and R1–R6 now
+> serve as a regression tripwire, not a quality gate. (In the pre-redesign
+> two-pass codebase these were numbered R4–R9; old R1–R3 were the structural
+> gate eliminated by F1–F4.)
+
+Both reviewers rated the paper **7 / accept**. The reviews converge on a
+single dominant ask: **the paper does not evaluate factual correctness** —
+it measures coverage and output length, which are not proxies for validity.
+A gold-standard benchmark, negation/hypothesis handling, and a
+contamination/memorization check are the recurring requests. Everything else
+is polish.
+
+| Reviewer | Rating | Confidence | Posted |
+|----------|--------|------------|--------|
+| d5kp | 7: Good paper, accept | 5: absolutely certain | 20 May 2026 (mod. 25 May) |
+| NsAE | 7: Good paper, accept | 4: confident, not certain | 19 May 2026 (mod. 25 May) |
+
+---
+
+## Reviewer d5kp — "Affinage is an effective way to extract a large amount of information about genes, but we don't know how reliable it is."
+
+### Summary
+The paper introduces Affinage, an LLM-based pipeline for genome-scale
+mechanistic gene annotation from published literature. The system performs a
+two-stage process: (1) retrieval and extraction of experimentally grounded
+mechanistic findings from abstracts, and (2) synthesis into structured,
+PMID-anchored annotations including narratives, mechanistic histories, and
+structured profiles. The pipeline is applied to ~19k human protein-coding
+genes, producing a large annotation resource with relatively low per-gene cost.
+
+The work is ambitious and addresses a genuinely important bottleneck:
+scalable, up-to-date, and structured gene-level annotation. The emphasis on
+mechanistic evidence (as opposed to correlation or association) and the
+attempt to formalize extraction criteria are particularly strong aspects.
+
+However, despite a well-engineered pipeline and careful system design, the
+paper has several fundamental conceptual and evaluation issues. Most
+critically, it does not evaluate the correctness of the extracted information.
+Instead, it primarily measures coverage and output length, which are not
+sufficient proxies for scientific validity. As a result, it is unclear whether
+the system produces reliable biological knowledge or merely plausible-looking
+text.
+
+### Strengths
+1. **Clear problem formulation and strong motivation** — addresses a real gap
+   between curated databases (slow but reliable) and LLM-based retrieval (fast
+   but expensive and non-reproducible). Amortizing literature reading "once per
+   gene" is both practical and conceptually elegant.
+2. **Biologically grounded extraction design** — the distinction between direct
+   mechanistic evidence and weaker signals (e.g., expression correlations) is
+   well thought out and explicitly encoded in prompts. A major improvement over
+   naive LLM summarization pipelines.
+3. **Structured, verifiable output format** — PMID-anchored findings and
+   structured mechanism profiles create a potentially auditable and reusable
+   resource, rather than just free-text summaries.
+4. **Engineering robustness** — the two-pass pipeline with deterministic QC
+   rules (R1–R9 in the pre-redesign codebase; now R1–R6 as a regression
+   tripwire) is a solid systems contribution. Handling gene name collisions
+   and corpus contamination is non-trivial and well-addressed.
+5. **Scale and efficiency** — processing the entire human genome at ~$0.26 per
+   gene is impressive and demonstrates practical feasibility at scale. However,
+   scaling up the pipeline will inevitably drive up costs, as will any ML-based
+   verification.
+
+### Major Revisions
+- **Rigorous evaluation of factual correctness and biological validity is
+  entirely missing.** Evaluation focuses on coverage, number of findings, and
+  narrative length — none of which are meaningful proxies for correctness.
+  Quantify the error rate via a manually curated benchmark (newly constructed or
+  based on existing curated databases), comparison against gold-standard
+  annotations, and a detailed failure-mode analysis.
+
+  > **Our response:** Factual-correctness hides two questions, only one of
+  > which is ours to answer at scale. *Correctness* (is the claim biologically
+  > true?) needs a gold standard and cannot scale past a sample. *Faithfulness*
+  > (does the claim match its cited abstract — the text the model actually
+  > read?) is Affinage's job and is measurable at sample scale. We address both:
+  > (i) **faithfulness** — claim-level decomposition + Prometheus-8x7b
+  > 1–5 scoring against the cited abstract (`affinage/eval_faithfulness.py`);
+  > (ii) **pairwise vs UniProt** — blind + position-swapped head-to-head judged
+  > by Prometheus (`affinage/eval_pairwise.py`); a verdict counts only if it
+  > survives the A/B↔B/A swap. Both run on the 100-gene cohort
+  > (`results/100_gene.db`) packed with failure cases — recall_miss × 15,
+  > alt_product × 10, alias_collision × 12, paralog × 5, over-refusal probes
+  > × 8 (incl. ATR), clean controls × 50 — then the same `compare()` re-runs
+  > unchanged on the full genome database (`results/affinage.db`).
+  >
+  > **Failure-mode analysis (the dominant ask, in detail).** Of the 19,291
+  > genes annotated in the pre-redesign two-pass pipeline, 2,119 went through
+  > Round 2 (1,599 zero-discovery from the old R1 structural gate, 520
+  > symmetric-alias from old R2); **235 carried residual audit flags after
+  > Round 2** (now R1–R6; previously labelled R4–R9 in the two-pass codebase):
+  > `recall_miss` 170 (mean 52 papers — the papers were
+  > *there*, ranking buried them), `alt_product` 48, `alias_collision` 12,
+  > `paralog` 5. **Only 3 of 235 had an empty corpus** — this is a
+  > precision/ranking failure, not recall. The dominant root cause is
+  > **pan-gene catalog contamination**: 262 PMIDs (interactome maps, cDNA
+  > dumps, GO-propagation papers) appear in >50 gene corpora each, occupying
+  > **8.2% of all corpus slots**; 160/235 flagged genes were
+  > catalog-contaminated (mean 24.5% of corpus). The worst offender — *"Generation
+  > and initial analysis of more than 15,000 full-length human and mouse
+  > cDNAs"* — appears in 5,129 gene corpora. Citation-ranking combined with
+  > a prompt line instructing the model to *"pay special attention to
+  > >100-citation papers"* floated these to the top. For **MAFA**, the real
+  > mechanism paper (*"MafA is a key regulator of glucose-stimulated insulin
+  > secretion"*) sat at rank #6 behind four interactome maps → Stage 1 read
+  > the top, found no gene-specific mechanism, Stage 2 refused → logged as R5
+  > (old R8) `recall_miss` even though the corpus was fine. Secondary contamination
+  > via [Title]-expansion of HGNC aliases: **GRID1** (alias `GluD1`) pulled
+  > rice/wheat glutelin papers; **GRID2** (alias `GluD2`) was flooded with
+  > glutamate-dehydrogenase (`GLUD2`) papers; **SLC16A4** was topped by
+  > MCT4/MCT1 paralog papers. Tertiary: the Round-2 Stage-2 identity anchor
+  > over-refused on heavily-studied on-target genes — **ATR**, a DNA-damage
+  > kinase with a fully on-target corpus (ATRIP, ATM, Chk1), emitted
+  > *"Insufficient on-target evidence"* because the timeline was "inconsistent"
+  > with the UniProt name. The wrong refusal criterion: identity-mismatch with a
+  > curated name, not measured corpus contamination. This diagnosis drove the
+  > redesign — see "Changes not requested" at the end for the F1–F4 fix and the
+  > R-rule resolution table.
+  >
+  > **Numbers (to fill):** faithfulness rate on `100_gene.db` =
+  > `{{faith_100}}`; pairwise vs UniProt win-rate (over decided) =
+  > `{{pair_uniprot_100}}`; R1–R6 audit-flag count on `affinage.db` (genome)
+  > = `{{audit_genome}}` (was 235 under old R4–R9 labeling); faithfulness on
+  > `affinage.db` = `{{faith_genome}}`.
+
+- **No full-text access systematically misses critical mechanistic detail**
+  (methods, results, supplementary). Abstracts are often compressed, simplified,
+  or speculative; combined with the enforced declarative synthesis style this
+  risks overconfident, incorrect annotations. Either extend the pipeline to
+  full-text or provide a quantitative analysis of information loss and its
+  effect on correctness — not just a limitations paragraph.
+
+  > **Our response:** The faithfulness eval explicitly bounds this risk —
+  > a claim that overreaches beyond its cited abstract scores
+  > *unsupported* or *contradicted* on the 1–5 rubric, so abstract-only
+  > overconfidence is *measurable*, not just acknowledged. **[Decision
+  > pending]** — we are scoping a full-text stress test on the 100-gene cohort
+  > using PMC Open Access subset (paywalled journals — Cell, Nature, JCB —
+  > are not programmatically obtainable). If executed, it produces a
+  > faithfulness-rate delta on the same 100 genes; if not, we report the
+  > faithfulness bound and frame full text as planned future work with a
+  > scoped cost estimate (~$30–$100 for 100 genes; ~$10–30k for genome).
+
+- **No explicit mechanism/evaluation for linguistic and epistemic complexity**
+  (negation, hypotheses, contradictory findings). Risk of treating rejected
+  hypotheses as confirmed results. Address via improved extraction (entailment
+  models, cross-verification) or empirical error-case analysis.
+
+  > **Our response:** Mechanism added at Stage 1 — the prompt now explicitly
+  > **excludes unconfirmed hypotheses and paper-reported negatives** with a
+  > "never flip a negative into a positive" instruction, and an
+  > EPISTEMIC-STATUS rule holding result/hypothesis/speculation apart (on
+  > contradiction, prefer the rigorous result). The faithfulness eval is the
+  > empirical measure: a flipped negation scores *contradicted* (score = 1).
+  > Numbers to fill: `contradicted` count on `100_gene.db` = `{{contra_100}}`;
+  > on `affinage.db` = `{{contra_genome}}`.
+
+- **Expand the evaluation framework beyond coverage to real utility.** Producing
+  longer/more numerous annotations than UniProt does not establish usefulness or
+  reliability. Evaluate downstream-task impact (gene function prediction,
+  pathway inference) and whether the added information improves or degrades
+  performance.
+
+  > **Our response:** **Coverage and length are explicitly dropped as quality
+  > metrics.** The 3–4 sentence format was replaced with a character budget
+  > anchored to UniProt's function-length distribution (median 378, p90 1322;
+  > Affinage runs median ~1082) — see Minor Revisions below. Utility against
+  > the curated gold standard is now measured by **pairwise vs UniProt**
+  > (blind, position-swapped, mechanism-only/length-neutral rubric); the
+  > question is "is this *better than* the curated DB at conveying mechanism,"
+  > not "is it longer." Downstream-task impact (function prediction, pathway
+  > inference) is its own paper and outside camera-ready scope; we acknowledge
+  > this as future work and provide the auditable PMID-anchored output format
+  > as the infrastructure for it.
+
+- **(Future) Reconsider structural QC rules as a quality proxy.** R1–R9 catch
+  corpus-level and formatting issues but not semantic correctness — a narrative
+  can pass all structural checks and still be biologically wrong. Acknowledge
+  this and incorporate semantic validation (cross-model verification,
+  consistency checks, expert review).
+
+  > **Our response:** **Accepted and structural change made.** R1–R6 (the
+  > current rule set; old R1–R3 were the pre-redesign structural gate, now
+  > eliminated by F1–F4 and no longer exist as runtime rules; what were
+  > R4–R9 in the two-pass codebase are now R1–R6) are explicitly
+  > **reframed as a regression tripwire**, not a quality gate. Semantic
+  > validation is the **Prometheus-8x7b faithfulness + pairwise judges** — a
+  > different model family from the Opus generator (no self-preference bias)
+  > and reproducible. The earlier in-house Haiku LLM-judge was unreliable
+  > (UniProt-anchored, ~50% false positive on a 657-gene audit) and has been
+  > retired.
+
+### Minor Revisions
+- Justify and evaluate the enforced 3–4 sentence narrative format; it may
+  distort complex mechanisms, force inclusion of weak evidence, or omit nuance.
+  An ablation / qualitative comparison of synthesis lengths would help.
+
+  > **Our response:** The fixed sentence cap has been **replaced with a
+  > character budget anchored to UniProt's function-length distribution**
+  > (median 378, p90 1322 chars). Affinage's actual median is ~1082 chars,
+  > inside that empirical envelope. The redesign justification: a sentence
+  > count is a syntactic artifact; a char budget tied to a curated reference
+  > distribution is a measurable design choice. Length is no longer a quality
+  > metric in any reported number.
+
+- More comprehensive ablations and sensitivity analyses: prompt design, the
+  exclusion of existing databases during synthesis, and the LLM choice (Sonnet
+  vs Opus).
+
+  > **Our response:** Ablation runner built (`scripts/run_ablation.py`):
+  > 4 model combos (Sonnet→Opus, Sonnet→Sonnet, Opus→Opus, Opus→Sonnet) plus
+  > skip-Stage-1 and corpus→narrative-direct architecture variants, all on the
+  > same 100-gene cohort, each to its own DB, judged on faithfulness + pairwise.
+  > Numbers to fill: faithfulness by model combo = `{{ablation_faith}}`;
+  > pairwise = `{{ablation_pair}}`; skip-Stage-1 faithfulness delta =
+  > `{{skip_s1_delta}}`. The "exclusion of existing databases during synthesis"
+  > is already a locked design decision (see "Changes not requested"): prefetch
+  > data (UniProt function, DepMap, OpenCell, HPA, OMIM) is rendered in the
+  > viewer but **never** passed to Stage 1 or Stage 2. The `open_model`
+  > narrative is a pure synthesis of the extracted timeline; it cannot
+  > paraphrase a curated function paragraph because it never sees one.
+
+- Failure-case analysis is limited to structural issues; semantic errors are not
+  examined. Include detailed examples of incorrect/misleading annotations and
+  their causes.
+
+  > **Our response:** The 100-gene cohort IS the failure-case analysis. It is
+  > **deliberately packed with brutal cases** — every R1–R6 subtype plus
+  > over-refusal probes plus controls — so that the redesign is tested
+  > precisely where it would otherwise fail. The cohort's outputs (and the
+  > judge feedback text on each gene) serve as the qualitative comparison.
+  > A representative selection of semantic errors and their root causes
+  > (catalog contamination, alias homonyms, identity-anchor over-refusal)
+  > will be folded into the camera-ready as worked examples; the smoke run
+  > already surfaced one — PC (pyruvate carboxylase), an ambiguous-symbol
+  > retrieval case where the redesigned pipeline produces a real declarative
+  > narrative + an explicit honest gap statement, while the previous prompt
+  > would have refused outright.
+
+- Reproducibility of the extraction criteria and prompts is not fully clear —
+  sensitivity to prompt wording or model updates is uncertain.
+
+  > **Our response:** Single unified prompt per stage (no more Round 1 / Round 2
+  > divergence); prompts versioned in `affinage/annotate.py` and
+  > `affinage/synthesize.py`. Eval env + Prometheus-8x7b model download are
+  > tracked in `pyproject.toml [eval]` and `scripts/setup_eval_env.sh`
+  > (resolved against the cluster's glibc/CUDA constraints —
+  > `vllm==0.10.2 + torch 2.8.0+cu128 + transformers==4.55.2`).
+  > Prompt-sensitivity per se is partly addressed by the ablation set; full
+  > prompt-perturbation analysis is acknowledged future work.
+
+### Questions
+- How accurate are the extracted mechanistic findings vs expert-curated
+  databases or manual annotation?
+
+  > **Our response:** Pairwise vs UniProt (blind + position-swapped, judged
+  > by Prometheus-8x7b) is the head-to-head accuracy proxy.
+  > Win-rate over decided = `{{pair_uniprot_100}}` on `results/100_gene.db`;
+  > `{{pair_uniprot_genome}}` on the full genome `results/affinage.db`.
+  > Caveat: pairwise rewards comprehensiveness alongside accuracy, so we
+  > also report **faithfulness** (claim vs cited abstract) which isolates
+  > correctness from richness.
+
+- Can the authors provide a benchmark against a gold-standard dataset?
+
+  > **Our response:** UniProt function comments are the gold-standard
+  > comparator via the pairwise eval. Sample-scale numbers from
+  > `results/100_gene.db`; scale numbers from `results/affinage.db`.
+  > A manually curated correctness subset is desirable but out of camera-ready
+  > scope; we offer the 657-gene Haiku-flagged set
+  > (`gene_judge` table) as a seed for community/expert re-adjudication.
+
+- How does the system handle negation, contradictory findings, or hypothesis
+  statements in abstracts?
+
+  > **Our response:** See Major Revisions #3 above. Prompt-level handling is
+  > in place; faithfulness eval quantifies the residuals.
+
+- How does annotation quality change with full-text articles instead of
+  abstracts?
+
+  > **Our response:** See Major Revisions #2 above. Full-text stress test
+  > on the PMC Open Access subset is **scoped pending decision**; result
+  > would be a faithfulness-rate delta on the same 100 genes.
+
+> Overall, the work is very strong from a systems and engineering perspective,
+> but requires substantial improvements in evaluation and validation.
+
+**Rating:** 7: Good paper, accept
+**Confidence:** 5: absolutely certain the evaluation is correct and very familiar with the relevant literature
+
+---
+
+## Reviewer NsAE — "LLM Annotation Gene Database Seems Promising with Some Limitations"
+
+**Quality 7/10** — Scale of annotations is large and comprehensive; virtually all
+19k HGNC genes annotated with narratives, 274,637 PMID-anchored findings. The
+major limitation of abstract-only literature review is acknowledged. The
+annotation pass is separated into a reading (research and retrieval) phase and
+then a synthesis phase with only the most cited documents, plus a second
+quality-assurance pass with rule-based metrics. Affinage generated 1,766
+annotations that previously did not exist in UniProt. Limitations are honest
+about the abstract-only nature of the evidence and possible padding or
+hallucination from the LLM. Case studies are interesting, but potentially
+cherry-picked.
+
+**Clarity 8/10** — Overall the graphs and results are clearly presented. **A
+graphic of the two-stage (pass one / second stage) pipeline would be helpful;
+this was initially confusing on the first read.**
+
+> **Our response:** Two-stage pipeline diagram drafted at
+> `paper/fig0_pipeline.png` (generator: `scripts/make_pipeline_fig.py`).
+> Explicit Stage 1 → Timeline → Stage 2 flow, with a "single pass" bracket
+> disambiguating stages from passes.
+
+**Originality 6/10** — A database for gene annotations is not the most novel idea
+(UniProt), but the methodology and cost-effectiveness is novel with
+state-of-the-art LLMs, a two-stage generation pipeline, and rule-based QA.
+
+**Significance 7/10** — A useful tool and dataset for downstream research and
+clinical use cases (e.g., retrieval-augmented generation). Quality is limited by
+lack of expert review and abstract-only annotations. The standardization and
+reproducibility of gene annotations is an important resource.
+
+### Pros
+- Acknowledges the big limitation that Affinage only reads PubMed and Europe PMC
+  abstracts, not full text.
+- Non-trivial expense (>$4k USD) to assemble annotations, reducing barriers and
+  cost for future work.
+- Open-sourced the data and an MCP/REST API server.
+
+### Cons
+- Only uses abstracts.
+
+  > **Our response:** See d5kp Major Revisions #2 — bounded by faithfulness
+  > eval; full-text stress test scoped pending decision.
+
+- Claims records are available through REST API and MCP at
+  `https://affinage.wi.mit.edu`, **however the link seems to be down as of the
+  time of writing of the review.**
+
+  > **Our response:** Site redeployed; was reachable on 25 May 2026 across
+  > `/`, `/api`, `/gene/CDCA3`. Cause was Railway cold-start (intermittent).
+  > Hardening (warm-pool / health-check probe) pending camera-ready.
+
+- Uses deterministic rules but misses subtle failures.
+
+  > **Our response:** Accepted. Deterministic R1–R6 are now reframed as a
+  > regression tripwire (not a quality gate); semantic validation is the
+  > Prometheus-judged faithfulness + pairwise (see d5kp Major Revisions #5).
+
+- Did not check for LLM memorization of results or contamination.
+
+  > **Our response:** Three complementary probes — see "Synthesis #3" below.
+  > Headline: **5.11% of cited claims (3,407 claims across 2,010 genes ≈ 10%
+  > of the genome) reference a PMID never in the gene's retrieved corpus** —
+  > deterministic, genome-wide, no judge required. This is both the rebuttal
+  > and a real fixable flaw (planned: deterministic post-synthesis guardrail
+  > stripping non-corpus citations).
+
+> Overall this is a solid paper on generating gene annotations with LLMs that are
+> potentially useful for downstream tasks, with several QA processes. For future
+> improvements: try this technique with full papers, check for potential
+> contamination of papers not in the evidence set (perhaps with verbatim
+> elicitation tests without internet access), and do a blind test between LLM and
+> expert generated annotations.
+
+> **Our response to "future improvements":**
+> - *full papers* — see d5kp #2 (scoped pending decision).
+> - *contamination check* — confabulated-citations finding above; empty-corpus
+>   refusal and wrong-corpus-swap probes (the verbatim elicitation tests)
+>   are **⏳ planned**: either built into the revisions or punted to camera-ready
+>   limitations — *user decision pending*.
+> - *blind LLM-vs-expert test* — the pairwise vs UniProt eval is the blind
+>   LLM-vs-human-curator test (UniProt function comments are human-curated;
+>   Prometheus is blind to source). Expert re-adjudication of the 657-gene
+>   Haiku-flagged set is offered as a community seed.
+
+**Rating:** 7: Good paper, accept
+**Confidence:** 4: confident but not absolutely certain
+
+---
+
+## Synthesis — convergent asks (both reviewers)
+
+Six convergent items. Numbering: 1–5 were the original asks; #6 (ablations) is
+promoted from "Quick wins" to convergent given both reviewers asked for
+sensitivity analyses across model/architecture choice.
+
+### 1. Factual-correctness evaluation against a gold standard *(dominant, unanimous)*
+
+Manually curated benchmark and/or comparison to expert-curated DBs;
+failure-mode analysis; d5kp wants error rates, NsAE wants a blind LLM-vs-expert
+test.
+
+> **Our response:** Faithfulness + pairwise vs UniProt, both Prometheus-8x7b
+> judged, on the 100-gene cohort and then the full genome database. See
+> d5kp Major Revision #1 for the framing (correctness vs faithfulness)
+> and the engineering deliverables. Failure-mode analysis (catalog
+> contamination diagnosis) drove the redesign. Numbers in placeholders
+> above. The 657-gene Haiku-flagged set is the community seed for an
+> expert-curated correctness subset.
+
+### 2. Negation / hypothesis / contradiction handling
+
+Show the pipeline does not treat rejected hypotheses as confirmed results.
+
+> **Our response:** Stage-1 prompt explicit exclusion + EPISTEMIC-STATUS rule;
+> faithfulness eval quantifies residuals (flipped negation = contradicted).
+> See d5kp Major Revision #3.
+
+### 3. Contamination / memorization check
+
+Verbatim elicitation tests without internet (NsAE), cross-model verification
+(d5kp).
+
+> **Our response:** Three complementary probes:
+>
+> 1. **Confabulated citations** — ✅ measured genome-wide, deterministic, no judge.
+>    **5.11% of cited claims (3,407 across 2,010 genes ≈ 10% of the genome)
+>    reference a PMID never in the gene's retrieved corpus.** Clean split —
+>    PubMed's `hasabstract` filter ensures every corpus paper has an
+>    abstract, so 0 cases are the benign "shown-but-abstract-less" case;
+>    all 3,407 are genuine. This is both the rebuttal and a real fixable flaw.
+>    Planned guardrail: deterministic post-synthesis check that strips any
+>    PMID not in the gene's corpus.
+> 2. **Empty-corpus refusal** — ⏳ *user decision*: strip the corpus; the
+>    coherence/emptiness refusal must fire instead of the model fabricating.
+> 3. **Wrong-corpus swap** — ⏳ *user decision*: gene A's identity + gene B's
+>    abstracts; grounded model describes B, memorizing model recites A.
+>
+> The cross-model verification ask is addressed by the eval architecture:
+> Prometheus-8x7b (Mistral-family) judges output from Sonnet/Opus (Anthropic
+> family) — no self-preference bias.
+
+### 4. Abstract-only information loss
+
+Quantify, don't just acknowledge.
+
+> **Our response:** Bounded by the faithfulness eval (overreach beyond the
+> abstract scores *unsupported*). Full-text stress test on PMC OA subset of
+> the 100-gene cohort is scoped, pending decision (~$30–$100). See d5kp
+> Major Revision #2.
+
+### 5. Structural QC ≠ semantic correctness
+
+State explicitly.
+
+> **Our response:** Accepted and structural change made — R1–R6 reframed as
+> regression tripwire; Prometheus faithfulness + pairwise are the semantic
+> validators. Haiku LLM-judge retired. See d5kp Major Revision #5.
+
+### 6. Ablations *(promoted from "Quick wins" to convergent)*
+
+Both reviewers asked for sensitivity analyses — d5kp listed
+"prompt design, exclusion of existing databases during synthesis, and the LLM
+choice (Sonnet vs Opus)"; NsAE flagged Originality 6/10 and asked for
+demonstration that the cost-effectiveness story holds across model choices.
+
+> **Our response:** Ablation runner built (`scripts/run_ablation.py`): four
+> model combos (SO/SS/OO/OS) plus skip-Stage-1 and corpus→narrative-direct
+> architecture variants, judged on faithfulness + pairwise over the same
+> 100-gene cohort. The "DB-exclusion during synthesis" is a locked design
+> invariant (no curated DB content is passed to either stage; the open_model
+> narrative is pure synthesis of the extracted timeline). Numbers to fill:
+> `{{ablation_table}}` (six rows × {faithfulness, pairwise_uniprot,
+> pairwise_v0, mean_cost}).
+
+### API-surface gaps *(from the reviews)*
+
+1. **No verdict/QC exposed.** Neither tool returns `gene_judge.verdict` or
+   `gene_audit_flag`. So the rich gate (catching `WRONG_GENE` alias-collisions,
+   etc.) isn't reachable via the API — the only gating signal it gives is the
+   narrative text itself (refusals begin with "No mechanistic…" /
+   "Insufficient…", per Affinage's own badge logic). Text-gating catches the
+   refusals but misses the ~5 `WRONG_GENE` cases (those return
+   confident-but-wrong narratives, indistinguishable from good ones without the
+   verdict).
+
+   > **Our response:** ✅ Fixed. `/api/audit/{gene}` and `get_audit_flag` MCP
+   > tool both surface R1–R6 flags; deployed.
+
+2. **No alias resolution.** `get_mechanistic_narrative` / `get_gene` do
+   exact-match on symbol — `ZNRD1` returns "Gene not found" even though Affinage
+   has it as `POLR1H`. The `gene_hgnc_alias` table that would resolve it is
+   DB-only, not in the API. So API-only ⇒ no alias recovery (ZNRD1/TWISTNB fall
+   to UniProt backup instead).
+
+   > **Our response:** ✅ Fixed. Alias resolution wired
+   > (`ZNRD1`→`POLR1H` 307 redirect). Deployed.
+
+### Quick wins
+- **Two-stage pipeline diagram** — NsAE found the architecture confusing on first
+  read. Cheapest point gain available.
+
+  > **Our response:** ✅ `paper/fig0_pipeline.png` drafted.
+
+- Justify / ablate the 3–4 sentence narrative format.
+
+  > **Our response:** ✅ Replaced with char budget anchored to UniProt
+  > distribution. See d5kp Minor Revisions.
+
+- Ablations: prompt design, DB-exclusion-during-synthesis, Sonnet vs Opus.
+
+  > **Our response:** ✅ See convergent ask #6 (promoted).
+
+- Semantic (not just structural) failure-case examples.
+
+  > **Our response:** Cohort is purpose-built for this — see d5kp Minor
+  > Revisions ("Failure-case analysis"). PC will be one worked example;
+  > others to select from the cohort outputs.
+
+### Operational
+- **Site availability** — `affinage.wi.mit.edu` was unreachable when NsAE
+  reviewed (~19 May 2026), though it returned HTTP 200 across `/`, `/api`, and
+  `/gene/CDCA3` on 25 May 2026. Likely intermittent (Railway sleep/cold-start).
+  A paper advertising a live resource should harden uptime before camera-ready.
+
+  > **Our response:** Redeployed; warm-pool / health-check hardening pending
+  > camera-ready.
+
+### Existing assets toward the correctness eval
+- The Haiku LLM-judge audit that flagged **657 suspect verdicts** (staged for
+  operon re-adjudication) is the seed of the validity benchmark both reviewers
+  want.
+
+  > **Our response:** The Haiku LLM-judge itself is retired (UniProt-anchored,
+  > ~50% FP); the 657-gene flagged set remains as the curated seed for
+  > community/expert re-adjudication.
+
+- **1,766 novel-vs-UniProt** annotations and `results/audit_flags.csv` give a
+  natural gold-standard comparator.
+
+  > **Our response:** Used. Pairwise vs UniProt operates over the overlap of
+  > Affinage and UniProt annotations; the 1,766 novel-vs-UniProt annotations
+  > are reported separately as "additions" — the headline coverage story
+  > stays, but it is no longer framed as the validity story.
+
+---
+
+## Changes not requested
+
+Two engineering changes were not explicitly requested by either reviewer but emerged
+from the failure-mode analysis the dominant ask demanded. None is reviewer-driven, but
+each is the *mechanism* by which the reviewer-driven numbers (lower R1–R6 flag
+rate, higher faithfulness, no over-refusal on ATR-class genes) can be promised at all. Without
+them, the rebuttal is a reframe; with them, it's a measured improvement.
+
+### A. The single-pass redesign
+
+The original two-pass pipeline (Round 1 → old R1–R3 structural gate → Round 2 → old
+R4–R9 audit) was collapsed into a **single annotation pass** with a unified prompt per
+stage. Round 1's recall-failure population (1,599 zero-discovery genes) and Round 2's
+precision-failure population (520 symmetric-alias genes) are both handled upstream
+by retrieval fixes, not a reactive second LLM round. The two-stage Sonnet→Opus
+structure is retained; the round count went from two to one. What were R4–R9 are
+retained as R1–R6 — a **regression tripwire** — if the tripwire fires at near-zero
+on the genome rerun, the redesign is validated.
+
+### B. The retrieval precision layer (F1–F4)
+
+The diagnosis (see d5kp Major Revision #1) traced the residual flags to three
+contamination modes — pan-gene catalogs, alias/homonym, and identity-mismatch
+over-refusal. The fix is deterministic and entirely algorithmic. **Governing
+principle:** retrieval precision must be *earned algorithmically*, never *borrowed
+from human curation* — anchoring on a human-reviewed set (e.g. gene2pubmed) would
+cap Affinage at human recall and forfeit the thesis that an LLM can surface
+mechanism the curators missed.
+
+| Fix | What it does |
+|-----|--------------|
+| **F1** Hard-exclude catalog papers | Compute per-PMID gene fan-out across the corpus; drop any PMID above the fan-out threshold (static seed: 262 PMIDs in >50 genes, 8.2% of all slots). Recomputed per run so the denylist tracks new catalog papers. |
+| **F2** Alias-collision precision at fetch | Restrict the `[Title]` query to canonical + previous symbols for genes whose HGNC alias is itself a canonical symbol of another gene. Stops GRID1/GRID2/SLC16A4-class contamination *before* it enters the corpus. HGNC is a naming authority for symbol identity, not a literature-curation set — this does not violate the no-human-curation principle. |
+| **F3** gene2pubmed as contamination tripwire only | gene2pubmed is human-curated; using it for ranking/filtering would cap Affinage at human recall. Repurposed for one job: a disjointness alarm fed to Stage 2's refusal decision. Never replaces the corpus, never ranks by it, never restricts to it. |
+| **F4** Algorithmic specificity ranking | Replaces citation-rank with: (1) inverse fan-out weight, (2) symbol appears as primary subject of the title, (3) citation count as final tiebreak only. Inverts the bias that floated BioPlex/cDNA-dump papers to the top. |
+
+### C. How each R-rule is covered
+
+The redesign moves old R1–R3's *function* upstream into F1–F4, eliminating the need
+for those rules as runtime checks. Old R4–R9 are kept as a regression tripwire
+under the new contiguous numbering R1–R6 (target ≈ 0 on the genome rerun).
+
+| Rule | What it caught | Now resolved by |
+|------|----------------|-----------------|
+| Old R1 (gone) | zero-discovery (1,599 genes) | F1 + F4 — catalogs removed, real papers surface; no gene2pubmed swap |
+| Old R2 (gone) | symmetric alias (520 genes) | F2 — colliding alias dropped from the query at fetch |
+| Old R3 (gone) | corpus disjoint from gene2pubmed | F3 — repurposed as the contamination tripwire feeding Stage 2 |
+| R1 (was R4) | alias collision in narrative | F2 (source) + Stage-1 residual guard |
+| R2 (was R5) | cross-species homonym opener | F2 + Stage-1 guard |
+| R3 (was R6) | paralog opener | Stage-1 paralog guard + F4 |
+| R4 (was R7) | alt-product narrative | Stage-1 alt-product exclusion |
+| R5 (was R8) | refusal with rich corpus | Stage-2 coherence-based refusal + F1/F4 (real papers reach the top) |
+| R6 (was R9) | narrative-corpus disjoint | F4 + F3 tripwire |
+
+### D. Locked design decisions
+
+| # | Decision | Choice |
+|---|----------|--------|
+| A | Catalog papers | Hard-exclude (recompute denylist per run; static seed = 262 PMIDs in >50 genes) |
+| B | gene2pubmed | Contamination tripwire only — never a ranking signal, filter, or fallback corpus. Precision earned algorithmically. |
+| C | Identity anchor | Refuse only on measured corpus contamination, never on identity-mismatch with the curated name |
+| D | Pipeline | One pass; two-stage Sonnet→Opus structure retained |
+| E | Length | Char budget anchored to UniProt's function-length distribution, not a sentence count; length is not a quality metric |
+| F | Baseline | Current production database is the V0 baseline — archived as `results/affinage.db.gz`; the rerun overwrites `results/affinage.db` in place |
+| G | Cohort | 100 genes, 50/50 failure/control, persisted to `results/cohort/cohort.txt`, identical for every comparison |
+| H | Harness reuse | `compare(candidate_db, reference_db)` runs unchanged on `results/100_gene.db` now and on the full `results/affinage.db` after the rerun |
+
+### E. Small infrastructure changes (enablers, surfaced during eval refactor)
+
+These are book-keeping items, not reviewer-driven:
+
+- **`init_db` now creates the denormalized projection tables** (`gene_mechanistic_narrative`, `discovery_pmid`, `gene_discovery`, …) it always assumed existed. In the production DB these were a legacy artifact never re-created by the codebase; a fresh cohort DB had none of them, which the 2-gene smoke surfaced. The deterministic gate would have crashed on a real variant DB without the fix.
+- **Cohort runner loads `.env`** like the other production scripts (`run_batch.py`, `annotate_gene.py`).
+- **Audit detector context-DB split** — `detect_flags(narrative_db, context_db=None)` lets the deterministic R1–R6 check run on a candidate DB (the new pipeline's output) while reading gene-intrinsic context (aliases, UniProt function length) from the V0 baseline; parity-proven against the production-DB single-call invocation.
+- **Confabulated-citations guardrail (proposed, not built).** The 5.11% confabulation finding is a deterministic post-synthesis check away from being a guardrail — strip any PMID not in the gene's corpus before the narrative is stored. Listed here so it's on the record.

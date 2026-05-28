@@ -1,6 +1,6 @@
 """Tests for affinage.audit_detect.detect_flags.
 
-These lock the reusable R4-R9 orchestration extracted from
+These lock the reusable R1-R6 orchestration extracted from
 scripts/detect_audit_flags.py, including the context_db split that lets
 a variant narrative DB (no gene_uniprot / gene_hgnc_alias) borrow
 gene-intrinsic context from a separate reference DB.
@@ -64,20 +64,20 @@ def _make_db(
     con.close()
 
 
-def test_detect_flags_fires_r8_and_spares_clean(tmp_path):
-    """A refusal narrative with rich UniProt fires R8 (recall_miss);
+def test_detect_flags_fires_r5_and_spares_clean(tmp_path):
+    """A refusal narrative with rich UniProt fires R5 (recall_miss);
     a clean gene with a normal narrative is not flagged."""
     db = tmp_path / "narr.db"
     _make_db(
         db,
         narratives={
-            # R8: refusal opener + rich UniProt (>=200 chars) => recall_miss
+            # R5: refusal opener + rich UniProt (>=200 chars) => recall_miss
             "BADGENE": "No on-target evidence was found in the retrieved corpus.",
             # clean: a normal protein narrative, modest UniProt
             "GOODGENE": "GOODGENE is a kinase that phosphorylates substrates at the spindle.",
         },
         uniprot={
-            "BADGENE": "X" * 400,  # rich curated function => R8 fires
+            "BADGENE": "X" * 400,  # rich curated function => R5 fires
             "GOODGENE": "Y" * 50,
         },
     )
@@ -88,17 +88,17 @@ def test_detect_flags_fires_r8_and_spares_clean(tmp_path):
     assert "BADGENE" in by_gene, "refusal-with-rich-UniProt gene must be flagged"
     assert by_gene["BADGENE"]["Subtype"] == "recall_miss"
     assert by_gene["BADGENE"]["Tier"] == "2_RERUN"
-    assert "R8" in by_gene["BADGENE"]["Rules_Fired"]
+    assert "R5" in by_gene["BADGENE"]["Rules_Fired"]
     assert by_gene["BADGENE"]["UniProt_Band"] == "medium"  # 400 chars => 200<=n<1000
 
     assert "GOODGENE" not in by_gene, "a clean gene must never be flagged"
 
 
-def test_context_db_supplies_uniprot_length_for_r8(tmp_path):
+def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
     """The whole reason context_db exists: narrative_db has the refusal
-    text but NO gene_uniprot row (up_chars=0 => R8 cannot fire). The
+    text but NO gene_uniprot row (up_chars=0 => R5 cannot fire). The
     context_db carries the rich UniProt function for the same gene, so
-    detect_flags(narrative_db, context_db) DOES fire R8, while
+    detect_flags(narrative_db, context_db) DOES fire R5, while
     detect_flags(narrative_db) alone does NOT."""
     narrative_db = tmp_path / "variant.db"
     context_db = tmp_path / "reference.db"
@@ -118,13 +118,13 @@ def test_context_db_supplies_uniprot_length_for_r8(tmp_path):
 
     without_ctx = {r["Gene"] for r in audit_detect.detect_flags(narrative_db)}
     assert "XGENE" not in without_ctx, (
-        "without context_db, up_chars=0 so R8 must NOT fire"
+        "without context_db, up_chars=0 so R5 must NOT fire"
     )
 
     with_ctx = {
         r["Gene"]: r
         for r in audit_detect.detect_flags(narrative_db, context_db=context_db)
     }
-    assert "XGENE" in with_ctx, "context_db UniProt length must make R8 fire"
+    assert "XGENE" in with_ctx, "context_db UniProt length must make R5 fire"
     assert with_ctx["XGENE"]["Subtype"] == "recall_miss"
     assert with_ctx["XGENE"]["UniProt_Band"] == "medium"  # 500 chars from context

@@ -1,13 +1,14 @@
-"""Deterministic post-pass concordance rules.
+"""Deterministic post-pass concordance rules (regression tripwire).
 
-Pass~1 and Pass~2 of the Affinage pipeline are gated by the structural
-QC rules R1 (zero-discovery), R2 (symmetric alias), R3 (corpus-disjointness),
-all evaluated *upstream of the LLM*. The rules in this module are the
-mirror set on the *output* side: they run against the synthesized
-narrative and the deterministic feature columns
-(`gene_uniprot.function_text`, `gene_hgnc_alias`, `gene_discovery`,
-gene2pubmed cache) and flag concordance failures that should not have
-survived the two-pass pipeline.
+The structural QC rules that previously ran as R1–R3 (zero-discovery,
+symmetric alias, corpus-disjointness) have been moved upstream into the
+retrieval precision layer (F1–F4). The rules in this module are the
+*output-side* set: they run against the synthesized narrative and the
+deterministic feature columns (`gene_uniprot.function_text`,
+`gene_hgnc_alias`, `gene_discovery`, gene2pubmed cache) and flag
+concordance failures that should not have survived the single-pass
+pipeline. They are numbered R1–R6 (previously R4–R9 in the two-pass
+codebase; R1–R3 of the old numbering are gone).
 
 Every rule is pure-Python regex and SQL. No LLM is invoked. Output is
 fully reproducible from `results/affinage.db` and the gene2pubmed cache
@@ -15,46 +16,47 @@ in `results/.g2p_pmids/`.
 
 Rules:
 
-  R4 — alias collision in narrative
+  R1 — alias collision in narrative
        Gene G has an HGNC alias A that is itself a current HGNC symbol,
        AND A appears as a referenced symbol in G's `narrative_text` text.
-       Indicates Pass~2 failed to suppress the alias's literature.
+       Indicates the retrieval layer failed to suppress the alias's
+       literature.
 
-  R5 — cross-species homonym
+  R2 — cross-species homonym
        The opening sentences of `narrative_text` frame the protein in a
        non-human organism (yeast, fly, plant, bacterial) without an
        explicit human anchor. Indicates the symbol is a homonym shared
        with a model-organism gene and the corpus was dominated by
        non-human literature.
 
-  R6 — paralog opener
+  R3 — paralog opener
        The first noun phrase of `narrative_text` is a *different* HGNC
        symbol than the query. Catches cases like RHBDL3's narrative
        opening "RHBDL4 is..."
 
-  R7 — alt-product narrative
+  R4 — alt-product narrative
        The narrative is dominated by a non-coding product of the locus
        (lncRNA / circRNA / antisense / miRNA host) rather than the
        protein. Detected by alt-product term density in the opening.
 
-  R8 — refusal with rich UniProt
+  R5 — refusal with rich UniProt
        Open-model text is a known refusal/parse-failure placeholder
        AND the UniProt function field has $\ge 200$ characters of
        substantive content (i.e. literature exists for the gene; the
        refusal is a recall miss).
 
-  R9 — narrative-corpus disjointness
+  R6 — narrative-corpus disjointness
        The narrative cites $\ge 3$ PMIDs but $\le 5\%$ of them appear
        in NCBI's curated gene2pubmed set for the gene, conditional on
-       gene2pubmed having $\ge 5$ PMIDs. Mirror of R3 evaluated on the
-       narrative's own citations rather than on the [Title] corpus.
+       gene2pubmed having $\ge 5$ PMIDs. Mirror of the old R3 evaluated
+       on the narrative's own citations rather than on the [Title] corpus.
 
 The detector assigns each flagged gene to one of four remediation tiers:
 
-  REWRITE        — R4 ∪ R5 ∪ R6 ∪ R9  (true wrong-gene narratives)
-  ALT_PRODUCT    — R7                    (correct locus, wrong product)
-  RERUN          — R8                    (refusal where literature exists)
-  MIXED          — R5 alone, no other    (non-human focus, may be defensible)
+  REWRITE        — R1 ∪ R2 ∪ R3 ∪ R6  (true wrong-gene narratives)
+  ALT_PRODUCT    — R4                    (correct locus, wrong product)
+  RERUN          — R5                    (refusal where literature exists)
+  MIXED          — R2 alone, no other    (non-human focus, may be defensible)
 
 A gene that fires no rule is not flagged.
 """
@@ -69,7 +71,7 @@ from typing import Iterable, Optional
 # Regex patterns. These are intentionally narrow and conservative.
 # ---------------------------------------------------------------------------
 
-# R5: model-organism mentions in the opening of narrative_text.
+# R2: model-organism mentions in the opening of narrative_text.
 _SPECIES_RE = re.compile(
     r"\b("
     r"yeast|Saccharomyces|S\.\s?cerevisiae|Schizosaccharomyces|S\.\s?pombe|"
@@ -96,13 +98,13 @@ _HUMAN_ANCHOR_RE = re.compile(
     re.IGNORECASE,
 )
 
-# R6: opening pattern "<SYMBOL> is/encodes/functions/acts/serves..."
+# R3: opening pattern "<SYMBOL> is/encodes/functions/acts/serves..."
 _OPENER_RE = re.compile(
     r"^\s*([A-Z][A-Z0-9-]{1,15})\s+(is|encodes|functions|acts|serves|"
     r"plays|catalyzes|catalyses|mediates)\b"
 )
 
-# R7: alt-product terms.
+# R4: alt-product terms.
 _ALT_PRODUCT_RE = re.compile(
     r"\b("
     r"circ\s?RNA|circular\s+RNA|"
@@ -115,7 +117,7 @@ _ALT_PRODUCT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# R8: refusal / parse-failure text patterns.
+# R5: refusal / parse-failure text patterns.
 _REFUSAL_RE = re.compile(
     r"^\s*("
     r"Parse failed|"
@@ -150,12 +152,12 @@ class Flag:
 
 
 _TIER_FOR_RULE = {
-    "R4": ("1_REWRITE", "Wrong gene"),
-    "R5": ("5_MIXED", "Cross-species focus"),  # R5 alone → mixed
+    "R1": ("1_REWRITE", "Wrong gene"),
+    "R2": ("5_MIXED", "Cross-species focus"),  # R2 alone → mixed
+    "R3": ("1_REWRITE", "Wrong gene"),
+    "R4": ("3_ALT_PRODUCT", "Alt product"),
+    "R5": ("2_RERUN", "Refusal — re-run"),
     "R6": ("1_REWRITE", "Wrong gene"),
-    "R7": ("3_ALT_PRODUCT", "Alt product"),
-    "R8": ("2_RERUN", "Refusal — re-run"),
-    "R9": ("1_REWRITE", "Wrong gene"),
 }
 
 
@@ -188,7 +190,7 @@ def _symbol_density(symbol: str, text: str) -> int:
     return len(re.findall(rf"\b{re.escape(symbol.upper())}\b", text.upper()))
 
 
-def r4_alias_collision(
+def r1_alias_collision(
     gene: str,
     narrative_text: str,
     aliases: Iterable[str],
@@ -221,7 +223,7 @@ def r4_alias_collision(
         opens_with_alias = bool(re.match(rf"^\s*{re.escape(au)}\b", narrative_text.upper()))
         if opens_with_alias or alias_density >= max(3, 3 * own_density):
             return Flag(
-                rule="R4",
+                rule="R1",
                 subtype="alias_collision",
                 detail=f"alias {au} dominates narrative "
                 f"({alias_density}x vs {own_density}x for {gene_u})",
@@ -229,7 +231,7 @@ def r4_alias_collision(
     return None
 
 
-def r5_cross_species(gene: str, narrative_text: str) -> Optional[Flag]:
+def r2_cross_species(gene: str, narrative_text: str) -> Optional[Flag]:
     """Narrative is dominated by a non-human organism. Conservative
     pattern: the opening sentence is species-led
     ("Yeast Sla2p is...", "The Drosophila CER1...", "Plant ABI3
@@ -250,14 +252,14 @@ def r5_cross_species(gene: str, narrative_text: str) -> Optional[Flag]:
     )
     if species_lead:
         return Flag(
-            rule="R5",
+            rule="R2",
             subtype="cross_species_homonym",
             detail=f"opens with species-led framing ({species_lead.group(1)})",
         )
     return None
 
 
-def r6_paralog_opener(
+def r3_paralog_opener(
     gene: str, narrative_text: str, aliases: Iterable[str], universe: set[str]
 ) -> Optional[Flag]:
     """First noun phrase is a *different* HGNC-shaped symbol than the
@@ -285,13 +287,13 @@ def r6_paralog_opener(
         # Synonym for the same gene; not a paralog drift.
         return None
     return Flag(
-        rule="R6",
+        rule="R3",
         subtype="paralog",
         detail=f"narrative opens with '{named} {m.group(2)}' (query symbol is {gene.upper()})",
     )
 
 
-def r7_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
+def r4_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     """Alt-product terminology in the *opening sentences* (first 200
     chars) — tightened so historical mentions like 'an antisense lncRNA
     has been reported at this locus' don't trigger when the narrative
@@ -299,10 +301,10 @@ def r7_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     head = narrative_text[:200]
     if not _ALT_PRODUCT_RE.search(head):
         return None
-    return Flag(rule="R7", subtype="alt_product", detail="alt-product term(s) in opening sentences")
+    return Flag(rule="R4", subtype="alt_product", detail="alt-product term(s) in opening sentences")
 
 
-def r8_refusal_missed(
+def r5_refusal_missed(
     gene: str,
     narrative_text: str,
     uniprot_chars: int,
@@ -312,7 +314,7 @@ def r8_refusal_missed(
         return None
     if _REFUSAL_RE.match(narrative_text):
         return Flag(
-            rule="R8",
+            rule="R5",
             subtype="recall_miss",
             detail=f"refusal placeholder narrative; UniProt has "
             f"{uniprot_chars} chars of curated function",
@@ -320,7 +322,7 @@ def r8_refusal_missed(
     return None
 
 
-def r9_narrative_corpus_disjoint(
+def r6_narrative_corpus_disjoint(
     gene: str,
     narrative_pmids: Iterable[str],
     g2p_pmids: set[str],
@@ -336,7 +338,7 @@ def r9_narrative_corpus_disjoint(
     if overlap > 0.05:
         return None
     return Flag(
-        rule="R9",
+        rule="R6",
         subtype="paralog",  # default; subtype refined upstream by hand
         detail=f"narrative-cited PMIDs vs gene2pubmed overlap "
         f"= {overlap:.2%} (n_cited={len(nset)}, "
@@ -354,9 +356,9 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     tier. Returns (tier_id, tier_label, dominant_subtype).
 
     Tier-1 (REWRITE) and Tier-3 (ALT_PRODUCT) require a strong text-pattern
-    rule (R4/R5/R6/R7). R9 alone is too noisy (gene2pubmed coverage is
-    incomplete for recent literature) — R9 only confirms a tier-1
-    classification when it co-fires with R4 or R6. R5 alone (cross-species
+    rule (R1/R2/R3/R4). R6 alone is too noisy (gene2pubmed coverage is
+    incomplete for recent literature) — R6 only confirms a tier-1
+    classification when it co-fires with R1 or R3. R2 alone (cross-species
     framing without a paralog opener) maps to MIXED.
     """
     if not flags:
@@ -364,25 +366,25 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     rules = {f.rule for f in flags}
 
     # Tier-3: alt-product narrative.
-    if "R7" in rules:
+    if "R4" in rules:
         return ("3_ALT_PRODUCT", "Alt product", "alt_product")
 
     # Tier-1: paralog opener or alias collision (text-pattern hit).
-    # R5 alongside R4/R6 strengthens to wrong-gene; R9 corroborates.
-    if "R6" in rules:
+    # R2 alongside R1/R3 strengthens to wrong-gene; R6 corroborates.
+    if "R3" in rules:
         return ("1_REWRITE", "Wrong gene", "paralog")
-    if "R4" in rules:
+    if "R1" in rules:
         return ("1_REWRITE", "Wrong gene", "alias_collision")
 
     # Tier-2: rich-UniProt refusal.
-    if "R8" in rules:
+    if "R5" in rules:
         return ("2_RERUN", "Refusal — re-run", "recall_miss")
 
-    # Tier-1 from cross-species opener (R5 alone, without R4/R6).
-    if "R5" in rules:
+    # Tier-1 from cross-species opener (R2 alone, without R1/R3).
+    if "R2" in rules:
         return ("1_REWRITE", "Wrong gene", "cross_species_homonym")
 
-    # R9 only — narrative-corpus disjointness without text evidence.
-    # We do not flag this alone; the structural rule R3 has already
-    # gated upstream.
+    # R6 only — narrative-corpus disjointness without text evidence.
+    # We do not flag this alone; the retrieval precision layer (F3)
+    # handles disjointness upstream.
     return ("", "", "")

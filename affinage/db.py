@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS gene_round2 (
 )
 """
 
-# Output-side concordance flags (R4–R9). A denormalized projection of
+# Output-side concordance flags (R1–R6). A denormalized projection of
 # the deterministic detector in affinage/audit_rules.py — re-running
 # scripts/detect_audit_flags.py recomputes this table from the DB. The
 # web service reads it to render audit-flag chips + banners.

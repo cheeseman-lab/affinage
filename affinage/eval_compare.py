@@ -6,7 +6,7 @@ same code runs on the 100-gene cohort now and the full V2 genome DB later;
 only ``candidate_db`` differs.
 
 Four signals, all gene-intrinsic or text-only:
-  - audit_flag_rate  — R4-R9 concordance flags over the candidate narratives,
+  - audit_flag_rate  — R1-R6 concordance flags over the candidate narratives,
     borrowing gene-intrinsic context (UniProt length, aliases) from the
     reference DB because variant DBs lack those tables.
   - refusal_rate     — fraction of narratives that are refusal placeholders.
@@ -35,7 +35,7 @@ from .corpus_filter import (
 # canonical refusal string and the same selector build_cohort.py uses (so the
 # cohort probes and these metrics stay consistent). NOTE: synthesize.py's other,
 # rare refusal "Parse failed — see logs" is NOT matched here; it is too infrequent
-# to move cohort statistics, and the audit-flag path catches refusals via R8's
+# to move cohort statistics, and the audit-flag path catches refusals via R5's
 # separate regex. Keep this substring aligned with build_cohort.py if it changes.
 REFUSAL_MARK = "nsufficient"
 
@@ -86,7 +86,7 @@ def discovery_recovery(candidate_db: Path, reference_db: Path) -> float:
 
 
 def audit_flag_rate(candidate_db: Path, reference_db: Path) -> dict:
-    """R4-R9 flag rate over the CANDIDATE narratives, using reference_db as
+    """R1-R6 flag rate over the CANDIDATE narratives, using reference_db as
     context_db so gene-intrinsic context (UniProt length, aliases) is
     supplied even when the candidate variant DB lacks those tables."""
     rows = detect_flags(candidate_db, context_db=reference_db)

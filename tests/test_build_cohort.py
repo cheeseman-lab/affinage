@@ -17,17 +17,17 @@ def _fixture_db(path: Path):
     )
     for i in range(40):
         con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"RM{i}", "T", "v", "recall_miss", "b", "R8", "x"))
+                    (f"RM{i}", "T", "v", "recall_miss", "b", "R5", "x"))
     for i in range(20):
         con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"AP{i}", "T", "v", "alt_product", "b", "R7", "x"))
+                    (f"AP{i}", "T", "v", "alt_product", "b", "R4", "x"))
     # alias_collision and paralog quota rows
     for i in range(12):
         con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"AC{i}", "T", "v", "alias_collision", "b", "R4", "x"))
+                    (f"AC{i}", "T", "v", "alias_collision", "b", "R1", "x"))
     for i in range(5):
         con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"PL{i}", "T", "v", "paralog", "b", "R6", "x"))
+                    (f"PL{i}", "T", "v", "paralog", "b", "R3", "x"))
     # over_refusal probes: 6 with rich corpus (eligible), 1 with thin corpus (excluded)
     for i in range(6):
         g = f"REF{i}"

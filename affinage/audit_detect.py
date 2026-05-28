@@ -1,5 +1,5 @@
 """Reusable orchestration of the deterministic post-pass concordance
-rules (R4-R9) defined in :mod:`affinage.audit_rules`.
+rules (R1-R6) defined in :mod:`affinage.audit_rules`.
 
 This module runs the pure rules over every annotated gene in a database
 and returns the flagged-row dicts. It performs the DB IO that
@@ -9,7 +9,7 @@ and set logic.
 The reason for the ``context_db`` split: variant annotation DBs (produced
 by the cohort runner with ``prefetch_data={}``) carry the narrative text
 and its cited PMIDs but have NO ``gene_hgnc_alias`` and NO ``gene_uniprot``
-rows. R4/R6 need aliases and R8 needs the UniProt function length, all of
+rows. R1/R3 need aliases and R5 needs the UniProt function length, all of
 which are GENE-INTRINSIC (same gene → same aliases/UniProt regardless of
 which variant produced the narrative). So the narrative text and
 narrative-cited PMIDs are read from ``narrative_db`` while aliases and the
@@ -56,7 +56,7 @@ def _load_g2p(gene: str) -> set[str]:
 
 
 def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dict]:
-    """Run R4-R9 over every annotated gene and return the flagged-row dicts.
+    """Run R1-R6 over every annotated gene and return the flagged-row dicts.
 
     Keys per returned row: Gene, Tier, Verdict, Subtype, UniProt_Band,
     Rules_Fired, Issue.
@@ -80,7 +80,7 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
         # Two universes:
         #   `annotated`  — genes Affinage produced a mechanistic_narrative for
         #   `hgnc`       — full HGNC protein-coding symbol list (genes.txt)
-        # R4/R6 use `hgnc` so we can tell whether a "named" symbol denotes
+        # R1/R3 use `hgnc` so we can tell whether a "named" symbol denotes
         # a real different gene (paralog drift) or a non-canonical synonym
         # of the same gene (e.g. previous symbol).
         annotated = {
@@ -92,19 +92,19 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
         else:
             hgnc = annotated
 
-        # Aliases per gene (gene-intrinsic) — used for R4/R6.
+        # Aliases per gene (gene-intrinsic) — used for R1/R3.
         aliases_by_gene: dict[str, list[str]] = {}
         for r in ccon.execute("SELECT gene, alias FROM gene_hgnc_alias").fetchall():
             aliases_by_gene.setdefault(r["gene"], []).append(r["alias"])
 
-        # UniProt function length per gene (gene-intrinsic) — used for R8.
+        # UniProt function length per gene (gene-intrinsic) — used for R5.
         up_chars_by_gene: dict[str, int] = {}
         for r in ccon.execute(
             "SELECT gene, COALESCE(LENGTH(function_text), 0) AS up_chars FROM gene_uniprot"
         ).fetchall():
             up_chars_by_gene[r["gene"]] = r["up_chars"]
 
-        # Per-gene narrative-cited PMID set (variant-specific) — used for R9.
+        # Per-gene narrative-cited PMID set (variant-specific) — used for R6.
         narrative_pmids: dict[str, set[str]] = {}
         for r in ncon.execute("SELECT gene, pmid FROM discovery_pmid").fetchall():
             narrative_pmids.setdefault(r["gene"], set()).add(str(r["pmid"]))
@@ -124,12 +124,12 @@ def detect_flags(narrative_db: Path, context_db: Path | None = None) -> list[dic
 
             flags: list[audit_rules.Flag] = []
             for f in (
-                audit_rules.r4_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
-                audit_rules.r5_cross_species(gene, text),
-                audit_rules.r6_paralog_opener(gene, text, aliases_by_gene.get(gene, []), hgnc),
-                audit_rules.r7_alt_product(gene, text),
-                audit_rules.r8_refusal_missed(gene, text, up_chars),
-                audit_rules.r9_narrative_corpus_disjoint(
+                audit_rules.r1_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r2_cross_species(gene, text),
+                audit_rules.r3_paralog_opener(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r4_alt_product(gene, text),
+                audit_rules.r5_refusal_missed(gene, text, up_chars),
+                audit_rules.r6_narrative_corpus_disjoint(
                     gene, narrative_pmids.get(gene, set()), _load_g2p(gene)
                 ),
             ):

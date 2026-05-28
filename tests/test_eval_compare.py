@@ -163,10 +163,10 @@ def test_discovery_recovery_no_refusals_in_ref(tmp_path):
 
 
 def test_audit_flag_rate_uses_reference_context(tmp_path):
-    """Candidate DB has a refusal narrative for X but no UniProt row, so R8
+    """Candidate DB has a refusal narrative for X but no UniProt row, so R5
     cannot fire on the candidate alone. The reference DB carries the rich
     UniProt function for X. audit_flag_rate must pass reference_db as
-    context_db, so R8 fires and X is flagged recall_miss."""
+    context_db, so R5 fires and X is flagged recall_miss."""
     cand = tmp_path / "cand.db"
     ref = tmp_path / "ref.db"
     # Candidate: refusal narrative + a discovery_pmid row, NO uniprot.
@@ -178,7 +178,7 @@ def test_audit_flag_rate_uses_reference_context(tmp_path):
         },
         discovery_pmids={"X": ["111"]},
     )
-    # Reference: same genes, rich UniProt for X so R8 has substance.
+    # Reference: same genes, rich UniProt for X so R5 has substance.
     _audit_db(
         ref,
         narratives={

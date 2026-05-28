@@ -1,4 +1,4 @@
-"""Run the deterministic post-pass concordance rules (R4–R9) across
+"""Run the deterministic post-pass concordance rules (R1–R6) across
 every gene in the database and write the result to:
   - the `gene_audit_flag` table in `results/affinage.db`
     (read by the live web service to render audit-flag chips + banners)
@@ -20,7 +20,7 @@ Output columns:
   Subtype     ∈ {alias_collision, cross_species_homonym, paralog,
                  alt_product, recall_miss}
   UniProt_Band ∈ {empty, sparse, medium, rich}
-  Rules_Fired ; -separated list of R-rule IDs that triggered
+  Rules_Fired comma-separated list of R-rule IDs that triggered
 
 Run:
   python scripts/detect_audit_flags.py [--db results/affinage.db]

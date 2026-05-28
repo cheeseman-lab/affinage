@@ -30,7 +30,7 @@ STAGES = [
      "#dbeafe", "#3b82f6"),
     ("Stage 1 · Extraction", "Sonnet\ncorpus → timeline", "#ffedd5", "#f97316"),
     ("Stage 2 · Synthesis", "Opus\ntimeline → narrative", "#dcfce7", "#22c55e"),
-    ("R4–R9 QC",
+    ("R1–R6 QC",
      "deterministic concordance\n(regression tripwire,\nnot a quality gate)",
      "#f3f4f6", "#9ca3af"),
     ("Record", "SQLite ·\nREST/MCP API ·\nviewer", "#e2e8f0", "#64748b"),
