@@ -108,7 +108,7 @@ def test_evaluate_pending_when_value_is_none():
         ("faithfulness_rate",      0.90, ">=", 0.91, 0.89),
         ("pairwise_vs_uniprot",    0.50, ">=", 0.51, 0.49),
         ("pairwise_vs_baseline",   0.50, ">=", 0.51, 0.49),
-        # R8/R9 rows now come from THRESHOLDS (renamed from old memorization rows)
+        # R8 sub-probe diagnostic rows (both feed into the composite R8 audit rule)
         ("r8_empty_corpus_refusal", 0.90, ">=", 0.91, 0.89),
         ("r9_wrong_corpus_grounded", 0.50, ">=", 0.51, 0.49),
     ],

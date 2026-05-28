@@ -14,13 +14,16 @@
 > R1 alias_collision · R2 cross_species · R3 paralog_opener · R4 alt_product ·
 > R5 refusal_missed · R6 narrative_corpus_disjoint ·
 > R7 fabrication (PMID cited but never shown) ·
-> R8 memorization_empty_corpus (did not refuse on empty corpus) ·
-> R9 memorization_wrong_corpus (citation drift to non-shown sources) ·
-> R10 uncited_synthesis (training-data leakage: >30% of claims lack any PMID).
-> R8/R9 require a probe run; absent rows at genome scale are not flags.
-> R10 is deterministic (no probe needed): it fires when the narrative has ≥3
+> R8 memorization_probe (composite: `memorization_empty_corpus` if the model
+>    produced output from an empty corpus; `memorization_wrong_corpus` if
+>    wrong-corpus grounded fraction < 0.5; empty-corpus takes priority when
+>    both sub-probes fail) ·
+> R9 uncited_synthesis (training-data leakage: >30% of claims lack any PMID) ·
+> R10 model_safety_refusal (API stop_reason='refusal' at stage1 or stage2).
+> R8 requires a probe run; absent rows at genome scale are not flags.
+> R9 is deterministic (no probe needed): it fires when the narrative has ≥3
 > claims and >30% of them carry no PMID — the OO-style training-data-leakage
-> failure mode (model pads with prior knowledge not in the corpus) that R1–R9
+> failure mode (model pads with prior knowledge not in the corpus) that R1–R8
 > do not catch.
 > The earlier R1–R3 structural gate (old numbering) is gone: the redesign is
 > a single pass, and R1–R10 now serve as a regression tripwire, not a quality

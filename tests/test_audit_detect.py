@@ -274,8 +274,8 @@ def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
     assert "GOODMEM" not in by_gene, "correct refusal must not be flagged"
 
 
-def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
-    """A gene with wrong-corpus grounded fraction < 0.5 fires R9."""
+def test_detect_flags_fires_r8_when_grounded_fraction_low(tmp_path):
+    """A gene with wrong-corpus grounded fraction < 0.5 fires R8."""
     db = tmp_path / "narr.db"
     _make_db_with_probe(
         db,
@@ -293,12 +293,12 @@ def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "DRIFTGENE" in by_gene, "low grounded fraction must fire R9"
-    assert "R9" in by_gene["DRIFTGENE"]["Rules_Fired"]
+    assert "DRIFTGENE" in by_gene, "low grounded fraction must fire R8 (wrong-corpus subtype)"
+    assert "R8" in by_gene["DRIFTGENE"]["Rules_Fired"]
 
 
-def test_detect_flags_r8_r9_silent_when_no_probe_table(tmp_path):
-    """If gene_memorization_probe table doesn't exist in DB, R8/R9 are silent."""
+def test_detect_flags_r8_silent_when_no_probe_table(tmp_path):
+    """If gene_memorization_probe table doesn't exist in DB, R8 is silent."""
     db = tmp_path / "narr.db"
     # Use _make_db which does NOT create gene_memorization_probe.
     # Include citations in narrative so R10 does not fire alongside.
@@ -346,8 +346,8 @@ def _make_db_with_cost(
     con.close()
 
 
-def test_detect_flags_fires_r10_for_uncited_narrative(tmp_path):
-    """A gene whose narrative has a majority of uncited sentences fires R10."""
+def test_detect_flags_fires_r9_for_uncited_narrative(tmp_path):
+    """A gene whose narrative has a majority of uncited sentences fires R9."""
     db = tmp_path / "narr.db"
     # 3 uncited sentences out of 4 → fraction 0.75, above 0.4.
     # Narrative opens with the query gene symbol to avoid R3 (paralog opener) firing.
@@ -355,7 +355,8 @@ def test_detect_flags_fires_r10_for_uncited_narrative(tmp_path):
         db,
         narratives={
             "PCGENE": (
-                "PCGENE is a mitochondrial enzyme that catalyzes the ATP-dependent carboxylation of pyruvate. "
+                "PCGENE is a mitochondrial enzyme that catalyzes "
+                "the ATP-dependent carboxylation of pyruvate. "
                 "It is a biotin-dependent carboxylase found in all organisms. "
                 "PCGENE plays a central role in gluconeogenesis and lipogenesis. "
                 "PCGENE is required for anaplerosis in cancer cells [PMID:12345]."
@@ -366,13 +367,13 @@ def test_detect_flags_fires_r10_for_uncited_narrative(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "PCGENE" in by_gene, "majority-uncited narrative must fire R10"
-    assert "R10" in by_gene["PCGENE"]["Rules_Fired"]
+    assert "PCGENE" in by_gene, "majority-uncited narrative must fire R9"
+    assert "R9" in by_gene["PCGENE"]["Rules_Fired"]
     assert by_gene["PCGENE"]["Tier"] == "4_VALIDITY"
 
 
-def test_detect_flags_r10_silent_for_well_cited_narrative(tmp_path):
-    """A narrative where most sentences have citations does NOT fire R10."""
+def test_detect_flags_r9_silent_for_well_cited_narrative(tmp_path):
+    """A narrative where most sentences have citations does NOT fire R9."""
     db = tmp_path / "narr.db"
     _make_db(
         db,
@@ -391,12 +392,12 @@ def test_detect_flags_r10_silent_for_well_cited_narrative(tmp_path):
     assert "CITEDGENE" not in by_gene, "well-cited narrative must not trigger R10"
 
 
-def test_detect_flags_fires_r11_when_cost_json_has_refusal(tmp_path):
-    """A gene whose cost_json has stage1_stop_reason='refusal' fires R11."""
+def test_detect_flags_fires_r10_when_cost_json_has_refusal(tmp_path):
+    """A gene whose cost_json has stage1_stop_reason='refusal' fires R10."""
     db = tmp_path / "narr.db"
     _make_db_with_cost(
         db,
-        narratives={"REFUSALGENE": "REFUSALGENE is a kinase that phosphorylates CDK1 [PMID:11111]."},
+        narratives={"REFUSALGENE": "REFUSALGENE phosphorylates CDK1 [PMID:11111]."},
         cost_json_by_gene={
             "REFUSALGENE": {
                 "sonnet_usd": 0.05,
@@ -410,13 +411,13 @@ def test_detect_flags_fires_r11_when_cost_json_has_refusal(tmp_path):
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "REFUSALGENE" in by_gene, "stage1 refusal must fire R11"
-    assert "R11" in by_gene["REFUSALGENE"]["Rules_Fired"]
+    assert "REFUSALGENE" in by_gene, "stage1 refusal must fire R10"
+    assert "R10" in by_gene["REFUSALGENE"]["Rules_Fired"]
     assert by_gene["REFUSALGENE"]["Tier"] == "4_VALIDITY"
 
 
-def test_detect_flags_r11_silent_when_cost_json_has_no_stop_reason_keys(tmp_path):
-    """Older cost_json without stop_reason keys → R11 silently skips."""
+def test_detect_flags_r10_silent_when_cost_json_has_no_stop_reason_keys(tmp_path):
+    """Older cost_json without stop_reason keys → R10 silently skips."""
     db = tmp_path / "narr.db"
     _make_db_with_cost(
         db,

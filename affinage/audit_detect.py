@@ -75,7 +75,7 @@ def detect_flags(
     context_db: Path | None = None,
     prep_dir: Path | None = None,
 ) -> list[dict]:
-    """Run R1-R9 over every annotated gene and return the flagged-row dicts.
+    """Run R1-R10 over every annotated gene and return the flagged-row dicts.
 
     Keys per returned row: Gene, Tier, Verdict, Subtype, UniProt_Band,
     Rules_Fired, Issue.
@@ -143,16 +143,16 @@ def detect_flags(
         except sqlite3.OperationalError:
             pass
 
-        # Memorization probe results per gene (for R8/R9).
+        # Memorization probe results per gene (for R8).
         # Gracefully handle absence of the table (older DBs without probes).
         probe_by_gene: dict[str, dict] = {}
         try:
             for r in ncon.execute("SELECT * FROM gene_memorization_probe").fetchall():
                 probe_by_gene[r["gene"]] = dict(r)
         except sqlite3.OperationalError:
-            pass  # Table doesn't exist yet — R8/R9 will silently return None
+            pass  # Table doesn't exist yet — R8 will silently return None
 
-        # Cost JSON per gene — used for R11 (stop_reason).
+        # Cost JSON per gene — used for R10 (stop_reason).
         # Gracefully handle absence of the genes table or cost_json column.
         cost_by_gene: dict[str, dict] = {}
         try:
@@ -208,10 +208,9 @@ def detect_flags(
                 audit_rules.r7_confabulated_citations(
                     gene, text, corpus_shown if corpus_shown is not None else set()
                 ) if corpus_shown is not None else None,
-                audit_rules.r8_empty_corpus_memorization(gene, probe_result),
-                audit_rules.r9_wrong_corpus_memorization(gene, probe_result),
-                audit_rules.r10_uncited_synthesis(gene, text),
-                audit_rules.r11_model_safety_refusal(gene, stage1_stop_reason, stage2_stop_reason),
+                audit_rules.r8_memorization_probe(gene, probe_result),
+                audit_rules.r9_uncited_synthesis(gene, text),
+                audit_rules.r10_model_safety_refusal(gene, stage1_stop_reason, stage2_stop_reason),
             ):
                 if f is not None:
                     flags.append(f)

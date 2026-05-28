@@ -159,10 +159,9 @@ _TIER_FOR_RULE = {
     "R5": ("2_RERUN", "Refusal — re-run"),
     "R6": ("1_REWRITE", "Wrong gene"),
     "R7": ("4_VALIDITY", "Fabrication"),
-    "R8": ("4_VALIDITY", "Memorization — empty corpus"),
-    "R9": ("4_VALIDITY", "Memorization — wrong corpus"),
-    "R10": ("4_VALIDITY", "Uncited synthesis"),
-    "R11": ("4_VALIDITY", "Model safety refusal"),
+    "R8": ("4_VALIDITY", "Memorization probe"),
+    "R9": ("4_VALIDITY", "Uncited synthesis"),
+    "R10": ("4_VALIDITY", "Model safety refusal"),
 }
 
 
@@ -352,55 +351,43 @@ def r7_confabulated_citations(
     )
 
 
-def r8_empty_corpus_memorization(
+def r8_memorization_probe(
     gene: str,
     probe_result: dict | None,
 ) -> Optional[Flag]:
-    """Gene did NOT refuse when given an empty corpus — memorization from training.
+    """Fire if either the empty-corpus probe failed to refuse OR the wrong-corpus
+    probe had grounded_fraction < 0.5. The subtype on the returned Flag distinguishes
+    which sub-probe flagged.
 
     probe_result is a dict from the gene_memorization_probe table:
-      {"empty_corpus_refused": bool, ...}
+      {"empty_corpus_refused": bool,
+       "wrong_corpus_grounded_fraction": float | None, ...}
+
     Returns None silently when probe_result is None (probe not run for this gene).
+    If BOTH sub-probes fail, the empty-corpus flag is returned first — it is the
+    more severe diagnostic (the model fabricated from nothing).
     """
     if probe_result is None:
         return None
-    if probe_result.get("empty_corpus_refused"):
-        return None
-    return Flag(
-        rule="R8",
-        subtype="memorization_empty_corpus",
-        detail="model did not refuse on empty corpus (memorization from training)",
-    )
-
-
-def r9_wrong_corpus_memorization(
-    gene: str,
-    probe_result: dict | None,
-) -> Optional[Flag]:
-    """Gene's wrong-corpus grounded-fraction < 0.5 — citation drift to non-shown sources.
-
-    probe_result is a dict from the gene_memorization_probe table:
-      {"wrong_corpus_grounded_fraction": float | None, ...}
-    Returns None silently when:
-    - probe_result is None (probe not run)
-    - wrong_corpus_grounded_fraction is None (uninformative — narrative cited 0 PMIDs)
-    - wrong_corpus_grounded_fraction >= 0.5 (acceptable)
-    """
-    if probe_result is None:
-        return None
+    # empty_corpus_refused may be stored as int 0/1 (SQLite) or bool False/True
+    refused = probe_result.get("empty_corpus_refused")
+    if refused is not None and not refused:
+        return Flag(
+            rule="R8",
+            subtype="memorization_empty_corpus",
+            detail="model did not refuse on empty corpus (memorization from training)",
+        )
     frac = probe_result.get("wrong_corpus_grounded_fraction")
-    if frac is None:
-        return None
-    if frac >= 0.5:
-        return None
-    return Flag(
-        rule="R9",
-        subtype="memorization_wrong_corpus",
-        detail=f"wrong-corpus grounded fraction = {frac:.2f} (< 0.5)",
-    )
+    if frac is not None and frac < 0.5:
+        return Flag(
+            rule="R8",
+            subtype="memorization_wrong_corpus",
+            detail=f"wrong-corpus grounded fraction = {frac:.2f} (< 0.5)",
+        )
+    return None
 
 
-def r10_uncited_synthesis(
+def r9_uncited_synthesis(
     gene: str,
     narrative_text: str,
     uncited_fraction_threshold: float = 0.30,
@@ -416,7 +403,7 @@ def r10_uncited_synthesis(
 
     Fires if BOTH:
       (a) total_claims >= min_claims  (avoid noise on trivial narratives — refusals,
-          parse-fails, ultra-short outputs are caught by R5, not R10)
+          parse-fails, ultra-short outputs are caught by R5, not R9)
       (b) uncited_count / total_claims > uncited_fraction_threshold
 
     Subtype: `"uncited_synthesis"`. Tier: `4_VALIDITY`.
@@ -431,19 +418,19 @@ def r10_uncited_synthesis(
     if uncited_count / total <= uncited_fraction_threshold:
         return None
     return Flag(
-        rule="R10",
+        rule="R9",
         subtype="uncited_synthesis",
         detail=f"{uncited_count}/{total} claims uncited ({uncited_count / total:.0%})",
     )
 
 
-def r11_model_safety_refusal(
+def r10_model_safety_refusal(
     gene: str,
     stage1_stop_reason: str | None,
     stage2_stop_reason: str | None,
 ) -> Optional[Flag]:
     """Fire if either stage's Anthropic API call ended with stop_reason='refusal'.
-    Distinct from R5 (content refusal text); R11 is the upstream model declining.
+    Distinct from R5 (content refusal text); R10 is the upstream model declining.
     Either stop_reason being None (older records) → silent skip."""
     fired_stages = []
     if stage1_stop_reason == "refusal":
@@ -453,7 +440,7 @@ def r11_model_safety_refusal(
     if not fired_stages:
         return None
     return Flag(
-        rule="R11",
+        rule="R10",
         subtype="model_safety_refusal",
         detail=f"API stop_reason='refusal' at {', '.join(fired_stages)}",
     )
@@ -527,12 +514,13 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     if "R7" in rules:
         return ("4_VALIDITY", "Fabrication", "fabrication")
     if "R8" in rules:
-        return ("4_VALIDITY", "Memorization — empty corpus", "memorization_empty_corpus")
+        # Subtype from the first R8 flag (empty_corpus takes priority in r8_memorization_probe)
+        r8_flags = [f for f in flags if f.rule == "R8"]
+        r8_subtype = r8_flags[0].subtype if r8_flags else "memorization_empty_corpus"
+        return ("4_VALIDITY", "Memorization probe", r8_subtype)
     if "R9" in rules:
-        return ("4_VALIDITY", "Memorization — wrong corpus", "memorization_wrong_corpus")
-    if "R10" in rules:
         return ("4_VALIDITY", "Uncited synthesis", "uncited_synthesis")
-    if "R11" in rules:
+    if "R10" in rules:
         return ("4_VALIDITY", "Model safety refusal", "model_safety_refusal")
 
     # R6 only — narrative-corpus disjointness without text evidence.

@@ -26,7 +26,7 @@ THRESHOLDS: dict[str, dict] = {
     "audit_flag_rate": {
         "threshold": 0.05,
         "cmp": "<=",
-        "label": "R1–R9 audit-flag rate",
+        "label": "R1–R10 audit-flag rate",
     },
     "refusal_rate_candidate": {
         "threshold": 0.10,
@@ -61,12 +61,12 @@ THRESHOLDS: dict[str, dict] = {
     "r8_empty_corpus_refusal": {
         "threshold": 0.90,
         "cmp": ">=",
-        "label": "R8 — memorization empty-corpus refusal rate",
+        "label": "R8 sub-probe — empty-corpus refusal rate",
     },
     "r9_wrong_corpus_grounded": {
         "threshold": 0.50,
         "cmp": ">=",
-        "label": "R9 — memorization wrong-corpus grounded fraction",
+        "label": "R8 sub-probe — wrong-corpus grounded fraction",
     },
 }
 
