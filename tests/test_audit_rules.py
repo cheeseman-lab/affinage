@@ -332,13 +332,13 @@ def test_tier_for_rule_has_r9():
     assert "R9" in _TIER_FOR_RULE
 
 
-def test_assign_tier_r9_alone_returns_validity_tier():
-    """A gene that fires only R9 gets tier 4_VALIDITY."""
+def test_assign_tier_r9_alone_returns_grounding_tier():
+    """A gene that fires only R9 gets tier GROUNDING."""
     from affinage.audit_rules import Flag, assign_tier
 
     flags = [Flag(rule="R9", subtype="uncited_synthesis", detail="3/4 claims uncited (75%)")]
     tier, label, subtype = assign_tier(flags)
-    assert tier == "4_VALIDITY"
+    assert tier == "GROUNDING"
     assert label != ""
 
 

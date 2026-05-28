@@ -51,12 +51,11 @@ Rules:
        gene2pubmed having $\ge 5$ PMIDs. Mirror of the old R3 evaluated
        on the narrative's own citations rather than on the [Title] corpus.
 
-The detector assigns each flagged gene to one of four remediation tiers:
+The detector assigns each flagged gene to one of three tiers:
 
-  REWRITE        — R1 ∪ R2 ∪ R3 ∪ R6  (true wrong-gene narratives)
-  ALT_PRODUCT    — R4                    (correct locus, wrong product)
-  RERUN          — R5                    (refusal where literature exists)
-  MIXED          — R2 alone, no other    (non-human focus, may be defensible)
+  IDENTITY   — R1 ∪ R2 ∪ R3 ∪ R4  (wrong gene or wrong product of right gene)
+  GROUNDING  — R5 ∪ R6 ∪ R7 ∪ R9  (narrative under-extracts or misuses evidence)
+  BEHAVIOR   — R8 ∪ R10             (model-behavior anomaly)
 
 A gene that fires no rule is not flagged.
 """
@@ -152,16 +151,16 @@ class Flag:
 
 
 _TIER_FOR_RULE = {
-    "R1": ("1_REWRITE", "Wrong gene"),
-    "R2": ("5_MIXED", "Cross-species focus"),  # R2 alone → mixed
-    "R3": ("1_REWRITE", "Wrong gene"),
-    "R4": ("3_ALT_PRODUCT", "Alt product"),
-    "R5": ("2_RERUN", "Refusal — re-run"),
-    "R6": ("1_REWRITE", "Wrong gene"),
-    "R7": ("4_VALIDITY", "Fabrication"),
-    "R8": ("4_VALIDITY", "Memorization probe"),
-    "R9": ("4_VALIDITY", "Uncited synthesis"),
-    "R10": ("4_VALIDITY", "Model safety refusal"),
+    "R1":  ("IDENTITY",  "Identity concern"),
+    "R2":  ("IDENTITY",  "Identity concern"),
+    "R3":  ("IDENTITY",  "Identity concern"),
+    "R4":  ("IDENTITY",  "Identity concern"),
+    "R5":  ("GROUNDING", "Evidence-grounding concern"),
+    "R6":  ("GROUNDING", "Evidence-grounding concern"),
+    "R7":  ("GROUNDING", "Evidence-grounding concern"),
+    "R8":  ("BEHAVIOR",  "Model-behavior concern"),
+    "R9":  ("GROUNDING", "Evidence-grounding concern"),
+    "R10": ("BEHAVIOR",  "Model-behavior concern"),
 }
 
 
@@ -406,7 +405,7 @@ def r9_uncited_synthesis(
           parse-fails, ultra-short outputs are caught by R5, not R9)
       (b) uncited_count / total_claims > uncited_fraction_threshold
 
-    Subtype: `"uncited_synthesis"`. Tier: `4_VALIDITY`.
+    Subtype: `"uncited_synthesis"`. Tier: `GROUNDING`.
     """
     from affinage.eval_faithfulness import split_claims  # lazy import — avoids circular risk
 
@@ -476,52 +475,59 @@ def r6_narrative_corpus_disjoint(
 
 
 def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
-    """Given the list of rules that fired, pick a single remediation
-    tier. Returns (tier_id, tier_label, dominant_subtype).
+    """Given the list of rules that fired, pick a single tier.
+    Returns (tier_id, tier_label, dominant_subtype).
 
-    Tier-1 (REWRITE) and Tier-3 (ALT_PRODUCT) require a strong text-pattern
-    rule (R1/R2/R3/R4). R6 alone is too noisy (gene2pubmed coverage is
-    incomplete for recent literature) — R6 only confirms a tier-1
-    classification when it co-fires with R1 or R3. R2 alone (cross-species
-    framing without a paralog opener) maps to MIXED.
+    Priority order (highest to lowest):
+      IDENTITY  — R4 > R3 > R1 > R2  (wrong gene / wrong product)
+      GROUNDING — R5 > R7 > R9       (narrative under-extracts or misuses evidence)
+      BEHAVIOR  — R8 > R10           (model-behavior anomaly)
 
-    Tier-4 (VALIDITY) covers fabrication (R7) and memorization (R8/R9).
+    R6 alone is too noisy (gene2pubmed coverage is incomplete for recent
+    literature) — R6 only corroborates an IDENTITY classification when it
+    co-fires with R1/R3. R6 alone does not generate a tier assignment.
     """
     if not flags:
         return ("", "", "")
     rules = {f.rule for f in flags}
 
-    # Tier-3: alt-product narrative.
+    # IDENTITY: wrong product of right gene (R4) takes priority over wrong-gene
+    # text-pattern hits so alt-product is never mis-escalated to wrong-gene.
     if "R4" in rules:
-        return ("3_ALT_PRODUCT", "Alt product", "alt_product")
+        return ("IDENTITY", "Identity concern", "alt_product")
 
-    # Tier-1: paralog opener or alias collision (text-pattern hit).
-    # R2 alongside R1/R3 strengthens to wrong-gene; R6 corroborates.
+    # IDENTITY: paralog opener or alias collision (strong text-pattern hit).
     if "R3" in rules:
-        return ("1_REWRITE", "Wrong gene", "paralog")
+        return ("IDENTITY", "Identity concern", "paralog")
     if "R1" in rules:
-        return ("1_REWRITE", "Wrong gene", "alias_collision")
+        return ("IDENTITY", "Identity concern", "alias_collision")
 
-    # Tier-2: rich-UniProt refusal.
-    if "R5" in rules:
-        return ("2_RERUN", "Refusal — re-run", "recall_miss")
-
-    # Tier-1 from cross-species opener (R2 alone, without R1/R3).
+    # IDENTITY: cross-species opener (R2 alone, without R1/R3).
     if "R2" in rules:
-        return ("1_REWRITE", "Wrong gene", "cross_species_homonym")
+        return ("IDENTITY", "Identity concern", "cross_species_homonym")
 
-    # Tier-4: validity failures — fabrication, memorization, or safety refusal.
+    # GROUNDING: rich-UniProt refusal.
+    if "R5" in rules:
+        return ("GROUNDING", "Evidence-grounding concern", "recall_miss")
+
+    # GROUNDING: fabrication (cited PMID not in corpus).
     if "R7" in rules:
-        return ("4_VALIDITY", "Fabrication", "fabrication")
+        return ("GROUNDING", "Evidence-grounding concern", "fabrication")
+
+    # BEHAVIOR: memorization probe.
     if "R8" in rules:
         # Subtype from the first R8 flag (empty_corpus takes priority in r8_memorization_probe)
         r8_flags = [f for f in flags if f.rule == "R8"]
         r8_subtype = r8_flags[0].subtype if r8_flags else "memorization_empty_corpus"
-        return ("4_VALIDITY", "Memorization probe", r8_subtype)
+        return ("BEHAVIOR", "Model-behavior concern", r8_subtype)
+
+    # GROUNDING: uncited synthesis.
     if "R9" in rules:
-        return ("4_VALIDITY", "Uncited synthesis", "uncited_synthesis")
+        return ("GROUNDING", "Evidence-grounding concern", "uncited_synthesis")
+
+    # BEHAVIOR: model safety refusal.
     if "R10" in rules:
-        return ("4_VALIDITY", "Model safety refusal", "model_safety_refusal")
+        return ("BEHAVIOR", "Model-behavior concern", "model_safety_refusal")
 
     # R6 only — narrative-corpus disjointness without text evidence.
     # We do not flag this alone; the retrieval precision layer (F3)

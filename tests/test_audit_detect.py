@@ -90,7 +90,7 @@ def test_detect_flags_fires_r5_and_spares_clean(tmp_path):
 
     assert "BADGENE" in by_gene, "refusal-with-rich-UniProt gene must be flagged"
     assert by_gene["BADGENE"]["Subtype"] == "recall_miss"
-    assert by_gene["BADGENE"]["Tier"] == "2_RERUN"
+    assert by_gene["BADGENE"]["Tier"] == "GROUNDING"
     assert "R5" in by_gene["BADGENE"]["Rules_Fired"]
     assert by_gene["BADGENE"]["UniProt_Band"] == "medium"  # 400 chars => 200<=n<1000
 
@@ -190,7 +190,7 @@ def test_detect_flags_fires_r7_for_confabulated_pmid(tmp_path):
 
     assert "CONFABGENE" in by_gene, "confabulated citation must fire R7"
     assert "R7" in by_gene["CONFABGENE"]["Rules_Fired"]
-    assert by_gene["CONFABGENE"]["Tier"] == "4_VALIDITY"
+    assert by_gene["CONFABGENE"]["Tier"] == "GROUNDING"
 
 
 def test_detect_flags_r7_silent_when_all_pmids_in_corpus(tmp_path):
@@ -244,7 +244,7 @@ def test_detect_flags_fires_r8_when_probe_did_not_refuse(tmp_path):
 
     assert "MEMGENE" in by_gene, "non-refusal on empty corpus must fire R8"
     assert "R8" in by_gene["MEMGENE"]["Rules_Fired"]
-    assert by_gene["MEMGENE"]["Tier"] == "4_VALIDITY"
+    assert by_gene["MEMGENE"]["Tier"] == "BEHAVIOR"
 
 
 def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
@@ -369,7 +369,7 @@ def test_detect_flags_fires_r9_for_uncited_narrative(tmp_path):
 
     assert "PCGENE" in by_gene, "majority-uncited narrative must fire R9"
     assert "R9" in by_gene["PCGENE"]["Rules_Fired"]
-    assert by_gene["PCGENE"]["Tier"] == "4_VALIDITY"
+    assert by_gene["PCGENE"]["Tier"] == "GROUNDING"
 
 
 def test_detect_flags_r9_silent_for_well_cited_narrative(tmp_path):
@@ -413,7 +413,7 @@ def test_detect_flags_fires_r10_when_cost_json_has_refusal(tmp_path):
 
     assert "REFUSALGENE" in by_gene, "stage1 refusal must fire R10"
     assert "R10" in by_gene["REFUSALGENE"]["Rules_Fired"]
-    assert by_gene["REFUSALGENE"]["Tier"] == "4_VALIDITY"
+    assert by_gene["REFUSALGENE"]["Tier"] == "BEHAVIOR"
 
 
 def test_detect_flags_r10_silent_when_cost_json_has_no_stop_reason_keys(tmp_path):
