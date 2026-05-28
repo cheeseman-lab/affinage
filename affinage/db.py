@@ -78,6 +78,127 @@ CREATE TABLE IF NOT EXISTS gene_audit_flag (
 )
 """
 
+# Denormalized projection tables — derived from genes.narrative_json and
+# genes.timeline_json by _reindex_gene_narrative_tables. Created here so
+# every fresh DB (including variant DBs at results/cohort/) has these tables
+# from the start and upsert_record fully populates them without silent-skip.
+
+_CREATE_GENE_MECHANISTIC_NARRATIVE_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_mechanistic_narrative (
+        gene TEXT PRIMARY KEY,
+        mechanistic_narrative TEXT
+    )
+"""
+
+_CREATE_GENE_DISCOVERY_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_discovery (
+    gene TEXT, idx INT,
+    year INT, finding TEXT, method TEXT, journal TEXT,
+    confidence TEXT, confidence_rationale TEXT, is_preprint INT,
+    PRIMARY KEY (gene, idx)
+)
+"""
+
+_CREATE_GENE_DISCOVERY_YEAR_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_discovery_year ON gene_discovery(year)"
+)
+_CREATE_GENE_DISCOVERY_CONFIDENCE_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_discovery_confidence ON gene_discovery(confidence)"
+)
+
+_CREATE_DISCOVERY_PMID_TABLE = """
+CREATE TABLE IF NOT EXISTS discovery_pmid (
+    gene TEXT, idx INT, pmid TEXT,
+    PRIMARY KEY (gene, idx, pmid)
+)
+"""
+
+_CREATE_DISCOVERY_PMID_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_discovery_pmid_pmid ON discovery_pmid(pmid)"
+)
+
+_CREATE_GENE_TELEOLOGY_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_teleology (
+    gene TEXT, step_idx INT,
+    year INT, claim TEXT, evidence TEXT, confidence TEXT,
+    PRIMARY KEY (gene, step_idx)
+)
+"""
+
+_CREATE_GENE_TELEOLOGY_YEAR_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_teleology_year ON gene_teleology(year)"
+)
+
+_CREATE_TELEOLOGY_PMID_TABLE = """
+CREATE TABLE IF NOT EXISTS teleology_pmid (
+    gene TEXT, step_idx INT, pmid TEXT,
+    PRIMARY KEY (gene, step_idx, pmid)
+)
+"""
+
+_CREATE_TELEOLOGY_PMID_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_teleology_pmid_pmid ON teleology_pmid(pmid)"
+)
+
+_CREATE_TELEOLOGY_GAP_TABLE = """
+CREATE TABLE IF NOT EXISTS teleology_gap (
+    gene TEXT, step_idx INT, gap_idx INT, gap TEXT,
+    PRIMARY KEY (gene, step_idx, gap_idx)
+)
+"""
+
+_CREATE_GENE_TERM_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_term (
+    gene TEXT, axis TEXT, term_id TEXT, term_label TEXT, support_count INT,
+    PRIMARY KEY (gene, axis, term_id)
+)
+"""
+
+_CREATE_GENE_TERM_TERM_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_term_term ON gene_term(term_id)"
+)
+_CREATE_GENE_TERM_AXIS_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_term_axis ON gene_term(axis)"
+)
+
+_CREATE_GENE_PARTNER_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_partner (
+    gene TEXT, partner TEXT,
+    PRIMARY KEY (gene, partner)
+)
+"""
+
+_CREATE_GENE_PARTNER_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_partner_partner ON gene_partner(partner)"
+)
+
+_CREATE_GENE_COMPLEX_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_complex (
+    gene TEXT, complex_name TEXT,
+    PRIMARY KEY (gene, complex_name)
+)
+"""
+
+_CREATE_GENE_COMPLEX_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_complex_name ON gene_complex(complex_name)"
+)
+
+_CREATE_GENE_CORPUS_PAPER_TABLE = """
+CREATE TABLE IF NOT EXISTS gene_corpus_paper (
+    gene TEXT, pmid TEXT,
+    title TEXT, journal TEXT, year INT,
+    citations INT, is_preprint INT,
+    PRIMARY KEY (gene, pmid)
+)
+"""
+
+_CREATE_GENE_CORPUS_PAPER_PMID_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_corpus_paper_pmid ON gene_corpus_paper(pmid)"
+)
+_CREATE_GENE_CORPUS_PAPER_CITATIONS_INDEX = (
+    "CREATE INDEX IF NOT EXISTS ix_gene_corpus_paper_citations ON gene_corpus_paper(citations)"
+)
+
 
 def init_db(db_path: Path = DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,6 +207,30 @@ def init_db(db_path: Path = DB_PATH) -> None:
         conn.execute(_CREATE_RETRY_TABLE)
         conn.execute(_CREATE_ROUND2_TABLE)
         conn.execute(_CREATE_AUDIT_FLAG_TABLE)
+        # Denormalized narrative projection tables (populated by upsert_record
+        # via _reindex_gene_narrative_tables). IF NOT EXISTS makes this
+        # idempotent on production DBs that already have them.
+        conn.execute(_CREATE_GENE_MECHANISTIC_NARRATIVE_TABLE)
+        conn.execute(_CREATE_GENE_DISCOVERY_TABLE)
+        conn.execute(_CREATE_GENE_DISCOVERY_YEAR_INDEX)
+        conn.execute(_CREATE_GENE_DISCOVERY_CONFIDENCE_INDEX)
+        conn.execute(_CREATE_DISCOVERY_PMID_TABLE)
+        conn.execute(_CREATE_DISCOVERY_PMID_INDEX)
+        conn.execute(_CREATE_GENE_TELEOLOGY_TABLE)
+        conn.execute(_CREATE_GENE_TELEOLOGY_YEAR_INDEX)
+        conn.execute(_CREATE_TELEOLOGY_PMID_TABLE)
+        conn.execute(_CREATE_TELEOLOGY_PMID_INDEX)
+        conn.execute(_CREATE_TELEOLOGY_GAP_TABLE)
+        conn.execute(_CREATE_GENE_TERM_TABLE)
+        conn.execute(_CREATE_GENE_TERM_TERM_INDEX)
+        conn.execute(_CREATE_GENE_TERM_AXIS_INDEX)
+        conn.execute(_CREATE_GENE_PARTNER_TABLE)
+        conn.execute(_CREATE_GENE_PARTNER_INDEX)
+        conn.execute(_CREATE_GENE_COMPLEX_TABLE)
+        conn.execute(_CREATE_GENE_COMPLEX_INDEX)
+        conn.execute(_CREATE_GENE_CORPUS_PAPER_TABLE)
+        conn.execute(_CREATE_GENE_CORPUS_PAPER_PMID_INDEX)
+        conn.execute(_CREATE_GENE_CORPUS_PAPER_CITATIONS_INDEX)
 
 
 def replace_audit_flags(rows: list[dict], db_path: Path = DB_PATH) -> None:
@@ -246,8 +391,10 @@ def _reindex_gene_narrative_tables(conn: sqlite3.Connection, record: GeneRecord)
         try:
             conn.execute(f"DELETE FROM {tbl} WHERE gene = ?", (gene,))
         except sqlite3.OperationalError:
-            # Table may not exist yet on a fresh DB. Silent skip — the
-            # init_db() pass at startup creates them.
+            # Defensive: init_db creates all these tables, so this branch
+            # should never trigger in normal operation. Kept as a safety net
+            # for any future tables added to the delete loop before init_db
+            # is updated to match.
             pass
 
     # gene_mechanistic_narrative — denormalized projection of
