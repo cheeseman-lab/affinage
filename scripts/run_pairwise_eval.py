@@ -79,21 +79,29 @@ def load_cohort(
     }
 
     ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
-    if reference == "v0":
-        ref_rows = ref_con.execute(
-            "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
-            "WHERE length(mechanistic_narrative) > 100"
-        ).fetchall()
-        opponents: dict[str, str] = {
-            g: n for g, n in ref_rows if not _REFUSAL.match(n)
-        }
-    else:
-        ref_rows = ref_con.execute(
-            "SELECT gene, function_text FROM gene_uniprot "
-            "WHERE length(function_text) > 60"
-        ).fetchall()
-        opponents = dict(ref_rows)
-    ref_con.close()
+    try:
+        if reference == "v0":
+            ref_rows = ref_con.execute(
+                "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
+                "WHERE length(mechanistic_narrative) > 100"
+            ).fetchall()
+            opponents: dict[str, str] = {
+                g: n for g, n in ref_rows if not _REFUSAL.match(n)
+            }
+        else:
+            ref_rows = ref_con.execute(
+                "SELECT gene, function_text FROM gene_uniprot "
+                "WHERE length(function_text) > 60"
+            ).fetchall()
+            opponents = dict(ref_rows)
+    except sqlite3.OperationalError as exc:
+        sys.exit(
+            f"reference DB {reference_db_path} missing required table "
+            f"(--reference={reference}) — pass --reference-db pointing at a DB "
+            f"that has it (e.g. results/affinage.db). underlying error: {exc}"
+        )
+    finally:
+        ref_con.close()
 
     cohort = [
         (g, candidates[g], opponents[g])
@@ -123,7 +131,16 @@ def main() -> None:
     limit = None if args.all else (args.limit or None)
     cohort = load_cohort(args.db, args.reference, reference_db, limit, args.seed)
     if not cohort:
-        sys.exit("empty cohort — check the DB has narratives + uniprot function_text")
+        if args.reference == "v0":
+            sys.exit(
+                "empty cohort — check --db has narratives and "
+                "--reference-db has v0 narratives (gene_mechanistic_narrative)"
+            )
+        else:
+            sys.exit(
+                "empty cohort — check --db has narratives and "
+                "--reference-db has gene_uniprot.function_text"
+            )
     print(f"cohort: {len(cohort)} genes ({len(cohort) * 2} judgements, both orderings)")
 
     # Flatten both orderings into one batch; remember which (gene, ordering) each is.

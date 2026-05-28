@@ -193,3 +193,39 @@ def test_load_cohort_limit_respected(tmp_path):
     cohort = rpe.load_cohort(candidate_db, "uniprot", reference_db, limit=5, seed=42)
 
     assert len(cohort) == 5
+
+
+def test_load_cohort_missing_uniprot_table_exits_with_hint(tmp_path):
+    """uniprot mode: reference DB without gene_uniprot raises SystemExit with
+    a --reference-db hint, not a raw OperationalError traceback."""
+    candidate_db = _make_candidate_db(tmp_path, {"TP53": _LONG_NARRATIVE})
+    # reference DB has only gene_mechanistic_narrative — no gene_uniprot
+    reference_db = _make_reference_db(
+        tmp_path, narratives={"TP53": _V0_NARRATIVE}, suffix="ref_no_uniprot"
+    )
+
+    rpe = _import()
+    import pytest
+
+    with pytest.raises(SystemExit) as exc_info:
+        rpe.load_cohort(candidate_db, "uniprot", reference_db, None, 0)
+
+    assert "--reference-db" in str(exc_info.value.code)
+
+
+def test_load_cohort_missing_narrative_table_v0_mode_exits_with_hint(tmp_path):
+    """v0 mode: reference DB without gene_mechanistic_narrative raises SystemExit
+    with a --reference-db hint."""
+    candidate_db = _make_candidate_db(tmp_path, {"TP53": _LONG_NARRATIVE})
+    # reference DB has only gene_uniprot — no gene_mechanistic_narrative
+    reference_db = _make_reference_db(
+        tmp_path, uniprot={"TP53": "U" * 70}, suffix="ref_no_narrative"
+    )
+
+    rpe = _import()
+    import pytest
+
+    with pytest.raises(SystemExit) as exc_info:
+        rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+
+    assert "--reference-db" in str(exc_info.value.code)
