@@ -130,6 +130,14 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
+
+    # Load ANTHROPIC_API_KEY from the repo-root .env (like run_batch.py) before the
+    # first API call; the Anthropic client reads it from os.environ at call time.
+    _env_file = Path(__file__).parent.parent / ".env"
+    if _env_file.exists():
+        from dotenv import load_dotenv
+
+        load_dotenv(_env_file)
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise SystemExit("ANTHROPIC_API_KEY not set")
 
