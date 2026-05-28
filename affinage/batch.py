@@ -203,7 +203,18 @@ def submit_stage1_batch(
             skipped_bad_id.append(gene)
             continue
         prep = json.loads(path.read_text())
+        hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
+        aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+        alias_block = ""
+        if aliases:
+            alias_list = ", ".join(aliases)
+            alias_block = (
+                f"Gene symbol: {gene}\n"
+                f"HGNC aliases (also-known-as; these refer to the SAME gene as {gene}):\n"
+                f"{alias_list}\n\n"
+            )
         user_prompt = (
+            f"{alias_block}"
             f"Gene: {gene}\n\n"
             f"{prep['corpus']}\n\n"
             f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
@@ -373,6 +384,8 @@ def retry_zero_discoveries(
     logger.info(f"Retrying {len(to_retry)} genes with 0 discoveries: {to_retry}")
     for gene in to_retry:
         prep = json.loads(prep_paths[gene].read_text())
+        hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
+        aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
         relaxed_corpus = (
             prep["corpus"] + "\n\nNOTE: If any papers above describe direct experiments about "
             "this gene's molecular function, binding partners, cellular role, or phenotypic "
@@ -384,6 +397,7 @@ def retry_zero_discoveries(
                 corpus=relaxed_corpus,
                 model=model,
                 max_tokens=max_tokens,
+                aliases=aliases or None,
             )
             if len(timeline.discoveries) > 0:
                 logger.info(f"  {gene}: retry found {len(timeline.discoveries)} discoveries")

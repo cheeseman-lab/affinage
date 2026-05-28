@@ -243,6 +243,7 @@ def mine_timeline(
     max_tokens: int = 16000,
     api_key: str | None = None,
     system_prompt: str | None = None,
+    aliases: list[str] | None = None,
 ) -> tuple[Timeline, dict, str]:
     """
     Stage 1: read paper corpus → Timeline + cost dict.
@@ -251,13 +252,28 @@ def mine_timeline(
 
     `system_prompt`: optional override for the Stage-1 system prompt; defaults
     to the module SYSTEM_PROMPT.
+
+    `aliases`: optional list of HGNC alias/previous symbols for the gene.
+    When non-empty, a one-line alias hint is prepended to the user prompt so
+    the model can connect ambiguous symbol matches (e.g. "PC" → "pyruvate
+    carboxylase") without switching to a more expensive model.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
 
     system = system_prompt or SYSTEM_PROMPT
 
+    alias_block = ""
+    if aliases:
+        alias_list = ", ".join(aliases)
+        alias_block = (
+            f"Gene symbol: {gene}\n"
+            f"HGNC aliases (also-known-as; these refer to the SAME gene as {gene}):\n"
+            f"{alias_list}\n\n"
+        )
+
     user_prompt = (
+        f"{alias_block}"
         f"Gene: {gene}\n\n"
         f"{corpus}\n\n"
         f"Extract mechanistic discoveries from the abstracts above. Return JSON only."

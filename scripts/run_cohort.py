@@ -54,14 +54,25 @@ def run_pipeline(genes: list[str], db: Path, workers: int) -> dict:
         corpus = load_corpus(gene, prep_dir=PREP_DIR)
         if not corpus:
             return False
-        timeline, c1, s1 = mine_timeline(gene, corpus, model=SONNET, system_prompt=None)
+        prep_path = PREP_DIR / f"{gene}.json"
+        aliases: list[str] = []
+        if prep_path.exists():
+            import json as _json_inner
+            _prep = _json_inner.loads(prep_path.read_text())
+            hgnc = _prep.get("prefetch_data", {}).get("hgnc", {})
+            aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+        timeline, c1, s1 = mine_timeline(
+            gene, corpus, model=SONNET, system_prompt=None, aliases=aliases or None
+        )
         # Stage-1 zero-discovery retry: a single Sonnet sample may miss a on-target
         # paper in a noisy corpus. If we got nothing from a non-empty corpus, resample
         # once. (Universal — applies to any gene; mirrors retry_zero_discoveries in
         # affinage/batch.py for the batch pipeline.)
         if not timeline.discoveries and corpus.strip():
             logger.info(f"{gene}: 0 discoveries on first Stage-1 sample; retrying once")
-            t2, c1b, s1b = mine_timeline(gene, corpus, model=SONNET, system_prompt=None)
+            t2, c1b, s1b = mine_timeline(
+                gene, corpus, model=SONNET, system_prompt=None, aliases=aliases or None
+            )
             if t2.discoveries:
                 timeline, s1 = t2, s1b
             for k in ("sonnet_input_tokens", "sonnet_output_tokens"):

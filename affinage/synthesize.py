@@ -119,11 +119,10 @@ Rules:
 - SYNTHESIZE across the timeline. Do not list findings one by one. Draw on multiple
   discoveries to build a unified functional picture of what the gene does, how it
   works, and in what cellular context.
-- LENGTH BUDGET: keep the narrative to roughly 1000 characters or fewer —
-  comparable to, and never longer than, a thorough UniProt function comment. This
-  is a ceiling, NOT a target: a well-characterized gene may use it, but a sparsely
-  characterized one must not pad to fill it. Prefer density over length; every
-  sentence must carry a distinct mechanistic claim.
+- LENGTH RULE: Length follows the timeline, not a fixed target. 1 finding →
+  1–3 sentences + explicit gap statement (≤ 400 chars total). Many findings →
+  up to ~1200 chars. NEVER pad to reach a length target by invoking general
+  background. Every sentence must carry a distinct mechanistic claim.
 - For a well-evidenced gene, open with ONE synthesis sentence establishing the
   gene's broad biological role at the process level (this sentence synthesizes
   across the evidence and does not require a PMID), then build the mechanistic
@@ -153,6 +152,23 @@ Rules:
 - Do NOT restate metadata already shown elsewhere in the viewer (protein size, kDa,
   localization, DepMap essentiality, interactor lists). These appear in separate
   viewer panels sourced from databases, not from this narrative.
+
+EVIDENCE GROUNDING (strict, do not violate):
+- Every declarative sentence about the gene's function, mechanism, partners,
+  substrates, or phenotype MUST be supported by at least one PMID citation
+  in inline `[PMID:nnnnn]` form, drawn from the provided timeline.
+- ONE exception: a SINGLE opening identifier sentence ("X is a [class] that
+  [one-clause function]") MAY be uncited if it merely restates what the
+  timeline as a whole establishes. All subsequent declarative claims must
+  cite.
+- DO NOT add canonical textbook biochemistry, enzymology background,
+  pathway summaries, or general gene-function statements that are not
+  introduced by a specific cited finding in the timeline. If the timeline
+  is sparse, the narrative MUST be sparse — write 1–3 cited sentences plus
+  an explicit gap statement ("Beyond [PMID:X], no further mechanistic detail
+  has been characterized in the available corpus.").
+- This rule is enforced by R10 in the post-pass audit; narratives with
+  >30% uncited claims will be flagged.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.

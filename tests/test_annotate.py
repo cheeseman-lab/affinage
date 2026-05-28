@@ -105,3 +105,54 @@ def test_mine_timeline_cost_includes_stage1_stop_reason():
 
     assert "stage1_stop_reason" in cost, "cost must include stage1_stop_reason"
     assert cost["stage1_stop_reason"] == "end_turn"
+
+
+# ---------------------------------------------------------------------------
+# Tweak A — Stage-1 alias injection
+# ---------------------------------------------------------------------------
+
+
+def test_mine_timeline_alias_injection_appears_in_user_prompt():
+    """When aliases are passed, the user prompt sent to Anthropic contains them."""
+    good_resp = _make_resp(_TIMELINE_JSON)
+
+    with patch("affinage.annotate.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        mine_timeline("PC", "corpus text here", aliases=["pyruvate carboxylase", "PCB"])
+        call_kwargs = mock_client.return_value.messages.create.call_args.kwargs
+        user_content = call_kwargs["messages"][0]["content"]
+
+    assert "pyruvate carboxylase" in user_content, (
+        "alias 'pyruvate carboxylase' must appear in the user prompt when passed via aliases="
+    )
+    assert "PCB" in user_content
+
+
+def test_mine_timeline_no_aliases_prompt_unchanged():
+    """When aliases is None (default), the user prompt does NOT contain an alias block."""
+    good_resp = _make_resp(_TIMELINE_JSON)
+
+    with patch("affinage.annotate.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        mine_timeline("PC", "corpus text here")
+        call_kwargs = mock_client.return_value.messages.create.call_args.kwargs
+        user_content = call_kwargs["messages"][0]["content"]
+
+    assert "HGNC aliases" not in user_content, (
+        "alias block must not appear in user prompt when aliases=None"
+    )
+
+
+def test_mine_timeline_empty_aliases_list_prompt_unchanged():
+    """When aliases=[] (empty list), the user prompt does NOT contain an alias block."""
+    good_resp = _make_resp(_TIMELINE_JSON)
+
+    with patch("affinage.annotate.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        mine_timeline("PC", "corpus text here", aliases=[])
+        call_kwargs = mock_client.return_value.messages.create.call_args.kwargs
+        user_content = call_kwargs["messages"][0]["content"]
+
+    assert "HGNC aliases" not in user_content, (
+        "alias block must not appear when aliases is an empty list"
+    )

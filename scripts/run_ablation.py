@@ -126,12 +126,21 @@ def run_variant(variant: Variant, cohort: list[str], out_dir: Path, workers: int
         corpus = load_corpus(gene)
         if not corpus:
             return gene, False
+        prep_path = Path("results/.prep") / f"{gene}.json"
+        aliases: list[str] = []
+        if prep_path.exists():
+            import json as _json_ablation
+            _prep = _json_ablation.loads(prep_path.read_text())
+            hgnc = _prep.get("prefetch_data", {}).get("hgnc", {})
+            aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
         if variant.stage1_model is None:
             narrative, s2_raw = _direct_annotate(gene, corpus, variant.stage2_model, api_key)
             timeline = Timeline(discoveries=[], current_model="(direct: Stage 1 skipped)")
             s1_raw = ""
         else:
-            timeline, _c1, s1_raw = mine_timeline(gene, corpus, model=variant.stage1_model)
+            timeline, _c1, s1_raw = mine_timeline(
+                gene, corpus, model=variant.stage1_model, aliases=aliases or None
+            )
             narrative, _c2, s2_raw = synthesize_narrative(
                 gene, timeline, model=variant.stage2_model
             )

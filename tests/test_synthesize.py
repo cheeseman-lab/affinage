@@ -123,3 +123,41 @@ def test_synthesize_cost_includes_stage2_stop_reason():
 
     assert "stage2_stop_reason" in cost, "cost must include stage2_stop_reason"
     assert cost["stage2_stop_reason"] == "end_turn"
+
+
+# ---------------------------------------------------------------------------
+# Tweaks C & D — Stage-2 SYSTEM_PROMPT evidence-grounding + length rules
+# ---------------------------------------------------------------------------
+
+
+def test_stage2_system_prompt_contains_evidence_grounding_rule():
+    """SYSTEM_PROMPT must contain the per-sentence citation requirement (Tweak C)."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "EVIDENCE GROUNDING" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must contain EVIDENCE GROUNDING rule (Tweak C)"
+    )
+    assert "MUST be supported by at least one PMID citation" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must require per-sentence PMID citations"
+    )
+
+
+def test_stage2_system_prompt_contains_length_rule():
+    """SYSTEM_PROMPT must contain the timeline-driven length rule (Tweak D)."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "LENGTH RULE" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must contain a LENGTH RULE section (Tweak D)"
+    )
+    assert "Length follows the timeline" in SYSTEM_PROMPT, (
+        "LENGTH RULE must state that length follows the timeline, not a fixed target"
+    )
+
+
+def test_stage2_system_prompt_contains_sparse_gap_instruction():
+    """SYSTEM_PROMPT must instruct model to be sparse when timeline is sparse."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "sparse" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must instruct the model to be sparse when the timeline is sparse"
+    )
