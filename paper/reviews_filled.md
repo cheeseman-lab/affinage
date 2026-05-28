@@ -81,10 +81,11 @@ text.
    structured mechanism profiles create a potentially auditable and reusable
    resource, rather than just free-text summaries.
 4. **Engineering robustness** — the two-pass pipeline with deterministic QC
-   rules (R1–R9 in the pre-redesign codebase; now R1–R9 as a regression
-   tripwire — six structural rules plus three validity checks for fabrication
-   and memorization) is a solid systems contribution. Handling gene name
-   collisions and corpus contamination is non-trivial and well-addressed.
+   rules (R1–R9 in the pre-redesign codebase; now R1–R10 as a regression
+   tripwire — six structural rules plus four validity checks for fabrication,
+   memorization, uncited synthesis, and model safety refusal) is a solid
+   systems contribution. Handling gene name collisions and corpus
+   contamination is non-trivial and well-addressed.
 5. **Scale and efficiency** — processing the entire human genome at ~$0.26 per
    gene is impressive and demonstrates practical feasibility at scale. However,
    scaling up the pipeline will inevitably drive up costs, as will any ML-based
@@ -117,8 +118,9 @@ text.
   > genes annotated in the pre-redesign two-pass pipeline, 2,119 went through
   > Round 2 (1,599 zero-discovery from the old R1 structural gate, 520
   > symmetric-alias from old R2); **235 carried residual audit flags after
-  > Round 2** (the structural slice, now R1–R6 of the R1–R9 set; previously
-  > labelled R4–R9 in the two-pass codebase; R7–R9 — fabrication/memorization — are new validity rules):
+  > Round 2** (the structural slice, now R1–R6 of the R1–R10 set; previously
+  > labelled R4–R9 in the two-pass codebase; R7–R10 — fabrication/memorization/
+  > uncited-synthesis/model-safety-refusal — are new validity rules):
   > `recall_miss` 170 (mean 52 papers — the papers were
   > *there*, ranking buried them), `alt_product` 48, `alias_collision` 12,
   > `paralog` 5. **Only 3 of 235 had an empty corpus** — this is a
@@ -150,7 +152,8 @@ text.
   > **Numbers (to fill):** faithfulness rate on `100_gene.db` =
   > `{{faith_100}}`; pairwise vs UniProt win-rate (over decided) =
   > `{{pair_uniprot_100}}`; R1–R7 audit-flag count on `affinage.db` (genome —
-  > R8/R9 require a probe run and are cohort-only)
+  > R8 requires a probe run and is cohort-only; R10 requires stop_reason capture
+  > from a fresh pipeline run)
   > = `{{audit_genome}}` (was 235 under old R4–R9 labeling); R7 (fabrication)
   > rate on `affinage.db` = `{{r7_genome}}` (was 5.11% under the old
   > "confabulated citations" metric); faithfulness on the cohort
@@ -212,19 +215,19 @@ text.
   this and incorporate semantic validation (cross-model verification,
   consistency checks, expert review).
 
-  > **Our response:** **Accepted and structural change made.** All R1–R9
+  > **Our response:** **Accepted and structural change made.** All R1–R10
   > are deterministic per-gene checks that flag in `gene_audit_flag` when
   > they fire — uniform mechanism, uniform reporting. They differ in what
   > they detect and what they cost to run:
-  > **R1–R7 are passive** (read narrative + corpus data already in the DB;
-  > $0; run at any scale including the full genome) and **R8–R9 are active**
-  > (require fresh LLM runs with manipulated input — empty corpus, wrong
-  > corpus — and store their probe result in `gene_memorization_probe`;
+  > **R1–R7, R9, R10 are passive** (read narrative + corpus data already in
+  > the DB; $0; run at any scale including the full genome) and **R8 is active**
+  > (requires fresh LLM runs with manipulated input — empty corpus, wrong
+  > corpus — and stores its probe result in `gene_memorization_probe`;
   > cohort-scale only). The old pre-redesign R1–R3 structural gate is gone —
   > its function moved upstream into F1–F4; what were R4–R9 in the two-pass
-  > codebase are now R1–R6; R7–R9 are new (R7 fabrication, R8 empty-corpus
-  > memorization, R9 wrong-corpus memorization). All nine are explicitly
-  > **reframed as a regression tripwire**, not a quality gate. Semantic
+  > codebase are now R1–R6; R7–R10 are new (R7 fabrication, R8 composite
+  > memorization probe, R9 uncited_synthesis, R10 model_safety_refusal). All
+  > ten are explicitly **reframed as a regression tripwire**, not a quality gate. Semantic
   > validation is the **Prometheus-8x7b faithfulness + pairwise judges** — a
   > different model family from the Opus generator (no self-preference bias)
   > and reproducible. The earlier in-house Haiku LLM-judge was unreliable
@@ -386,9 +389,10 @@ reproducibility of gene annotations is an important resource.
 
 - Uses deterministic rules but misses subtle failures.
 
-  > **Our response:** Accepted. Deterministic R1–R9 are now reframed as a
+  > **Our response:** Accepted. Deterministic R1–R10 are now reframed as a
   > regression tripwire (not a quality gate) — including the new R7
-  > (fabrication) and R8/R9 (memorization) validity checks; semantic
+  > (fabrication), R8 (memorization), R9 (uncited_synthesis), and R10
+  > (model_safety_refusal) validity checks; semantic
   > validation is the Prometheus-judged faithfulness + pairwise (see d5kp
   > Major Revisions #5).
 
@@ -591,24 +595,24 @@ Before committing the full 100-gene cohort run (~$60), an intermediate 5-gene en
 |---|---|
 | New-pipeline cohort runner (`run_cohort.py`) | `results/100_gene.db` written with `ok=5, failed=0` in 4.3 min |
 | Deterministic compare() | All metrics computed without crash |
-| R1–R9 audit detector with context-DB split | **2/5 audit-flagged**: PC, LDLRAD3 (both R5/refusal_missed). R7 (fabrication): 0/5. R8 (empty-corpus memorization): 0/5. R9 (wrong-corpus memorization): 0/5. |
-| Memorization probes (b) + (c) feeding R8/R9 | **100% empty-corpus refusal; 1.0 wrong-corpus grounded fraction**; per-gene results stored in `gene_memorization_probe` table |
+| R1–R10 audit detector with context-DB split | **pre-prompts 3/5 flagged** (PC R5, LDLRAD3 R5, PEF1 R9-leakage); **post-prompts 2/5 flagged** (PC R9 false positive, LDLRAD3 R10+R5). R7 (fabrication): 0/5. R8 (memorization probe): see row below. |
+| Memorization probes (b) + (c) feeding R8 | **100% empty-corpus refusal; 1.0 wrong-corpus grounded fraction**; per-gene results stored in `gene_memorization_probe` table |
 | Ablation runner (6 variants × 5 genes) | All 6 DBs produced; *Stage-1 ablation revealed*: direct_opus / direct_sonnet had **4/5 parse failures** vs SO baseline's 1/5 — Stage 1 is load-bearing |
 | Prometheus faithfulness GPU job (5-point distribution) | Completed on 22 judged claims: **`{5:1, 4:7, 3:14, 2:0, 1:0}`**. Zero contradicted, zero "no support" (score 2); all 14 prior "unsupported" verdicts were score-3 *partial-with-overreach*. See "One real flag" below. |
-| Prometheus pairwise vs UniProt GPU job | Completed; **3 wins / 0 losses on 3 evaluable pairs** (PC and LDLRAD3 excluded — no real candidate narrative) |
+| Prometheus pairwise vs UniProt GPU job | Pre-prompt: **3 wins / 0 losses on 3 evaluable pairs** (PC and LDLRAD3 excluded — no real candidate narrative); post-prompt: PC now evaluable (has a 586-char narrative), LDLRAD3 still excluded (R10 model safety refusal) |
 | Prometheus pairwise vs V0 baseline | **Empty cohort** — V0 had no real narrative for any of the 5 cohort genes (3 refusals, 2 parse-fails). Smoke artifact: all 5 were V0-failure-class. Will work at 100-gene scale where 50/50 controls have real V0 narratives. |
 
 ### Narrative-level outcomes (the directional signal)
 
 | Gene | V0 narrative | New pipeline narrative | Outcome |
 |------|--------------|------------------------|---------|
-| **PC** | refusal ("Insufficient on-target evidence") | refusal (same) | not rescued — ambiguous symbol, hard case |
+| **PC** | refusal ("Insufficient on-target evidence") | 586-char declarative narrative citing PMID:28710665 | **rescued by alias injection (Tweak A)**; flags R9 heuristic false positive (see below) |
 | **FZR1** | "Parse failed" (12 chars) | 15,902-char rich PMID-anchored narrative | **rescued from parse-fail** |
 | **PEF1** | refusal | 1,111-char narrative | **rescued from refusal** |
 | **MAFA** | refusal (the canonical failure case cited above) | 2,311-char rich narrative naming RIPE3b/C1, PDX-1, BETA2/NeuroD, GSK3 phosphodegron, S64F insulinomatosis | **rescued — the canonical R5 case is fixed** |
-| **LDLRAD3** | "Parse failed — see logs" (23 chars) | "Parse failed" fallback (23 chars) | not rescued — residual Stage-2 JSON robustness issue, see below |
+| **LDLRAD3** | "Parse failed — see logs" (23 chars) | no narrative — `stop_reason="refusal"` from model safety policy | **R10 correctly flags** model_safety_refusal; R5 also fires (no candidate narrative); previously misread as a parse-fail |
 
-V0 produced **0 real narratives out of 5**; the new pipeline produced **3 real narratives** (FZR1, PEF1, MAFA). MAFA being rescued is the strongest single-case validation that F1–F4 fixes the cited diagnosis (real mechanism paper buried under interactome maps).
+V0 produced **0 real narratives out of 5**; the pre-prompt pipeline produced **3 real narratives** (FZR1, PEF1, MAFA); the post-prompt pipeline produced **4 real narratives** (FZR1, PEF1, MAFA, PC). MAFA being rescued validates F1–F4 (the canonical catalog-contamination fix); PC being rescued validates Stage-1 alias injection (Tweak A). LDLRAD3 returns no narrative in both versions — the model itself returns `stop_reason='refusal'` (model safety policy), correctly captured by R10.
 
 ### One real flag (and how the 5-point distribution makes it honest)
 
@@ -625,9 +629,29 @@ The story is cleanly tiered:
 
 This is why the binary "FAITHFUL vs UNSUPPORTED" collapse was retired in favor of the 5-point distribution: the old framing made overreach-by-citation-bundling read as "unsupported," which conflates it with "no support at all" (score 2 = 0 cases). The honest rebuttal claim is: **on this smoke, zero claims contradict their cited abstract, zero claims have no abstract support, and ~36% of claims are precisely supported.** The remaining 64% are partially supported because of how the model bundles multi-source claims; this is a measurable, fixable issue, addressable either by tightening the Stage-2 prompt to emit atomic claims or by splitting claims more granularly in the eval. **(The rebuttal claim is not "we're perfect," it's "we measure exactly where we overreach and report it on a 5-point distribution.")**
 
+Note: Tweak C (Stage-2 per-sentence citation enforcement) and Tweak D (narrative length scales to finding count) were applied after this smoke. They should reduce the score-3 partial-with-overreach count at 100-gene scale by requiring every declarative sentence to carry a PMID in-line, making citation bundling structurally harder.
+
 ### One residual robustness issue
 
-**LDLRAD3 parse-fails consistently** — at Stage 1 in the production SO combo, at Stage 2 in 4 of 6 ablation variants. The Stage-2 fallback path ("Parse failed — see logs") triggers cleanly (no crash), but produces no narrative. Worth investigating before camera-ready whether the LDLRAD3 corpus contains JSON-breaking sequences (e.g. unescaped braces in titles) or whether it's model-output instability. Smoke-scale issue; minor blast radius.
+**LDLRAD3 produces no narrative** — the model itself returned `stop_reason="refusal"` at Stage 2 (Anthropic model safety policy), not a JSON parse error. This was previously misread as a parse-fail. The R10 audit rule (model_safety_refusal) now correctly captures this. At 100-gene scale, model safety refusals are expected to be rare; LDLRAD3 has unusual corpus content that may be triggering a safety classifier. No structural workaround exists for a model-safety refusal; the gene is logged as an R10 flag and excluded from eval metrics.
+
+### Prompt modifications applied (Tweak A / C / D)
+
+After the pre-prompt smoke, three targeted prompt modifications were applied and re-tested on the same 5 genes:
+
+- **Tweak A — Stage-1 alias injection** (`affinage/annotate.py`): `mine_timeline` now accepts an `aliases` parameter; production callers thread HGNC aliases from prefetch data into the Stage-1 user prompt. Effect: **PC was rescued** — Sonnet now recognizes the HGNC alias list and finds the on-target paper (PMID:28710665), producing a 586-char declarative narrative that correctly names pyruvate carboxylase and states an honest gap.
+- **Tweak C — Stage-2 per-sentence citation enforcement** (`affinage/synthesize.py`): The SYSTEM_PROMPT now mandates every declarative sentence carry a PMID citation in-line, with explicit exceptions for the opening identifier sentence and the gap statement. Effect: **PEF1 leakage was fixed** — was R9/uncited_synthesis with 4/6 claims uncited; after Tweak C, fully cited.
+- **Tweak D — Stage-2 length scales to timeline** (`affinage/synthesize.py`): narrative length is now a function of the number of extracted findings in the timeline, replacing the fixed character budget. Effect: short timelines produce proportionally shorter narratives; no over-padding.
+
+**Post-prompt R-flag summary on the 5-gene smoke:** 2/5 flagged (PC R9 false positive + LDLRAD3 R10+R5). Pre-prompt was 3/5 (PC R5 + LDLRAD3 R5 + PEF1 R9-leakage).
+
+### R9 heuristic refinement needed (known issue)
+
+**PC now flags R9 (uncited_synthesis) as a false positive.** The rescue narrative follows the new prompt exactly: 3 sentences — (1) an opening identifier sentence ("PC encodes pyruvate carboxylase…"), (2) a cited finding (PMID:28710665), (3) a gap statement ("No structural model…"). The opening identifier sentence and the gap statement are explicitly *allowed* by the new SYSTEM_PROMPT to be uncited.
+
+However, R9's heuristic fires: 2 of 3 sentences (67%) lack a PMID, exceeding the >30% threshold with total claims ≥ 3. The narrative is correct; the rule is too crude.
+
+**Proposed fix:** exempt the opening identifier sentence (first sentence of the narrative if it contains the gene name and no mechanism claim) and gap statements (sentences beginning "No ", "The " + negation, or matching the gap-statement template) from the uncited-fraction denominator. This is a straightforward heuristic refinement. Planned for the next iteration before the 100-gene cohort run.
 
 ### Aggregate gate verdict
 
@@ -637,7 +661,7 @@ This is why the binary "FAITHFUL vs UNSUPPORTED" collapse was retired in favor o
 
 ## Changes not requested
 
-Two engineering changes were not explicitly requested by either reviewer but emerged
+Five engineering changes were not explicitly requested by either reviewer but emerged
 from the failure-mode analysis the dominant ask demanded. None is reviewer-driven, but
 each is the *mechanism* by which the reviewer-driven numbers (lower R1–R6 flag
 rate, higher faithfulness, no over-refusal on ATR-class genes) can be promised at all. Without
@@ -652,7 +676,9 @@ precision-failure population (520 symmetric-alias genes) are both handled upstre
 by retrieval fixes, not a reactive second LLM round. The two-stage Sonnet→Opus
 structure is retained; the round count went from two to one. What were R4–R9 are
 retained as R1–R6 — a **regression tripwire** — if the tripwire fires at near-zero
-on the genome rerun, the redesign is validated.
+on the genome rerun, the redesign is validated. R7–R10 (fabrication, memorization,
+uncited-synthesis, model-safety-refusal) are new validity rules added during the
+rebuttal work.
 
 ### B. The retrieval precision layer (F1–F4)
 
@@ -676,6 +702,7 @@ mechanism the curators missed.
 The redesign moves old R1–R3's *function* upstream into F1–F4, eliminating the need
 for those rules as runtime checks. Old R4–R9 are kept as a regression tripwire
 under the new contiguous numbering R1–R6 (target ≈ 0 on the genome rerun).
+R7–R10 are new additions with no old-R mapping; see the rows below the table.
 
 | Rule | What it caught | Now resolved by |
 |------|----------------|-----------------|
@@ -688,6 +715,10 @@ under the new contiguous numbering R1–R6 (target ≈ 0 on the genome rerun).
 | R4 (was R7) | alt-product narrative | Stage-1 alt-product exclusion |
 | R5 (was R8) | refusal with rich corpus | Stage-2 coherence-based refusal + F1/F4 (real papers reach the top) |
 | R6 (was R9) | narrative-corpus disjoint | F4 + F3 tripwire |
+| R7 (new) | fabrication: PMID cited but never in corpus | Deterministic post-synthesis check — `detect_fabricated_citations()`; genome-wide, $0 |
+| R8 (new) | memorization probe (composite): empty-corpus refusal + wrong-corpus grounded fraction | Active probes requiring fresh LLM runs; cohort-scale only; stored in `gene_memorization_probe` |
+| R9 (new) | uncited_synthesis: >30% of claims lack PMID and total claims ≥ 3 | Deterministic; Stage-2 per-sentence citation enforcement (Tweak C) is the prompt-side prevention |
+| R10 (new) | model_safety_refusal: API stop_reason='refusal' at stage1 or stage2 | Deterministic; captured from `stop_reason` field; no structural workaround — gene excluded |
 
 ### D. Locked design decisions
 
@@ -710,3 +741,20 @@ These are book-keeping items, not reviewer-driven:
 - **Cohort runner loads `.env`** like the other production scripts (`run_batch.py`, `annotate_gene.py`).
 - **Audit detector context-DB split** — `detect_flags(narrative_db, context_db=None)` lets the deterministic R1–R6 check run on a candidate DB (the new pipeline's output) while reading gene-intrinsic context (aliases, UniProt function length) from the V0 baseline; parity-proven against the production-DB single-call invocation.
 - **Confabulated-citations guardrail (proposed, not built).** The 5.11% confabulation finding is a deterministic post-synthesis check away from being a guardrail — strip any PMID not in the gene's corpus before the narrative is stored. Listed here so it's on the record.
+
+### F. Audit suite expansion (R7–R10)
+
+Four new validity rules added during the rebuttal work; they catch failure modes R1–R6 do not:
+
+- **R7 fabrication** — deterministic, genome-wide, $0: `detect_fabricated_citations()` checks each cited PMID against the gene's corpus; fires when any PMID was never shown. The 5.11% rate on the genome (3,407 claims across 2,010 genes) is the rebuttal number for NsAE's contamination ask.
+- **R8 memorization_probe** — composite, active, cohort-only: (a) empty-corpus refusal probe (must fire; if model produces output instead = `memorization_empty_corpus`) and (b) wrong-corpus grounded fraction (must be ≥ 0.5; if < 0.5 = `memorization_wrong_corpus`). Empty-corpus takes priority when both sub-probes fail. 5-gene smoke: 100% empty-corpus refusal, 1.0 wrong-corpus grounded fraction — both clean.
+- **R9 uncited_synthesis** — deterministic, genome-wide, $0: fires when >30% of claims lack any PMID and total claims ≥ 3. Targets the OO-style training-data-leakage pattern (model pads with prior knowledge). Known heuristic false positive for prompt-compliant short narratives (see smoke appendix for PC); refinement planned.
+- **R10 model_safety_refusal** — deterministic: fires when the Anthropic API returns `stop_reason='refusal'` at Stage 1 or Stage 2. LDLRAD3 on the smoke was the first observed instance; previously misread as a parse-fail.
+
+### G. Stage-prompt precision improvements (Tweak A / C / D)
+
+Three targeted prompt modifications applied after the pre-prompt smoke; see "Prompt modifications applied" in the smoke appendix for per-gene effect details:
+
+- **Tweak A — Stage-1 alias injection** (`affinage/annotate.py`): HGNC aliases threaded into `mine_timeline`'s user prompt. Rescued PC from an ambiguous-symbol recall miss; general defense against synonym-gap retrieval failures.
+- **Tweak C — Stage-2 per-sentence citation enforcement** (`affinage/synthesize.py`): SYSTEM_PROMPT mandates every declarative sentence carry a PMID in-line (exceptions: opening identifier + gap statement). Fixed PEF1 training-data leakage (R9/uncited_synthesis). Provides structural defense against the OO-style failure at inference time.
+- **Tweak D — Stage-2 length scaling** (`affinage/synthesize.py`): narrative length scales to extracted finding count. Prevents padding on sparse timelines without imposing a fixed cap on rich ones.
