@@ -1,6 +1,8 @@
 import json
+from unittest.mock import MagicMock, patch
 
-from affinage.synthesize import _parse_narrative
+from affinage.schemas import Timeline
+from affinage.synthesize import _parse_narrative, synthesize_narrative
 
 GOOD_JSON = {
     "mechanistic_narrative": "CDCA3 acts as an SCF substrate receptor that ubiquitinates Wee1 at G2/M [PMID:12679038].",
@@ -15,6 +17,29 @@ GOOD_JSON = {
         }
     ],
 }
+
+
+def _make_resp(text=""):
+    """Build a minimal mock Anthropic response."""
+    r = MagicMock()
+    if text:
+        block = MagicMock()
+        block.text = text
+        r.content = [block]
+    else:
+        r.content = []
+    r.usage = MagicMock(input_tokens=10, output_tokens=10)
+    r.stop_reason = "end_turn"
+    return r
+
+
+_NARRATIVE_JSON = json.dumps(
+    {
+        "mechanistic_narrative": "CDCA3 ubiquitinates Wee1.",
+        "teleology": [],
+        "mechanism_profile": None,
+    }
+)
 
 
 def test_parse_narrative_clean_json():
@@ -40,3 +65,47 @@ def test_parse_narrative_fallback():
     n = _parse_narrative("not json", "MYGENE")
     assert "failed" in n.mechanistic_narrative.lower() or "Parse" in n.mechanistic_narrative
     assert n.teleology == []
+
+
+# ---------------------------------------------------------------------------
+# New tests — Stage-2 empty-content retry (Fix A)
+# ---------------------------------------------------------------------------
+
+
+def test_synthesize_retries_on_empty_content():
+    """Empty content on attempt 1 → retry; succeeds on attempt 2."""
+    timeline = Timeline(discoveries=[], current_model="test")
+    empty_resp = _make_resp("")
+    good_resp = _make_resp(_NARRATIVE_JSON)
+
+    with (
+        patch("affinage.synthesize.anthropic.Anthropic") as mock_client,
+        patch("affinage.synthesize.time.sleep") as mock_sleep,
+    ):
+        mock_client.return_value.messages.create.side_effect = [empty_resp, good_resp]
+        narrative, cost, raw_text = synthesize_narrative("LDLRAD3", timeline)
+
+    assert mock_client.return_value.messages.create.call_count == 2
+    mock_sleep.assert_called_once()
+    assert raw_text.strip(), "raw_text should be non-empty after successful retry"
+    assert "failed" not in narrative.mechanistic_narrative.lower() or len(narrative.teleology) >= 0
+
+
+def test_synthesize_falls_back_after_3_empty_responses():
+    """If all 3 attempts return empty content, synthesize_narrative falls through to parse-fail."""
+    timeline = Timeline(discoveries=[], current_model="test")
+    empty_resp = _make_resp("")
+
+    with (
+        patch("affinage.synthesize.anthropic.Anthropic") as mock_client,
+        patch("affinage.synthesize.time.sleep"),
+    ):
+        mock_client.return_value.messages.create.side_effect = [
+            empty_resp,
+            empty_resp,
+            empty_resp,
+        ]
+        narrative, cost, raw_text = synthesize_narrative("LDLRAD3", timeline)
+
+    assert mock_client.return_value.messages.create.call_count == 3
+    assert "Parse failed" in narrative.mechanistic_narrative

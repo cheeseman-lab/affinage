@@ -264,6 +264,7 @@ def mine_timeline(
     )
 
     t0 = time.time()
+    raw_text = ""
     for attempt in range(3):
         try:
             response = client.messages.create(
@@ -272,7 +273,6 @@ def mine_timeline(
                 system=system,
                 messages=[{"role": "user", "content": user_prompt}],
             )
-            break
         except Exception as e:
             msg = str(e).lower()
             retryable = any(
@@ -282,11 +282,26 @@ def mine_timeline(
                 wait = 30 * (attempt + 1)
                 logger.warning(f"API error (attempt {attempt + 1}), retrying in {wait}s: {e}")
                 time.sleep(wait)
+                continue
             else:
                 raise
-    elapsed = time.time() - t0
 
-    raw_text = "".join(b.text for b in response.content if hasattr(b, "text"))
+        raw_text = "".join(b.text for b in response.content if hasattr(b, "text"))
+        if raw_text.strip():
+            break
+        # Empty 200-OK response — resample (e.g., model emitted no text blocks,
+        # or thinking-only output). Treat as transient.
+        if attempt < 2:
+            wait = 5 * (attempt + 1)
+            logger.warning(
+                f"Stage 1 returned empty text for {gene} (attempt {attempt + 1}, "
+                f"stop_reason={getattr(response, 'stop_reason', '?')}, "
+                f"n_content_blocks={len(response.content)}); retrying in {wait}s"
+            )
+            time.sleep(wait)
+            continue
+        logger.error(f"Stage 1 returned empty text after 3 attempts for {gene}")
+    elapsed = time.time() - t0
 
     pricing = PRICING.get(model, {"input": 3.0, "output": 15.0})
     cost_usd = (

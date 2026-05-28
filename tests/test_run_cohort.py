@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from affinage.schemas import Narrative, Timeline
+from affinage.schemas import Discovery, Narrative, Timeline
 
 # ---------------------------------------------------------------------------
 # Helpers — minimal valid Pydantic objects returned by mocked LLM calls
@@ -167,3 +167,82 @@ def test_one_gene_failure_does_not_abort_pipeline(patched_runner, tmp_path):
     with sqlite3.connect(db_path) as conn:
         genes = {r[0] for r in conn.execute("SELECT gene FROM genes").fetchall()}
     assert genes == {"TP53"}, f"Expected only TP53 in DB, got: {genes}"
+
+
+# ---------------------------------------------------------------------------
+# Test E — Stage-1 zero-discovery retry in run_cohort (Fix B)
+# ---------------------------------------------------------------------------
+
+
+_TIMELINE_ZERO = Timeline(discoveries=[], current_model="")
+_TIMELINE_REAL = Timeline(
+    discoveries=[
+        Discovery(
+            year=2003,
+            finding="Pyruvate carboxylase catalyzes CO2 fixation",
+            method="in vitro assay",
+            confidence="High",
+            pmids=["12345678"],
+        )
+    ],
+    current_model="anaplerotic enzyme",
+)
+_COST_REAL = {
+    "sonnet_input_tokens": 200,
+    "sonnet_output_tokens": 50,
+    "sonnet_usd": 0.001,
+    "sonnet_elapsed_seconds": 1.2,
+}
+_COST_ZERO = {
+    "sonnet_input_tokens": 100,
+    "sonnet_output_tokens": 20,
+    "sonnet_usd": 0.0005,
+    "sonnet_elapsed_seconds": 0.8,
+}
+
+
+def test_run_pipeline_retries_stage1_on_zero_discoveries(patched_runner, tmp_path):
+    """When Stage 1 returns 0 discoveries from a non-empty corpus, run_pipeline retries once
+    and uses the second timeline when it has discoveries."""
+    rc, mine_mock, synth_mock, corpus_mock, _ = patched_runner
+    db_path = tmp_path / "retry_test.db"
+
+    corpus_mock.return_value = "abstract text — non-empty corpus"
+
+    # First call: zero discoveries; second call: real discoveries
+    mine_mock.side_effect = [
+        (_TIMELINE_ZERO, _COST_ZERO, "raw_s1_zero"),
+        (_TIMELINE_REAL, _COST_REAL, "raw_s1_real"),
+    ]
+
+    result = rc.run_pipeline(["PC"], db=db_path, workers=1)
+
+    # mine_timeline called twice (once retry)
+    assert mine_mock.call_count == 2, f"Expected 2 mine_timeline calls, got {mine_mock.call_count}"
+
+    # Gene successfully landed in DB
+    assert result["ok"] == 1
+
+    # The record in DB should contain the non-empty timeline
+    assert db_path.exists()
+    import json as _json
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT timeline_json FROM genes WHERE gene = 'PC'").fetchone()
+    assert row is not None, "PC row not found in DB"
+    stored_timeline = _json.loads(row[0])
+    assert len(stored_timeline["discoveries"]) == 1, (
+        "Expected the retried (non-empty) timeline to be stored"
+    )
+
+
+def test_run_pipeline_does_not_retry_on_empty_corpus(patched_runner, tmp_path):
+    """When corpus is empty/None, the gene is skipped — no mine_timeline call at all."""
+    rc, mine_mock, synth_mock, corpus_mock, _ = patched_runner
+    db_path = tmp_path / "empty_corpus_test.db"
+
+    corpus_mock.return_value = None  # empty corpus — existing skip behavior
+
+    result = rc.run_pipeline(["UNKNOWN"], db=db_path, workers=1)
+
+    mine_mock.assert_not_called()
+    assert result["ok"] == 0

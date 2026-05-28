@@ -14,6 +14,7 @@ responses.
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -26,6 +27,8 @@ from affinage.db import init_db, upsert_record
 from affinage.eval_faithfulness import load_corpus
 from affinage.schemas import GeneRecord
 from affinage.synthesize import OPUS_MODEL, synthesize_narrative
+
+logger = logging.getLogger(__name__)
 
 # Stage 1 default model — matches mine_timeline's signature default
 SONNET = "claude-sonnet-4-6"
@@ -52,6 +55,22 @@ def run_pipeline(genes: list[str], db: Path, workers: int) -> dict:
         if not corpus:
             return False
         timeline, c1, s1 = mine_timeline(gene, corpus, model=SONNET, system_prompt=None)
+        # Stage-1 zero-discovery retry: a single Sonnet sample may miss a on-target
+        # paper in a noisy corpus. If we got nothing from a non-empty corpus, resample
+        # once. (Universal — applies to any gene; mirrors retry_zero_discoveries in
+        # affinage/batch.py for the batch pipeline.)
+        if not timeline.discoveries and corpus.strip():
+            logger.info(f"{gene}: 0 discoveries on first Stage-1 sample; retrying once")
+            t2, c1b, s1b = mine_timeline(gene, corpus, model=SONNET, system_prompt=None)
+            if t2.discoveries:
+                timeline, s1 = t2, s1b
+            for k in ("sonnet_input_tokens", "sonnet_output_tokens"):
+                c1[k] = c1.get(k, 0) + c1b.get(k, 0)
+            c1["sonnet_usd"] = round(c1.get("sonnet_usd", 0.0) + c1b.get("sonnet_usd", 0.0), 4)
+            c1["sonnet_elapsed_seconds"] = round(
+                c1.get("sonnet_elapsed_seconds", 0.0) + c1b.get("sonnet_elapsed_seconds", 0.0), 1
+            )
+            c1["stage1_retried"] = True
         narrative, c2, s2 = synthesize_narrative(
             gene, timeline, model=OPUS, system_prompt=None
         )
