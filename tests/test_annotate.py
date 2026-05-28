@@ -156,3 +156,22 @@ def test_mine_timeline_empty_aliases_list_prompt_unchanged():
     assert "HGNC aliases" not in user_content, (
         "alias block must not appear when aliases is an empty list"
     )
+
+
+# ---------------------------------------------------------------------------
+# Tweak E — Stage-1 alias acknowledgment at system-prompt level
+# ---------------------------------------------------------------------------
+
+
+def test_stage1_system_prompt_acknowledges_aliases_as_canonical():
+    """SYSTEM_PROMPT must acknowledge that HGNC aliases/previous symbols refer to the
+    SAME gene and are canonical for on-target judgments (system-prompt-level
+    reinforcement of Tweak A, which injects aliases into the user prompt).
+    """
+    from affinage.annotate import SYSTEM_PROMPT
+
+    # Must explicitly tie aliases to same-gene identity (not just mention alias collision)
+    assert "same gene" in SYSTEM_PROMPT.lower(), (
+        "SYSTEM_PROMPT must state that aliases refer to the SAME gene so the model "
+        "treats them as canonical for on-target judgments (Tweak E alias acknowledgment)"
+    )

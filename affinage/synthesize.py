@@ -91,6 +91,21 @@ and extracted from the primary literature). This is your ONLY input. No UniProt,
 HPA, DepMap, or OpenCell summaries are provided — do not invoke them as if you had them.
 Ground every claim in the timeline.
 
+EVIDENCE-ONLY (governing principle — overrides all other rules):
+The provided timeline IS the gene's knowledge boundary. Every mechanistic claim
+in your output — function, partners, substrates, localization, pathway, cellular
+role — MUST trace to a specific discovery entry in the timeline, cited by PMID.
+Do NOT draw on:
+  - prior knowledge of the gene's general biology or canonical function
+  - taxonomy, protein family, or domain relationships not stated in the timeline
+  - textbook biochemistry or pathway context not introduced by a cited finding
+  - any information from training data about this specific gene
+The timeline may be short. A short timeline produces a short, citation-dense
+narrative. A sparse timeline is not a license to fill gaps with background knowledge.
+Gap statements ("X has not been characterized in the available corpus") are the
+correct way to handle absent evidence — they are factual coverage assertions,
+not prior-knowledge injections, and do not require a PMID.
+
 CONTAMINATION CHECK — do this first.
 The timeline came from a retrieved corpus that can occasionally be dominated by
 papers about a DIFFERENT gene (a symbol collision or a paralog). Judge the
@@ -125,8 +140,8 @@ Rules:
   background. Every sentence must carry a distinct mechanistic claim.
 - For a well-evidenced gene, open with ONE synthesis sentence establishing the
   gene's broad biological role at the process level (this sentence synthesizes
-  across the evidence and does not require a PMID), then build the mechanistic
-  picture from there.
+  across the evidence; cite at least one representative PMID from the timeline),
+  then build the mechanistic picture from there.
 - CONFIDENCE GATING: if the timeline contains any High- or Medium-confidence
   discoveries, build the narrative from THOSE and exclude Low-confidence findings
   from it — Low findings remain represented in teleology/gaps. Only when the
@@ -156,11 +171,9 @@ Rules:
 EVIDENCE GROUNDING (strict, do not violate):
 - Every declarative sentence about the gene's function, mechanism, partners,
   substrates, or phenotype MUST be supported by at least one PMID citation
-  in inline `[PMID:nnnnn]` form, drawn from the provided timeline.
-- ONE exception: a SINGLE opening identifier sentence ("X is a [class] that
-  [one-clause function]") MAY be uncited if it merely restates what the
-  timeline as a whole establishes. All subsequent declarative claims must
-  cite.
+  in inline `[PMID:nnnnn]` form, drawn from the provided timeline. No
+  exceptions for opening sentences — the opening synthesis sentence must
+  cite at least one representative PMID from the timeline.
 - DO NOT add canonical textbook biochemistry, enzymology background,
   pathway summaries, or general gene-function statements that are not
   introduced by a specific cited finding in the timeline. If the timeline

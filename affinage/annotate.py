@@ -77,6 +77,10 @@ cross-kingdom symbol collision, a non-protein locus product, or a pan-gene
 catalog, EXCLUDE it. Extract discoveries only from the papers that pass.
 
 IMPORTANT RULES:
+- If the user prompt provides HGNC aliases or previous symbols for this gene,
+  those names refer to the SAME gene as the query symbol and are canonical for
+  on-target judgments. A paper indexed under an alias should be treated as
+  being about the query gene; do not skip it as a collision.
 - The query is ALWAYS a human (or mammalian-model) gene. Gene symbols collide
   across kingdoms, so the corpus may contain unrelated genes that happen to share
   the symbol. Distinguish two cases:

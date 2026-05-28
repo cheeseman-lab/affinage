@@ -161,3 +161,81 @@ def test_stage2_system_prompt_contains_sparse_gap_instruction():
     assert "sparse" in SYSTEM_PROMPT, (
         "SYSTEM_PROMPT must instruct the model to be sparse when the timeline is sparse"
     )
+
+
+# ---------------------------------------------------------------------------
+# Tweak E — EVIDENCE-ONLY governing principle
+# ---------------------------------------------------------------------------
+
+
+def test_stage2_system_prompt_contains_evidence_only_block():
+    """SYSTEM_PROMPT must contain an EVIDENCE-ONLY governing block (Tweak E)."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "EVIDENCE-ONLY" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must contain an EVIDENCE-ONLY governing block as the top-level "
+        "principle (Tweak E)"
+    )
+
+
+def test_stage2_system_prompt_states_knowledge_boundary():
+    """SYSTEM_PROMPT must state that the timeline is the gene's knowledge boundary."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "knowledge boundary" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must state that the provided timeline is the gene's knowledge "
+        "boundary (Tweak E — no prior biology allowed)"
+    )
+
+
+def test_stage2_system_prompt_opening_sentence_not_uncited():
+    """The 'MAY be uncited' opening-sentence exception must be removed under Tweak E.
+
+    Under EVIDENCE-ONLY, the opening sentence must reflect timeline content and
+    must carry citation(s). The old exception ('MAY be uncited if it merely
+    restates what the timeline as a whole establishes') is a leakage vector
+    because it licenses an uncited claim that can draw on prior training knowledge.
+    """
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert "MAY be uncited" not in SYSTEM_PROMPT, (
+        "The 'MAY be uncited' opening-sentence exception must be removed under "
+        "Tweak E EVIDENCE-ONLY — all declarative claims must cite timeline PMIDs"
+    )
+
+
+def test_stage2_system_prompt_gap_statements_allowed_without_citation():
+    """Gap statements ('X is not characterized in the available corpus') are factual
+    assertions about the literature coverage, not prior-knowledge injections, so they
+    must remain allowed without a timeline PMID.
+    """
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    # The prompt should still contain gap-statement guidance (teleology.gaps section)
+    assert "gaps" in SYSTEM_PROMPT.lower(), (
+        "SYSTEM_PROMPT must still contain gap-statement guidance (Tweak E allows gaps "
+        "as factual coverage assertions, not prior-knowledge leakage)"
+    )
+
+
+def test_stage2_system_prompt_no_prior_biology_invitation():
+    """SYSTEM_PROMPT must not contain phrases that license the model to draw on
+    prior training knowledge of the gene's biology (Tweak E).
+
+    Note: prohibitions that mention 'canonical function' or 'textbook biochemistry'
+    in an explicit DO NOT / do not draw on context are fine — those are restrictions,
+    not invitations. Only check for unambiguous enabling phrases here.
+    """
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    forbidden = [
+        "using your understanding of biology",
+        "you know that",
+        "textbook biology",
+        "general background",
+    ]
+    for phrase in forbidden:
+        assert phrase not in SYSTEM_PROMPT.lower(), (
+            f"SYSTEM_PROMPT must not contain '{phrase}' — "
+            "this licenses prior-knowledge injection (Tweak E)"
+        )
