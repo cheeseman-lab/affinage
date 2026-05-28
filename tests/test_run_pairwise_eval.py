@@ -1,0 +1,195 @@
+"""Tests for scripts/run_pairwise_eval.py — two-DB load_cohort logic.
+
+All tests use SQLite fixture DBs in tmp_path. No GPU, no prometheus, no
+live API calls.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Helpers to build fixture DBs
+# ---------------------------------------------------------------------------
+
+_LONG_NARRATIVE = "A" * 110  # length > 100 — passes the filter
+_REFUSAL = "Insufficient on-target evidence to annotate."  # matches _REFUSAL regex
+_V0_NARRATIVE = "V0 text — describes mechanism in detail." + " x" * 40  # > 100 chars
+
+
+def _make_candidate_db(tmp_path: Path, genes: dict[str, str]) -> Path:
+    """Create a DB with gene_mechanistic_narrative rows only (no gene_uniprot)."""
+    db = tmp_path / "candidate.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        "CREATE TABLE gene_mechanistic_narrative "
+        "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
+    )
+    for gene, narrative in genes.items():
+        con.execute(
+            "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, narrative)
+        )
+    con.commit()
+    con.close()
+    return db
+
+
+def _make_reference_db(
+    tmp_path: Path,
+    uniprot: dict[str, str] | None = None,
+    narratives: dict[str, str] | None = None,
+    suffix: str = "reference",
+) -> Path:
+    """Create a DB with gene_uniprot and/or gene_mechanistic_narrative."""
+    db = tmp_path / f"{suffix}.db"
+    con = sqlite3.connect(str(db))
+    if uniprot is not None:
+        con.execute(
+            "CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)"
+        )
+        for gene, text in uniprot.items():
+            con.execute("INSERT INTO gene_uniprot VALUES (?, ?)", (gene, text))
+    if narratives is not None:
+        con.execute(
+            "CREATE TABLE gene_mechanistic_narrative "
+            "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
+        )
+        for gene, text in narratives.items():
+            con.execute(
+                "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, text)
+            )
+    con.commit()
+    con.close()
+    return db
+
+
+def _import():
+    import scripts.run_pairwise_eval as rpe
+
+    return rpe
+
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+
+def test_load_cohort_uniprot_mode_uses_reference_db_for_uniprot(tmp_path):
+    """uniprot mode: candidate narrative from candidate DB, opponent from
+    reference DB's gene_uniprot.function_text."""
+    candidate_db = _make_candidate_db(tmp_path, {"TP53": _LONG_NARRATIVE})
+    # reference has gene_uniprot but no gene_mechanistic_narrative
+    uniprot_text = "U" * 70  # length > 60
+    reference_db = _make_reference_db(tmp_path, uniprot={"TP53": uniprot_text})
+
+    rpe = _import()
+    cohort = rpe.load_cohort(candidate_db, "uniprot", reference_db, None, 0)
+
+    assert len(cohort) == 1
+    gene, candidate, opponent = cohort[0]
+    assert gene == "TP53"
+    assert candidate == _LONG_NARRATIVE
+    assert opponent == uniprot_text
+
+
+def test_load_cohort_v0_mode_pairs_candidate_against_v0_narrative(tmp_path):
+    """v0 mode: candidate narrative from candidate DB, opponent from
+    reference DB's gene_mechanistic_narrative."""
+    candidate_db = _make_candidate_db(tmp_path, {"TP53": "v2 text " + "x" * 100})
+    reference_db = _make_reference_db(tmp_path, narratives={"TP53": _V0_NARRATIVE})
+
+    rpe = _import()
+    cohort = rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+
+    assert len(cohort) == 1
+    gene, candidate, opponent = cohort[0]
+    assert gene == "TP53"
+    assert "v2 text" in candidate
+    assert opponent == _V0_NARRATIVE
+
+
+def test_load_cohort_v0_mode_excludes_v0_refusals(tmp_path):
+    """v0 mode: genes whose V0 narrative is a refusal are excluded (no
+    meaningful pair to compare against)."""
+    candidate_db = _make_candidate_db(
+        tmp_path, {"X": _LONG_NARRATIVE, "Y": _LONG_NARRATIVE}
+    )
+    reference_db = _make_reference_db(
+        tmp_path,
+        narratives={
+            "X": _REFUSAL,  # V0 refusal — should be excluded
+            "Y": _V0_NARRATIVE,  # real V0 narrative — should be included
+        },
+    )
+
+    rpe = _import()
+    cohort = rpe.load_cohort(candidate_db, "v0", reference_db, None, 0)
+
+    genes = [g for g, _, _ in cohort]
+    assert "X" not in genes
+    assert "Y" in genes
+
+
+def test_load_cohort_uniprot_mode_excludes_candidate_refusals(tmp_path):
+    """Candidate narratives that are refusals are excluded in uniprot mode."""
+    candidate_db = _make_candidate_db(
+        tmp_path, {"GOOD": _LONG_NARRATIVE, "BAD": _REFUSAL}
+    )
+    uniprot_text = "U" * 70
+    reference_db = _make_reference_db(
+        tmp_path, uniprot={"GOOD": uniprot_text, "BAD": uniprot_text}
+    )
+
+    rpe = _import()
+    cohort = rpe.load_cohort(candidate_db, "uniprot", reference_db, None, 0)
+
+    genes = [g for g, _, _ in cohort]
+    assert "GOOD" in genes
+    assert "BAD" not in genes
+
+
+def test_load_cohort_uniprot_mode_default_invocation_single_db(tmp_path):
+    """Single-DB invocation: candidate==reference preserves production compat.
+
+    When reference_db == candidate_db and the DB has both
+    gene_mechanistic_narrative and gene_uniprot, the result is the same as
+    the old single-DB JOIN.
+    """
+    db = tmp_path / "v0.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        "CREATE TABLE gene_mechanistic_narrative "
+        "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
+    )
+    con.execute(
+        "CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)"
+    )
+    narrative = _LONG_NARRATIVE
+    uniprot = "U" * 70
+    con.execute("INSERT INTO gene_mechanistic_narrative VALUES ('TP53', ?)", (narrative,))
+    con.execute("INSERT INTO gene_uniprot VALUES ('TP53', ?)", (uniprot,))
+    con.commit()
+    con.close()
+
+    rpe = _import()
+    cohort = rpe.load_cohort(db, "uniprot", db, None, 0)
+
+    assert len(cohort) == 1
+    gene, cand, opp = cohort[0]
+    assert gene == "TP53"
+    assert cand == narrative
+    assert opp == uniprot
+
+
+def test_load_cohort_limit_respected(tmp_path):
+    """--limit samples the cohort down to N genes."""
+    genes = {f"G{i:03d}": _LONG_NARRATIVE for i in range(20)}
+    candidate_db = _make_candidate_db(tmp_path, genes)
+    uniprot = {f"G{i:03d}": "U" * 70 for i in range(20)}
+    reference_db = _make_reference_db(tmp_path, uniprot=uniprot)
+
+    rpe = _import()
+    cohort = rpe.load_cohort(candidate_db, "uniprot", reference_db, limit=5, seed=42)
+
+    assert len(cohort) == 5

@@ -9,6 +9,11 @@ judge. Writes per-claim scores + an aggregate faithfulness rate.
 GPU only — runs under scripts/eval_prometheus.sbatch (mode `faithfulness`).
 
     python scripts/run_faithfulness_eval.py --limit 500
+
+    # v2_full faithfulness: read v2_full's narratives, score against the v2 corpus
+    python scripts/run_faithfulness_eval.py --db results/cohort/v2_full.db \
+        --prep-dir results/.prep_v2 \
+        --out results/cohort/faithfulness_v2_full
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from affinage.eval_faithfulness import (
     CONFABULATED,
     CONTRADICTED,
     FAITHFUL,
+    PREP_DIR,
     UNCITED,
     UNSUPPORTED,
     corpus_pmids,
@@ -84,27 +90,18 @@ def load_cohort(db_path: Path, limit: int | None, seed: int) -> list[tuple[str, 
     return cohort
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=500)
-    ap.add_argument("--all", action="store_true")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
-    ap.add_argument("--db", type=Path, default=DB_PATH)
-    ap.add_argument("--out", type=Path, default=Path("results/faithfulness_eval"))
-    args = ap.parse_args()
+def _iter_judgeable(
+    cohort: list[tuple[str, str]], prep_dir: Path
+) -> tuple[list[str], list[str], list[str], dict]:
+    """Build the (gene, claim, abstract) triples for the Prometheus judge.
 
-    limit = None if args.all else (args.limit or None)
-    cohort = load_cohort(args.db, limit, args.seed)
-    if not cohort:
-        sys.exit("empty cohort")
-
-    # Build judgeable (gene, claim, abstract) triples; tally deterministic verdicts.
+    Returns (g_list, claims, abstracts_ref, det) where det tallies the
+    deterministic verdicts (UNCITED, ABSTRACT_MISSING, CONFABULATED).
+    """
     det = {UNCITED: 0, ABSTRACT_MISSING: 0, CONFABULATED: 0}
     g_list, claims, abstracts_ref = [], [], []
     for gene, narrative in cohort:
-        corpus = load_corpus(gene)
+        corpus = load_corpus(gene, prep_dir=prep_dir)
         if not corpus:
             continue
         abstracts = parse_corpus_abstracts(corpus)
@@ -119,9 +116,30 @@ def main() -> None:
                 claims.append(c.text)
                 abstracts_ref.append("\n\n".join(cited))
             elif any(p in shown for p in c.pmids):
-                det[ABSTRACT_MISSING] += 1  # shown, no parseable abstract (benign)
+                det[ABSTRACT_MISSING] += 1
             else:
-                det[CONFABULATED] += 1  # cited a PMID never in the corpus (memorization)
+                det[CONFABULATED] += 1
+    return g_list, claims, abstracts_ref, det
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=500)
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--tensor-parallel", type=int, default=2)
+    ap.add_argument("--db", type=Path, default=DB_PATH)
+    ap.add_argument("--prep-dir", type=Path, default=PREP_DIR)
+    ap.add_argument("--out", type=Path, default=Path("results/faithfulness_eval"))
+    args = ap.parse_args()
+
+    limit = None if args.all else (args.limit or None)
+    cohort = load_cohort(args.db, limit, args.seed)
+    if not cohort:
+        sys.exit("empty cohort")
+
+    g_list, claims, abstracts_ref, det = _iter_judgeable(cohort, args.prep_dir)
     print(
         f"cohort {len(cohort)} genes | judgeable claims: {len(claims)} | "
         f"uncited: {det[UNCITED]} | abstract_missing: {det[ABSTRACT_MISSING]} | "

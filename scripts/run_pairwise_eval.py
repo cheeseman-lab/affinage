@@ -1,15 +1,26 @@
-"""Run the Affinage-vs-UniProt pairwise head-to-head with Prometheus-8x7b.
+"""Run the Affinage-vs-opponent pairwise head-to-head with Prometheus-8x7b.
 
-Loads a cohort of genes that have BOTH a real Affinage narrative and a UniProt
-function comment, judges each pair in both orderings (blind + position-swapped)
-via Prometheus relative grading, adjudicates with the swap-robust rule in
-affinage.eval_pairwise, and writes per-gene verdicts + an aggregate win/tie/loss.
+Loads a cohort of genes that have BOTH a real Affinage narrative and an
+opponent text (UniProt function comment or V0 narrative), judges each pair in
+both orderings (blind + position-swapped) via Prometheus relative grading,
+adjudicates with the swap-robust rule in affinage.eval_pairwise, and writes
+per-gene verdicts + an aggregate win/tie/loss.
 
 GPU only — runs under scripts/eval_prometheus.sbatch (A100 x2, tensor-parallel).
 The model is loaded from the in-repo cache (HF_HOME=.cache/huggingface).
 
     python scripts/run_pairwise_eval.py --limit 500            # sampled baseline
     python scripts/run_pairwise_eval.py --all                  # full cohort
+
+    # v2_full vs UniProt (uniprot lives in V0 — variant DBs don't carry it)
+    python scripts/run_pairwise_eval.py --db results/cohort/v2_full.db \
+        --reference uniprot --reference-db results/affinage.db \
+        --out results/cohort/pairwise_v2_full_vs_uniprot
+
+    # v2_full vs V0 narrative
+    python scripts/run_pairwise_eval.py --db results/cohort/v2_full.db \
+        --reference v0 --reference-db results/affinage.db \
+        --out results/cohort/pairwise_v2_full_vs_v0
 """
 
 from __future__ import annotations
@@ -38,16 +49,57 @@ _REFUSAL = re.compile(r"^\s*(Insufficient on-target|No mechanistic|Parse failed|
 DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
 
 
-def load_cohort(db_path: Path, limit: int | None, seed: int) -> list[tuple[str, str, str]]:
-    """Genes with both a real Affinage narrative and a UniProt function comment."""
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT n.gene, n.mechanistic_narrative, u.function_text "
-        "FROM gene_mechanistic_narrative n JOIN gene_uniprot u ON u.gene = n.gene "
-        "WHERE length(n.mechanistic_narrative) > 100 AND length(u.function_text) > 60"
+def load_cohort(
+    db_path: Path,
+    reference: str,
+    reference_db_path: Path,
+    limit: int | None,
+    seed: int,
+) -> list[tuple[str, str, str]]:
+    """Return [(gene, candidate_narrative, opponent_text), ...].
+
+    candidate_narrative: gene_mechanistic_narrative.mechanistic_narrative from
+        db_path, length > 100, not a refusal.
+    opponent_text:
+        - reference="uniprot": gene_uniprot.function_text from reference_db_path,
+          length > 60
+        - reference="v0":      gene_mechanistic_narrative.mechanistic_narrative
+          from reference_db_path, length > 100, NOT a refusal
+
+    Two SELECTs (one per DB), both mode=ro, merged by gene (inner-join in Python).
+    """
+    cand_con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    cand_rows = cand_con.execute(
+        "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
+        "WHERE length(mechanistic_narrative) > 100"
     ).fetchall()
-    con.close()
-    cohort = [(g, aff, uni) for (g, aff, uni) in rows if not _REFUSAL.match(aff)]
+    cand_con.close()
+    candidates: dict[str, str] = {
+        g: n for g, n in cand_rows if not _REFUSAL.match(n)
+    }
+
+    ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
+    if reference == "v0":
+        ref_rows = ref_con.execute(
+            "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
+            "WHERE length(mechanistic_narrative) > 100"
+        ).fetchall()
+        opponents: dict[str, str] = {
+            g: n for g, n in ref_rows if not _REFUSAL.match(n)
+        }
+    else:
+        ref_rows = ref_con.execute(
+            "SELECT gene, function_text FROM gene_uniprot "
+            "WHERE length(function_text) > 60"
+        ).fetchall()
+        opponents = dict(ref_rows)
+    ref_con.close()
+
+    cohort = [
+        (g, candidates[g], opponents[g])
+        for g in candidates
+        if g in opponents
+    ]
     if limit and limit < len(cohort):
         random.seed(seed)
         cohort = random.sample(cohort, limit)
@@ -62,11 +114,14 @@ def main() -> None:
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--tensor-parallel", type=int, default=2)
     ap.add_argument("--db", type=Path, default=DB_PATH)
+    ap.add_argument("--reference", choices=["uniprot", "v0"], default="uniprot")
+    ap.add_argument("--reference-db", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("results/pairwise_eval"))
     args = ap.parse_args()
 
+    reference_db = args.reference_db if args.reference_db is not None else args.db
     limit = None if args.all else (args.limit or None)
-    cohort = load_cohort(args.db, limit, args.seed)
+    cohort = load_cohort(args.db, args.reference, reference_db, limit, args.seed)
     if not cohort:
         sys.exit("empty cohort — check the DB has narratives + uniprot function_text")
     print(f"cohort: {len(cohort)} genes ({len(cohort) * 2} judgements, both orderings)")
@@ -78,6 +133,8 @@ def main() -> None:
     resp_b: list[str] = []
     index: list[tuple[str, str]] = []  # (gene, "ab"|"ba")
     for gene, aff, uni in cohort:
+        # build_pairs' second param is named uniprot_text but is source-blind;
+        # uni carries whichever reference (uniprot or v0) was selected.
         ab, ba = build_pairs(gene, aff, uni)
         pairs_by_gene[gene] = (ab, ba)
         for tag, p in (("ab", ab), ("ba", ba)):

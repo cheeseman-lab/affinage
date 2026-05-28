@@ -99,9 +99,9 @@ def main() -> None:
         if db.exists():
             rows.append((name, compare(db, REFERENCE)))
 
-    faith = _load_json(OUT_DIR / "faithfulness_v2_full.json")
-    pair_uniprot = _load_json(OUT_DIR / "pairwise_v2_full_vs_uniprot.json")
-    pair_v0 = _load_json(OUT_DIR / "pairwise_v2_full_vs_v0.json")
+    faith = _load_json(OUT_DIR / "faithfulness_v2_full" / "summary.json")
+    pair_uniprot = _load_json(OUT_DIR / "pairwise_v2_full_vs_uniprot" / "summary.json")
+    pair_v0 = _load_json(OUT_DIR / "pairwise_v2_full_vs_v0" / "summary.json")
 
     report = build_report(
         rows,
