@@ -182,10 +182,18 @@ def detect_flags(
             corpus_shown = _load_corpus_pmids(gene, _prep_dir)
             probe_result = probe_by_gene.get(gene)
 
-            # R11: stop_reason keys from merged cost dict (None when absent → silent)
+            # R11: stop_reason keys from cost_json. Production batch.py nests under
+            # `{"stage1": {...}, "stage2": {...}}` namespaces; sync paths may also
+            # store at top level. Check both; None when absent → silent.
             cost_dict = cost_by_gene.get(gene, {})
-            stage1_stop_reason = cost_dict.get("stage1_stop_reason")
-            stage2_stop_reason = cost_dict.get("stage2_stop_reason")
+            stage1_stop_reason = (
+                (cost_dict.get("stage1") or {}).get("stage1_stop_reason")
+                or cost_dict.get("stage1_stop_reason")
+            )
+            stage2_stop_reason = (
+                (cost_dict.get("stage2") or {}).get("stage2_stop_reason")
+                or cost_dict.get("stage2_stop_reason")
+            )
 
             flags: list[audit_rules.Flag] = []
             for f in (
