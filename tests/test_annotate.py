@@ -92,3 +92,16 @@ def test_mine_timeline_retries_on_empty_content():
     mock_sleep.assert_called_once()
     assert raw_text.strip(), "raw_text should be non-empty after successful retry"
     assert len(timeline.discoveries) == 1
+
+
+def test_mine_timeline_cost_includes_stage1_stop_reason():
+    """mine_timeline cost dict must contain 'stage1_stop_reason' from the response."""
+    good_resp = _make_resp(_TIMELINE_JSON)
+    good_resp.stop_reason = "end_turn"
+
+    with patch("affinage.annotate.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        _, cost, _ = mine_timeline("CDCA3", "corpus text here")
+
+    assert "stage1_stop_reason" in cost, "cost must include stage1_stop_reason"
+    assert cost["stage1_stop_reason"] == "end_turn"

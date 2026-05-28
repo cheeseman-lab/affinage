@@ -152,6 +152,19 @@ def detect_flags(
         except sqlite3.OperationalError:
             pass  # Table doesn't exist yet — R8/R9 will silently return None
 
+        # Cost JSON per gene — used for R11 (stop_reason).
+        # Gracefully handle absence of the genes table or cost_json column.
+        cost_by_gene: dict[str, dict] = {}
+        try:
+            for r in ncon.execute("SELECT gene, cost_json FROM genes").fetchall():
+                if r["cost_json"]:
+                    try:
+                        cost_by_gene[r["gene"]] = json.loads(r["cost_json"])
+                    except Exception:
+                        pass
+        except sqlite3.OperationalError:
+            pass  # Table or column absent — R11 will silently return None
+
         rows_out: list[dict] = []
 
         for gene_row in ncon.execute(
@@ -169,6 +182,11 @@ def detect_flags(
             corpus_shown = _load_corpus_pmids(gene, _prep_dir)
             probe_result = probe_by_gene.get(gene)
 
+            # R11: stop_reason keys from merged cost dict (None when absent → silent)
+            cost_dict = cost_by_gene.get(gene, {})
+            stage1_stop_reason = cost_dict.get("stage1_stop_reason")
+            stage2_stop_reason = cost_dict.get("stage2_stop_reason")
+
             flags: list[audit_rules.Flag] = []
             for f in (
                 audit_rules.r1_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
@@ -184,6 +202,8 @@ def detect_flags(
                 ) if corpus_shown is not None else None,
                 audit_rules.r8_empty_corpus_memorization(gene, probe_result),
                 audit_rules.r9_wrong_corpus_memorization(gene, probe_result),
+                audit_rules.r10_uncited_synthesis(gene, text),
+                audit_rules.r11_model_safety_refusal(gene, stage1_stop_reason, stage2_stop_reason),
             ):
                 if f is not None:
                     flags.append(f)

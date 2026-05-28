@@ -322,6 +322,7 @@ def mine_timeline(
         "sonnet_output_tokens": response.usage.output_tokens,
         "sonnet_usd": round(cost_usd, 4),
         "sonnet_elapsed_seconds": round(elapsed, 1),
+        "stage1_stop_reason": response.stop_reason,
     }
 
     return timeline, cost, raw_text

@@ -161,6 +161,8 @@ _TIER_FOR_RULE = {
     "R7": ("4_VALIDITY", "Fabrication"),
     "R8": ("4_VALIDITY", "Memorization — empty corpus"),
     "R9": ("4_VALIDITY", "Memorization — wrong corpus"),
+    "R10": ("4_VALIDITY", "Uncited synthesis"),
+    "R11": ("4_VALIDITY", "Model safety refusal"),
 }
 
 
@@ -398,6 +400,65 @@ def r9_wrong_corpus_memorization(
     )
 
 
+def r10_uncited_synthesis(
+    gene: str,
+    narrative_text: str,
+    uncited_fraction_threshold: float = 0.30,
+    min_claims: int = 3,
+) -> Optional[Flag]:
+    """Detect training-data leakage via uncited synthesis sentences.
+
+    Splits the narrative into claims (using affinage.eval_faithfulness.split_claims)
+    and computes the fraction whose .pmids list is empty. A claim with no PMID is
+    an uncited declarative sentence; in Affinage's design every mechanistic claim
+    must be grounded in a corpus paper. A narrative dominated by uncited claims
+    is leaking from the model's training rather than synthesising from the corpus.
+
+    Fires if BOTH:
+      (a) total_claims >= min_claims  (avoid noise on trivial narratives — refusals,
+          parse-fails, ultra-short outputs are caught by R5, not R10)
+      (b) uncited_count / total_claims > uncited_fraction_threshold
+
+    Subtype: `"uncited_synthesis"`. Tier: `4_VALIDITY`.
+    """
+    from affinage.eval_faithfulness import split_claims  # lazy import — avoids circular risk
+
+    claims = split_claims(narrative_text)
+    total = len(claims)
+    if total < min_claims:
+        return None
+    uncited_count = sum(1 for c in claims if not c.pmids)
+    if uncited_count / total <= uncited_fraction_threshold:
+        return None
+    return Flag(
+        rule="R10",
+        subtype="uncited_synthesis",
+        detail=f"{uncited_count}/{total} claims uncited ({uncited_count / total:.0%})",
+    )
+
+
+def r11_model_safety_refusal(
+    gene: str,
+    stage1_stop_reason: str | None,
+    stage2_stop_reason: str | None,
+) -> Optional[Flag]:
+    """Fire if either stage's Anthropic API call ended with stop_reason='refusal'.
+    Distinct from R5 (content refusal text); R11 is the upstream model declining.
+    Either stop_reason being None (older records) → silent skip."""
+    fired_stages = []
+    if stage1_stop_reason == "refusal":
+        fired_stages.append("stage1")
+    if stage2_stop_reason == "refusal":
+        fired_stages.append("stage2")
+    if not fired_stages:
+        return None
+    return Flag(
+        rule="R11",
+        subtype="model_safety_refusal",
+        detail=f"API stop_reason='refusal' at {', '.join(fired_stages)}",
+    )
+
+
 def r6_narrative_corpus_disjoint(
     gene: str,
     narrative_pmids: Iterable[str],
@@ -462,13 +523,17 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     if "R2" in rules:
         return ("1_REWRITE", "Wrong gene", "cross_species_homonym")
 
-    # Tier-4: validity failures — fabrication or memorization.
+    # Tier-4: validity failures — fabrication, memorization, or safety refusal.
     if "R7" in rules:
         return ("4_VALIDITY", "Fabrication", "fabrication")
     if "R8" in rules:
         return ("4_VALIDITY", "Memorization — empty corpus", "memorization_empty_corpus")
     if "R9" in rules:
         return ("4_VALIDITY", "Memorization — wrong corpus", "memorization_wrong_corpus")
+    if "R10" in rules:
+        return ("4_VALIDITY", "Uncited synthesis", "uncited_synthesis")
+    if "R11" in rules:
+        return ("4_VALIDITY", "Model safety refusal", "model_safety_refusal")
 
     # R6 only — narrative-corpus disjointness without text evidence.
     # We do not flag this alone; the retrieval precision layer (F3)

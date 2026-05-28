@@ -455,6 +455,7 @@ def synthesize_narrative(
         "opus_output_tokens": response.usage.output_tokens,
         "opus_usd": round(cost_usd, 4),
         "opus_elapsed_seconds": round(elapsed, 1),
+        "stage2_stop_reason": response.stop_reason,
     }
 
     return narrative, cost, raw_text

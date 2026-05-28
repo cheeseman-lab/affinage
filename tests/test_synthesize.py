@@ -109,3 +109,17 @@ def test_synthesize_falls_back_after_3_empty_responses():
 
     assert mock_client.return_value.messages.create.call_count == 3
     assert "Parse failed" in narrative.mechanistic_narrative
+
+
+def test_synthesize_cost_includes_stage2_stop_reason():
+    """synthesize_narrative cost dict must contain 'stage2_stop_reason' from the response."""
+    timeline = Timeline(discoveries=[], current_model="test")
+    good_resp = _make_resp(_NARRATIVE_JSON)
+    good_resp.stop_reason = "end_turn"
+
+    with patch("affinage.synthesize.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        _, cost, _ = synthesize_narrative("LDLRAD3", timeline)
+
+    assert "stage2_stop_reason" in cost, "cost must include stage2_stop_reason"
+    assert cost["stage2_stop_reason"] == "end_turn"

@@ -73,8 +73,11 @@ def test_detect_flags_fires_r5_and_spares_clean(tmp_path):
         narratives={
             # R5: refusal opener + rich UniProt (>=200 chars) => recall_miss
             "BADGENE": "No on-target evidence was found in the retrieved corpus.",
-            # clean: a normal protein narrative, modest UniProt
-            "GOODGENE": "GOODGENE is a kinase that phosphorylates substrates at the spindle.",
+            # clean: a cited narrative; R10 requires citations to not flag
+            "GOODGENE": (
+                "GOODGENE is a kinase that phosphorylates substrates at the spindle "
+                "[PMID:11111]. It localizes to the kinetochore during mitosis [PMID:22222]."
+            ),
         },
         uniprot={
             "BADGENE": "X" * 400,  # rich curated function => R5 fires
@@ -110,23 +113,27 @@ def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
         uniprot={},  # deliberately empty -> up_chars 0
     )
     # Reference DB: same gene has rich curated UniProt function.
+    # Note: narrative is the same refusal text for both DBs.
     _make_db(
         context_db,
         narratives={"XGENE": "Unable to synthesize an on-target mechanism."},
         uniprot={"XGENE": "Z" * 500},
     )
 
-    without_ctx = {r["Gene"] for r in audit_detect.detect_flags(narrative_db)}
-    assert "XGENE" not in without_ctx, (
-        "without context_db, up_chars=0 so R5 must NOT fire"
-    )
+    without_ctx = {r["Gene"]: r for r in audit_detect.detect_flags(narrative_db)}
+    # R5 specifically must NOT fire without context_db (up_chars=0); R10 may fire
+    # because the refusal narrative has no citations — that is expected and correct.
+    if "XGENE" in without_ctx:
+        assert "R5" not in without_ctx["XGENE"]["Rules_Fired"], (
+            "without context_db, up_chars=0 so R5 must NOT fire"
+        )
 
     with_ctx = {
         r["Gene"]: r
         for r in audit_detect.detect_flags(narrative_db, context_db=context_db)
     }
     assert "XGENE" in with_ctx, "context_db UniProt length must make R5 fire"
-    assert with_ctx["XGENE"]["Subtype"] == "recall_miss"
+    assert "R5" in with_ctx["XGENE"]["Rules_Fired"], "R5 must fire with context_db"
     assert with_ctx["XGENE"]["UniProt_Band"] == "medium"  # 500 chars from context
 
 
@@ -245,7 +252,13 @@ def test_detect_flags_r8_silent_when_probe_refused(tmp_path):
     db = tmp_path / "narr.db"
     _make_db_with_probe(
         db,
-        narratives={"GOODMEM": "GOODMEM is a kinase."},
+        # Use a cited narrative so R10 does not fire alongside R8.
+        narratives={
+            "GOODMEM": (
+                "GOODMEM is a kinase that phosphorylates CDK1 [PMID:11111]. "
+                "It localizes to the nucleus [PMID:22222]."
+            )
+        },
         probe_rows=[{
             "gene": "GOODMEM",
             "empty_corpus_refused": 1,
@@ -287,9 +300,136 @@ def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
 def test_detect_flags_r8_r9_silent_when_no_probe_table(tmp_path):
     """If gene_memorization_probe table doesn't exist in DB, R8/R9 are silent."""
     db = tmp_path / "narr.db"
-    # Use _make_db which does NOT create gene_memorization_probe
-    _make_db(db, narratives={"NOPROBE": "NOPROBE activates CDK1."})
+    # Use _make_db which does NOT create gene_memorization_probe.
+    # Include citations in narrative so R10 does not fire alongside.
+    _make_db(
+        db,
+        narratives={
+            "NOPROBE": (
+                "NOPROBE activates CDK1 via direct phosphorylation [PMID:11111]. "
+                "It localizes to the spindle pole body [PMID:22222]."
+            )
+        },
+    )
 
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
     assert "NOPROBE" not in by_gene, "absent probe table should not cause flags"
+
+
+def _make_db_with_cost(
+    path,
+    narratives: dict,
+    cost_json_by_gene: dict | None = None,
+    uniprot: dict | None = None,
+) -> None:
+    """Build a DB with cost_json column in the genes table for R11 testing."""
+    import json as _json
+
+    _make_db(path, narratives=narratives, uniprot=uniprot)
+    con = sqlite3.connect(path)
+    # Create genes table with cost_json column (minimal subset)
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS genes (
+            gene TEXT PRIMARY KEY,
+            cost_json TEXT
+        )
+        """
+    )
+    for gene, cost in (cost_json_by_gene or {}).items():
+        con.execute(
+            "INSERT OR REPLACE INTO genes (gene, cost_json) VALUES (?, ?)",
+            (gene, _json.dumps(cost)),
+        )
+    con.commit()
+    con.close()
+
+
+def test_detect_flags_fires_r10_for_uncited_narrative(tmp_path):
+    """A gene whose narrative has a majority of uncited sentences fires R10."""
+    db = tmp_path / "narr.db"
+    # 3 uncited sentences out of 4 → fraction 0.75, above 0.4.
+    # Narrative opens with the query gene symbol to avoid R3 (paralog opener) firing.
+    _make_db(
+        db,
+        narratives={
+            "PCGENE": (
+                "PCGENE is a mitochondrial enzyme that catalyzes the ATP-dependent carboxylation of pyruvate. "
+                "It is a biotin-dependent carboxylase found in all organisms. "
+                "PCGENE plays a central role in gluconeogenesis and lipogenesis. "
+                "PCGENE is required for anaplerosis in cancer cells [PMID:12345]."
+            )
+        },
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+
+    assert "PCGENE" in by_gene, "majority-uncited narrative must fire R10"
+    assert "R10" in by_gene["PCGENE"]["Rules_Fired"]
+    assert by_gene["PCGENE"]["Tier"] == "4_VALIDITY"
+
+
+def test_detect_flags_r10_silent_for_well_cited_narrative(tmp_path):
+    """A narrative where most sentences have citations does NOT fire R10."""
+    db = tmp_path / "narr.db"
+    _make_db(
+        db,
+        narratives={
+            "CITEDGENE": (
+                "CITEDGENE is a kinase. "
+                "CITEDGENE phosphorylates CDK1 at Tyr15 [PMID:11111]. "
+                "CITEDGENE interacts with CDC25C [PMID:22222]. "
+                "Depletion causes spindle defects [PMID:33333]."
+            )
+        },
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "CITEDGENE" not in by_gene, "well-cited narrative must not trigger R10"
+
+
+def test_detect_flags_fires_r11_when_cost_json_has_refusal(tmp_path):
+    """A gene whose cost_json has stage1_stop_reason='refusal' fires R11."""
+    db = tmp_path / "narr.db"
+    _make_db_with_cost(
+        db,
+        narratives={"REFUSALGENE": "REFUSALGENE is a kinase that phosphorylates CDK1 [PMID:11111]."},
+        cost_json_by_gene={
+            "REFUSALGENE": {
+                "sonnet_usd": 0.05,
+                "stage1_stop_reason": "refusal",
+                "opus_usd": 0.20,
+                "stage2_stop_reason": "end_turn",
+            }
+        },
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+
+    assert "REFUSALGENE" in by_gene, "stage1 refusal must fire R11"
+    assert "R11" in by_gene["REFUSALGENE"]["Rules_Fired"]
+    assert by_gene["REFUSALGENE"]["Tier"] == "4_VALIDITY"
+
+
+def test_detect_flags_r11_silent_when_cost_json_has_no_stop_reason_keys(tmp_path):
+    """Older cost_json without stop_reason keys → R11 silently skips."""
+    db = tmp_path / "narr.db"
+    _make_db_with_cost(
+        db,
+        narratives={"OLDGENE": "OLDGENE activates CDK1 [PMID:11111]."},
+        cost_json_by_gene={
+            "OLDGENE": {
+                "sonnet_usd": 0.05,
+                "opus_usd": 0.20,
+                "total_usd": 0.25,
+            }
+        },
+    )
+
+    rows = audit_detect.detect_flags(db)
+    by_gene = {r["Gene"]: r for r in rows}
+    assert "OLDGENE" not in by_gene, "absent stop_reason keys must not trigger R11"
