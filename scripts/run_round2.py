@@ -94,7 +94,7 @@ PREP_V1_DIR = REPO / "results" / ".prep"
 G2P_DIR = REPO / "results" / ".g2p_pmids"
 
 STAGE1_MODEL = "claude-sonnet-4-6"
-STAGE2_MODEL = "claude-opus-4-6"
+STAGE2_MODEL = "claude-opus-4-8"
 STAGE1_MAX_TOKENS = 16000
 STAGE2_MAX_TOKENS = 16000
 

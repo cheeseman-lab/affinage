@@ -41,7 +41,7 @@ from affinage.schemas import GeneRecord, Narrative, Timeline
 from affinage.synthesize import _parse_narrative, synthesize_narrative
 
 SONNET = "claude-sonnet-4-6"
-OPUS = "claude-opus-4-6"
+OPUS = "claude-opus-4-8"
 
 
 @dataclass

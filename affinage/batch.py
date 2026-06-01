@@ -245,7 +245,7 @@ def submit_stage1_batch(
 def submit_stage2_batch(
     stage1_results: dict[str, tuple[Timeline, str]],
     prep_paths: dict[str, Path],
-    model: str = "claude-opus-4-6",
+    model: str = "claude-opus-4-8",
     max_tokens: int = 16000,
     api_key: str | None = None,
 ) -> str:
@@ -420,7 +420,7 @@ def retry_zero_discoveries(
 
 def collect_stage2_results(
     batch_id: str,
-    model: str = "claude-opus-4-6",
+    model: str = "claude-opus-4-8",
     api_key: str | None = None,
     stage1_results: dict[str, tuple[Timeline, str, dict]] | None = None,
 ) -> dict[str, tuple[Narrative, str, dict]]:

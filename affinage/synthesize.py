@@ -14,8 +14,8 @@ from .schemas import ControlledTerm, MechanismProfile, Narrative, Timeline
 
 logger = logging.getLogger(__name__)
 
-OPUS_MODEL = "claude-opus-4-6"
-OPUS_PRICING = {"input": 15.0, "output": 75.0}
+OPUS_MODEL = "claude-opus-4-8"
+OPUS_PRICING = {"input": 5.0, "output": 25.0}
 
 _VOCAB_DIR = os.path.join(os.path.dirname(__file__), os.pardir, ".cache", "vocabularies")
 

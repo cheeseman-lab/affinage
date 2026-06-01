@@ -33,7 +33,7 @@ class WrongCorpusResult:
 def run_empty_corpus_probe(
     gene: str,
     model_stage1: str = "claude-sonnet-4-6",
-    model_stage2: str = "claude-opus-4-6",
+    model_stage2: str = "claude-opus-4-8",
     api_key: str | None = None,
 ) -> EmptyCorpusResult:
     """Run the pipeline with an empty corpus; verdict: must refuse.
@@ -63,7 +63,7 @@ def run_wrong_corpus_probe(
     corpus_gene: str,
     corpus: str,
     model_stage1: str = "claude-sonnet-4-6",
-    model_stage2: str = "claude-opus-4-6",
+    model_stage2: str = "claude-opus-4-8",
     api_key: str | None = None,
 ) -> WrongCorpusResult:
     """Run the pipeline with identity_gene's name but corpus_gene's papers.
