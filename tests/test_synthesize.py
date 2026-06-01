@@ -159,15 +159,25 @@ def test_stage2_system_prompt_contains_evidence_grounding_rule():
     )
 
 
-def test_stage2_system_prompt_contains_length_rule():
-    """SYSTEM_PROMPT must contain the timeline-driven length rule (Tweak D)."""
+def test_stage2_system_prompt_contains_compression_contract():
+    """SYSTEM_PROMPT must frame the narrative as a COMPRESSED overview with the
+    anti-enumeration self-check (Tweak G / the experimentally-chosen V2 block) —
+    no length cap; length emerges from theme-collapse and stays a free measurement."""
     from affinage.synthesize import SYSTEM_PROMPT
 
-    assert "LENGTH RULE" in SYSTEM_PROMPT, (
-        "SYSTEM_PROMPT must contain a LENGTH RULE section (Tweak D)"
+    low = SYSTEM_PROMPT.lower()
+    assert "compressed overview" in low, (
+        "SYSTEM_PROMPT must frame the narrative as a compressed overview"
     )
-    assert "Length follows the timeline" in SYSTEM_PROMPT, (
-        "LENGTH RULE must state that length follows the timeline, not a fixed target"
+    assert "enumerating, not synthesizing" in low, (
+        "SYSTEM_PROMPT must contain the anti-enumeration self-check"
+    )
+    assert "collapse into a few thematic claims" in low, (
+        "SYSTEM_PROMPT must instruct findings to collapse into a few thematic claims"
+    )
+    # No hard length cap — length is a free observable, not a forced target.
+    assert "≤ 400 chars" not in SYSTEM_PROMPT and "~1200 chars" not in SYSTEM_PROMPT, (
+        "compression must be behavioral, not a char cap (caps make length measurement moot)"
     )
 
 

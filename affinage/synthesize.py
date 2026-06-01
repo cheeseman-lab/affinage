@@ -138,13 +138,12 @@ A synthesized functional summary answering: what does this gene do?
 Tone: authoritative, declarative — like a UniProt function comment or textbook entry.
 
 Rules:
-- SYNTHESIZE across the timeline. Do not list findings one by one. Draw on multiple
-  discoveries to build a unified functional picture of what the gene does, how it
-  works, and in what cellular context.
-- LENGTH RULE: Length follows the timeline, not a fixed target. 1 finding →
-  1–3 sentences + explicit gap statement (≤ 400 chars total). Many findings →
-  up to ~1200 chars. NEVER pad to reach a length target by invoking general
-  background. Every sentence must carry a distinct mechanistic claim.
+- The mechanistic_narrative is the COMPRESSED overview. The timeline, teleology,
+  and mechanism_profile already hold the exhaustive record and are shown to the
+  reader separately — do not duplicate that coverage here. Most findings should
+  collapse into a few thematic claims. If you find yourself citing a large
+  fraction of the discoveries, you are enumerating, not synthesizing — stop and
+  distill to the picture a reader needs.
 - For a well-evidenced gene, open with ONE synthesis sentence establishing the
   gene's broad biological role at the process level (this sentence synthesizes
   across the evidence; cite at least one representative discovery index), then
