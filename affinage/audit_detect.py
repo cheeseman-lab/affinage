@@ -163,7 +163,19 @@ def detect_flags(
                     except Exception:
                         pass
         except sqlite3.OperationalError:
-            pass  # Table or column absent — R11 will silently return None
+            pass  # Table or column absent — R10 will silently return None
+
+        # Stage-1 discovery count per gene — used for R10 to distinguish a
+        # silent parse-failure / over-refusal (≥1 discovery but no narrative)
+        # from a correct refusal on an empty timeline. Missing table → 0.
+        ndisc_by_gene: dict[str, int] = {}
+        try:
+            for r in ncon.execute(
+                "SELECT gene, COUNT(*) AS n FROM gene_discovery GROUP BY gene"
+            ).fetchall():
+                ndisc_by_gene[r["gene"]] = r["n"]
+        except sqlite3.OperationalError:
+            pass
 
         rows_out: list[dict] = []
 
@@ -182,7 +194,7 @@ def detect_flags(
             corpus_shown = _load_corpus_pmids(gene, _prep_dir)
             probe_result = probe_by_gene.get(gene)
 
-            # R11: stop_reason keys from cost_json. Production batch.py nests under
+            # R10: stop_reason keys from cost_json. Production batch.py nests under
             # `{"stage1": {...}, "stage2": {...}}` namespaces; sync paths may also
             # store at top level. Check both; None when absent → silent.
             cost_dict = cost_by_gene.get(gene, {})
@@ -210,7 +222,10 @@ def detect_flags(
                 ) if corpus_shown is not None else None,
                 audit_rules.r8_uncited_synthesis(gene, text),
                 audit_rules.r9_memorization_probe(gene, probe_result),
-                audit_rules.r10_model_safety_refusal(gene, stage1_stop_reason, stage2_stop_reason),
+                audit_rules.r10_generation_failure(
+                    gene, stage1_stop_reason, stage2_stop_reason,
+                    narrative_text=text, n_discoveries=ndisc_by_gene.get(gene, 0),
+                ),
             ):
                 if f is not None:
                     flags.append(f)

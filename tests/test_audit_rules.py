@@ -447,46 +447,118 @@ def test_old_r10_name_removed():
 # ---------------------------------------------------------------------------
 
 
-def test_r10_silent_when_both_none():
-    """Both stop_reasons are None (older records) → R10 silently returns None."""
-    from affinage.audit_rules import r10_model_safety_refusal
+def test_r10_silent_when_both_none_and_substantive():
+    """Both stop_reasons None + a substantive narrative → R10 silently returns None."""
+    from affinage.audit_rules import r10_generation_failure
 
-    flag = r10_model_safety_refusal("GENE", None, None)
+    flag = r10_generation_failure(
+        "GENE", None, None, narrative_text="GENE phosphorylates X [PMID:1].", n_discoveries=4
+    )
     assert flag is None
 
 
 def test_r10_fires_when_stage1_is_refusal():
-    """stage1_stop_reason='refusal' → R10 fires."""
-    from affinage.audit_rules import r10_model_safety_refusal
+    """stage1_stop_reason='refusal' → R10 fires, subtype model_safety_refusal."""
+    from affinage.audit_rules import r10_generation_failure
 
-    flag = r10_model_safety_refusal("GENE", "refusal", "end_turn")
+    flag = r10_generation_failure("GENE", "refusal", "end_turn")
     assert flag is not None
     assert flag.rule == "R10"
     assert flag.subtype == "model_safety_refusal"
 
 
 def test_r10_fires_when_stage2_is_refusal():
-    """stage2_stop_reason='refusal' → R10 fires."""
-    from affinage.audit_rules import r10_model_safety_refusal
+    """stage2_stop_reason='refusal' → R10 fires, subtype model_safety_refusal."""
+    from affinage.audit_rules import r10_generation_failure
 
-    flag = r10_model_safety_refusal("GENE", "end_turn", "refusal")
+    flag = r10_generation_failure("GENE", "end_turn", "refusal")
     assert flag is not None
     assert flag.rule == "R10"
     assert flag.subtype == "model_safety_refusal"
 
 
-def test_r10_silent_when_both_end_turn():
-    """Both stop_reasons are 'end_turn' (normal completion) → R10 does not fire."""
-    from affinage.audit_rules import r10_model_safety_refusal
+def test_r10_fires_on_parse_failure_with_discoveries():
+    """Narrative is the parse-fail fallback AND Stage 1 found discoveries → R10 fires
+    with subtype parse_failure (silent data loss: a real timeline produced no narrative)."""
+    from affinage.audit_rules import r10_generation_failure
 
-    flag = r10_model_safety_refusal("GENE", "end_turn", "end_turn")
+    flag = r10_generation_failure(
+        "GENE", "end_turn", "end_turn",
+        narrative_text="Parse failed — see logs", n_discoveries=17,
+    )
+    assert flag is not None
+    assert flag.rule == "R10"
+    assert flag.subtype == "parse_failure"
+    assert "17" in flag.detail
+
+
+def test_r10_fires_on_unexpected_refusal_with_discoveries():
+    """Narrative is the refusal sentinel AND Stage 1 found discoveries → R10 fires
+    with subtype unexpected_refusal (model refused despite a non-empty timeline)."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE", "end_turn", "end_turn",
+        narrative_text="Insufficient on-target evidence to synthesize a narrative.",
+        n_discoveries=12,
+    )
+    assert flag is not None
+    assert flag.rule == "R10"
+    assert flag.subtype == "unexpected_refusal"
+    assert "12" in flag.detail
+
+
+def test_r10_silent_on_true_refusal_zero_discoveries():
+    """Refusal sentinel with an EMPTY timeline (0 discoveries) is a CORRECT refusal,
+    not a failure → R10 does not fire."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE", "end_turn", "end_turn",
+        narrative_text="Insufficient on-target evidence to synthesize a narrative.",
+        n_discoveries=0,
+    )
     assert flag is None
 
 
+def test_r10_silent_on_parse_fallback_zero_discoveries():
+    """Parse-fail fallback with 0 discoveries is not data loss (nothing was extracted)
+    → R10 does not fire."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE", "end_turn", "end_turn",
+        narrative_text="Parse failed — see logs", n_discoveries=0,
+    )
+    assert flag is None
+
+
+def test_r10_safety_refusal_takes_priority_over_data_loss():
+    """When the API itself refused AND discoveries exist, the safety-refusal subtype
+    wins (it is the upstream cause)."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE", "refusal", None,
+        narrative_text="Parse failed — see logs", n_discoveries=5,
+    )
+    assert flag is not None
+    assert flag.subtype == "model_safety_refusal"
+
+
+def test_old_r10_model_safety_refusal_name_removed():
+    """r10_model_safety_refusal renamed to r10_generation_failure (broadened scope)."""
+    import affinage.audit_rules as ar
+
+    assert not hasattr(ar, "r10_model_safety_refusal"), (
+        "r10_model_safety_refusal renamed to r10_generation_failure"
+    )
+
+
 def test_old_r11_name_removed():
-    """r11_model_safety_refusal must not exist; use r10_model_safety_refusal."""
+    """r11_model_safety_refusal must not exist; use r10_generation_failure."""
     import affinage.audit_rules as ar
 
     assert not hasattr(ar, "r11_model_safety_refusal"), (
-        "r11_model_safety_refusal should have been removed; use r10_model_safety_refusal"
+        "r11_model_safety_refusal should have been removed; use r10_generation_failure"
     )

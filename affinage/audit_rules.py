@@ -51,11 +51,23 @@ Rules:
        gene2pubmed having $\ge 5$ PMIDs. Mirror of the old R3 evaluated
        on the narrative's own citations rather than on the [Title] corpus.
 
+  R10 — generation failure (BEHAVIOR)
+       The pipeline produced no usable narrative. Three subtypes:
+         model_safety_refusal — an API call ended with stop_reason='refusal';
+         parse_failure        — the narrative is the parse-failure fallback AND
+              Stage 1 found ≥1 discovery (the model produced output that could not
+              be parsed — truncation or a schema-invalid field — so a real timeline
+              was silently discarded);
+         unexpected_refusal   — the narrative is the refusal sentinel AND Stage 1
+              found ≥1 discovery (the model declined despite a non-empty timeline).
+       A refusal/parse placeholder with ZERO discoveries is the CORRECT outcome
+       for an empty timeline and is not flagged.
+
 The detector assigns each flagged gene to one of three tiers:
 
   IDENTITY   — R1 ∪ R2 ∪ R3 ∪ R4  (wrong gene or wrong product of right gene)
   GROUNDING  — R5 ∪ R6 ∪ R7 ∪ R8  (narrative under-extracts or misuses evidence)
-  BEHAVIOR   — R9 ∪ R10             (model-behavior anomaly)
+  BEHAVIOR   — R9 ∪ R10            (model-behavior anomaly / generation failure)
 
 A gene that fires no rule is not flagged.
 """
@@ -115,6 +127,17 @@ _ALT_PRODUCT_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+
+# R10: the two distinct placeholder strings the pipeline can emit when no
+# usable narrative is produced. They are deliberately distinguished because
+# they mean different things:
+#   - the refusal sentinel is what the MODEL emits when it judges the timeline
+#     insufficient (correct when the timeline is empty);
+#   - the parse-failure fallback is what synthesize._parse_narrative emits when
+#     the model DID produce output but it could not be parsed (truncation or a
+#     schema-invalid field) — i.e. silent data loss.
+_REFUSAL_SENTINEL_RE = re.compile(r"^\s*Insufficient on-target evidence", re.IGNORECASE)
+_PARSE_FALLBACK_RE = re.compile(r"^\s*Parse failed", re.IGNORECASE)
 
 # R5: refusal / parse-failure text patterns.
 _REFUSAL_RE = re.compile(
@@ -423,26 +446,53 @@ def r9_memorization_probe(
     return None
 
 
-def r10_model_safety_refusal(
+def r10_generation_failure(
     gene: str,
     stage1_stop_reason: str | None,
     stage2_stop_reason: str | None,
+    narrative_text: str = "",
+    n_discoveries: int = 0,
 ) -> Optional[Flag]:
-    """Fire if either stage's Anthropic API call ended with stop_reason='refusal'.
-    Distinct from R5 (content refusal text); R10 is the upstream model declining.
-    Either stop_reason being None (older records) → silent skip."""
-    fired_stages = []
-    if stage1_stop_reason == "refusal":
-        fired_stages.append("stage1")
-    if stage2_stop_reason == "refusal":
-        fired_stages.append("stage2")
-    if not fired_stages:
-        return None
-    return Flag(
-        rule="R10",
-        subtype="model_safety_refusal",
-        detail=f"API stop_reason='refusal' at {', '.join(fired_stages)}",
-    )
+    """The pipeline failed to produce a usable narrative. One BEHAVIOR-tier rule
+    covering every way generation can come up empty, disambiguated by subtype:
+
+      model_safety_refusal — an Anthropic API call ended with stop_reason='refusal'
+          (the upstream model declined). Most severe; takes priority.
+      parse_failure        — the narrative is the parse-failure fallback AND Stage 1
+          had ≥1 discovery. The model produced output (often a full, rich narrative)
+          that could not be parsed (output truncation at max_tokens, or a
+          schema-invalid field), so a real timeline was silently discarded.
+      unexpected_refusal   — the narrative is the refusal sentinel AND Stage 1 had
+          ≥1 discovery. The model declined to synthesise despite a non-empty
+          timeline (a genuine over-refusal, distinct from a parse error).
+
+    A refusal sentinel or parse fallback with ZERO discoveries is NOT a failure —
+    that is the correct outcome for an empty/contaminated timeline — so R10 stays
+    silent there. All stop_reasons None + a substantive narrative → silent.
+    """
+    if stage1_stop_reason == "refusal" or stage2_stop_reason == "refusal":
+        fired = [s for s, r in (("stage1", stage1_stop_reason), ("stage2", stage2_stop_reason))
+                 if r == "refusal"]
+        return Flag(
+            rule="R10",
+            subtype="model_safety_refusal",
+            detail=f"API stop_reason='refusal' at {', '.join(fired)}",
+        )
+    if n_discoveries > 0 and _PARSE_FALLBACK_RE.match(narrative_text or ""):
+        return Flag(
+            rule="R10",
+            subtype="parse_failure",
+            detail=f"Stage-1 extracted {n_discoveries} discoveries but the narrative "
+            f"failed to parse — timeline silently lost",
+        )
+    if n_discoveries > 0 and _REFUSAL_SENTINEL_RE.match(narrative_text or ""):
+        return Flag(
+            rule="R10",
+            subtype="unexpected_refusal",
+            detail=f"model refused synthesis despite a non-empty timeline "
+            f"({n_discoveries} discoveries)",
+        )
+    return None
 
 
 def r6_narrative_corpus_disjoint(
@@ -525,9 +575,11 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
         r9_subtype = r9_flags[0].subtype if r9_flags else "memorization_empty_corpus"
         return ("BEHAVIOR", "Model-behavior concern", r9_subtype)
 
-    # BEHAVIOR: model safety refusal.
+    # BEHAVIOR: generation failure (safety refusal / parse failure / unexpected refusal).
     if "R10" in rules:
-        return ("BEHAVIOR", "Model-behavior concern", "model_safety_refusal")
+        r10_flags = [f for f in flags if f.rule == "R10"]
+        r10_subtype = r10_flags[0].subtype if r10_flags else "model_safety_refusal"
+        return ("BEHAVIOR", "Model-behavior concern", r10_subtype)
 
     # R6 only — narrative-corpus disjointness without text evidence.
     # We do not flag this alone; the retrieval precision layer (F3)
