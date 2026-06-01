@@ -433,6 +433,75 @@ def test_r8_uncited_fires_at_custom_threshold():
     assert flag_lenient is None  # 1/3 ≈ 0.33 < 0.40 lenient threshold → silent
 
 
+def test_r8_exempts_gap_statement_real_cfap68():
+    """CFAP68: a definitional opener that is itself a coverage statement
+    ('molecular function remains largely uncharacterized') + two cited sentences.
+    The gap clause is prompt-sanctioned and must be exempted → R8 clears."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "CFAP68 (C11orf1) is a male reproductive tissue-enriched gene whose molecular "
+        "function remains largely uncharacterized. "
+        "CRISPR/Cas9 knockout mice are fertile under natural breeding, establishing that "
+        "Cfap68 is dispensable for male fertility despite its tissue enrichment [PMID:38835510]. "
+        "Beyond an early in silico prediction of nuclear localization [PMID:10873569] and this "
+        "loss-of-function fertility assessment, no molecular activity, interaction partner, or "
+        "pathway role has been experimentally established in the available corpus."
+    )
+    assert r8_uncited_synthesis("CFAP68", narrative) is None
+
+
+def test_r8_exempts_trailing_gap_statement_real_maip1():
+    """MAIP1: well-cited; the only non-PMID sentences are a continuation and a
+    trailing 'in the available corpus' gap statement. Exempting the gap pulls it
+    below threshold → R8 clears."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "MAIP1 (C2ORF47) is a mitochondrial inner membrane protein that controls assembly "
+        "of the mitochondrial Ca2+ uniporter [PMID:27642048]. "
+        "It forms a complex with m-AAA proteases and chaperones the biogenesis of EMRE. "
+        "Loss of this surveillance causes mitochondrial Ca2+ overload [PMID:27642048]. "
+        "In hepatocytes, MAIP1 is a direct target of miR-27b [PMID:30000000]. "
+        "Beyond these findings, no further mechanistic detail has been characterized in the "
+        "available corpus."
+    )
+    assert r8_uncited_synthesis("MAIP1", narrative) is None
+
+
+def test_r8_recognizes_preprint_citations():
+    """A sentence cited only with a [bioRxiv:DOI] marker is grounded, not uncited.
+    split_claims sees only PMIDs; R8 must recognize preprint citations too
+    (OXSR1's preprint-cited sentences were false-positive uncited)."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "OXSR1 is a kinase central to the WNK cascade [PMID:11111]. "
+        "WNK family kinases activate OXSR1 in response to osmotic stress; NRBP1 acts upstream "
+        "[bioRxiv:10.1101/2024.12.12.628181]. "
+        "OXSR1 phosphorylates RhoB at threonine 37 upon intestinal injury [PMID:22222]. "
+        "In erythroid cells OXSR1 maintains the WNK1-OXSR1-KCC3 axis "
+        "[bioRxiv:10.1101/2025.09.20.677403]."
+    )
+    assert r8_uncited_synthesis("OXSR1", narrative) is None
+
+
+def test_r8_gap_exemption_does_not_rescue_genuine_leakage():
+    """A trailing gap statement must NOT mask uncited leakage in the body: the PC
+    case (2 uncited mechanistic claims + 1 cited + 1 gap) still fires."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "PC is a mitochondrial enzyme that catalyzes ATP-dependent carboxylation of pyruvate. "
+        "PC is a biotin-dependent carboxylase central to gluconeogenesis. "
+        "Exercise training lowers hepatic PC abundance [PMID:28710665]. "
+        "Direct loss-of-function evidence has not been reported in the available literature."
+    )
+    flag = r8_uncited_synthesis("PC", narrative)
+    assert flag is not None
+    assert flag.rule == "R8"
+
+
 def test_old_r10_name_removed():
     """r10_uncited_synthesis must not exist; use r8_uncited_synthesis."""
     import affinage.audit_rules as ar

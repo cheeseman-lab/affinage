@@ -128,6 +128,40 @@ _ALT_PRODUCT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# R8: citation markers the narrative can carry. Beyond PubMed PMIDs, Stage 2
+# cites preprints by DOI ([bioRxiv:10.1101/...], [medRxiv:...]) — split_claims
+# only sees PMIDs, so a preprint-grounded sentence looks uncited to it. R8 does
+# its own citation check so preprint-cited claims are not miscounted as leakage.
+_CITE_MARKER_RE = re.compile(
+    r"PMID:\s*\d+"
+    r"|(?:bio|med)Rxiv:\s*10\.\d{4,}/\S+"
+    r"|\bdoi:\s*10\.\d{4,}/\S+",
+    re.IGNORECASE,
+)
+
+# R8: gap / coverage statements. The Stage-2 prompt explicitly sanctions uncited
+# gap statements ("X has not been characterized in the available corpus") as
+# factual coverage assertions, NOT prior-knowledge injections — so they must be
+# exempted from the uncited-claim count rather than counted as leakage. These
+# patterns assert ABSENCE or LIMITATION of evidence; confidence hedges
+# ("awaits validation") are deliberately NOT included so genuinely thin
+# narratives still fire.
+_GAP_RE = re.compile(
+    r"\bin the (?:available|retrieved|current|present) (?:corpus|literature|abstracts)\b"
+    r"|\bremains?\s+(?:to be\b|largely\s+|poorly\s+|incompletely\s+|partly\s+|completely\s+)?"
+    r"(?:uncharacteri[sz]ed|undefined|unknown|unclear|undetermined|unresolved|"
+    r"unexplored|elusive)"
+    r"|\b(?:has|have|had)\s+not\s+(?:yet\s+)?been\s+(?:\w+\s+){0,3}"
+    r"(?:characteri[sz]ed|established|reported|identified|described|determined|"
+    r"validated|demonstrated|elucidated|defined|examined|studied)"
+    r"|\bno\s+(?:further|additional|direct|other|specific|known|reported)\s+"
+    r"(?:\w+\s+){0,4}(?:has|have|been|is|are|remains?)"
+    r"|\b(?:mechanistic|molecular|biochemical|functional)\s+"
+    r"(?:detail|function|activity|role|characteri[sz]ation)s?\s+"
+    r"(?:is|are|remains?)\s+(?:sparse|limited|lacking|absent|scarce|unknown)",
+    re.IGNORECASE,
+)
+
 # R10: the two distinct placeholder strings the pipeline can emit when no
 # usable narrative is produced. They are deliberately distinguished because
 # they mean different things:
@@ -387,20 +421,30 @@ def r8_uncited_synthesis(
     must be grounded in a corpus paper. A narrative dominated by uncited claims
     is leaking from the model's training rather than synthesising from the corpus.
 
+    A claim is "cited" if it carries any citation marker — a PMID OR a preprint
+    DOI ([bioRxiv:...]/[medRxiv:...]); split_claims only sees PMIDs, so R8 checks
+    citations itself to avoid scoring preprint-grounded sentences as leakage.
+
+    Gap / coverage statements ("X has not been characterized in the available
+    corpus") are EXEMPTED entirely — removed from both numerator and denominator —
+    because the Stage-2 prompt explicitly sanctions them as uncited factual
+    coverage assertions, not prior-knowledge injections.
+
     Fires if BOTH:
-      (a) total_claims >= min_claims  (avoid noise on trivial narratives — refusals,
-          parse-fails, ultra-short outputs are caught by R5, not R8)
-      (b) uncited_count / total_claims > uncited_fraction_threshold
+      (a) scored_claims >= min_claims  (gap statements excluded; trivial/refusal
+          narratives are caught by R10, not R8)
+      (b) uncited_count / scored_claims > uncited_fraction_threshold
 
     Subtype: `"uncited_synthesis"`. Tier: `GROUNDING`.
     """
-    from affinage.eval_faithfulness import split_claims  # lazy import — avoids circular risk
-
-    claims = split_claims(narrative_text)
-    total = len(claims)
+    sentences = [s.strip() for s in re.split(r"(?<=[.])\s+(?=[A-Z(])", narrative_text.strip())
+                 if s.strip()]
+    # Exempt gap statements (prompt-sanctioned coverage assertions) from scoring.
+    scored = [s for s in sentences if not _GAP_RE.search(s)]
+    total = len(scored)
     if total < min_claims:
         return None
-    uncited_count = sum(1 for c in claims if not c.pmids)
+    uncited_count = sum(1 for s in scored if not _CITE_MARKER_RE.search(s))
     if uncited_count / total <= uncited_fraction_threshold:
         return None
     return Flag(
