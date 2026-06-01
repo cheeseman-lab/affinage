@@ -125,6 +125,23 @@ def test_synthesize_cost_includes_stage2_stop_reason():
     assert cost["stage2_stop_reason"] == "end_turn"
 
 
+def test_synthesize_default_max_tokens_large_enough_for_rich_narratives():
+    """The default max_tokens must be generous enough that a rich timeline
+    (e.g. MACROH2A1's 56 discoveries) does not truncate mid-JSON. The 8000
+    default truncated 3 of the 100-gene run; require >= 16000."""
+    timeline = Timeline(discoveries=[], current_model="test")
+    good_resp = _make_resp(_NARRATIVE_JSON)
+    good_resp.stop_reason = "end_turn"
+
+    with patch("affinage.synthesize.anthropic.Anthropic") as mock_client:
+        mock_client.return_value.messages.create.return_value = good_resp
+        synthesize_narrative("GENE", timeline)
+        _, kwargs = mock_client.return_value.messages.create.call_args
+    assert kwargs["max_tokens"] >= 16000, (
+        f"Stage-2 default max_tokens={kwargs['max_tokens']} risks truncating rich narratives"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tweaks C & D — Stage-2 SYSTEM_PROMPT evidence-grounding + length rules
 # ---------------------------------------------------------------------------

@@ -401,7 +401,7 @@ def synthesize_narrative(
     gene: str,
     timeline: Timeline,
     model: str = OPUS_MODEL,
-    max_tokens: int = 8000,
+    max_tokens: int = 16000,
     api_key: str | None = None,
     system_prompt: str | None = None,
 ) -> tuple[Narrative, dict, str]:
