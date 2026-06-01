@@ -115,6 +115,20 @@ _OPENER_RE = re.compile(
     r"plays|catalyzes|catalyses|mediates)\b"
 )
 
+# R4: a query symbol whose own HGNC nomenclature declares it a non-coding locus
+# (opposite-strand "…<digit>OS", antisense "-AS#", intronic "-IT#", overlapping
+# "-OT#", divergent "-DT#", or "LINC#####"). For these the lncRNA IS the gene's
+# product, so an lncRNA narrative is correct and R4 must not flag it. A bare "OS"
+# after a letter (e.g. MOS) is deliberately NOT matched.
+_NONCODING_SYMBOL_RE = re.compile(
+    r"(?:\d-?OS\d*|-AS\d*|-IT\d*|-OT\d*|-DT\d*)$|^LINC\d",
+    re.IGNORECASE,
+)
+
+# A trailing "_<digits>" duplicate-row suffix (e.g. C4A_2) added when an HGNC
+# symbol appears on more than one cohort row; strip before symbol comparison.
+_DUP_SUFFIX_RE = re.compile(r"_\d+$")
+
 # R4: alt-product terms.
 _ALT_PRODUCT_RE = re.compile(
     r"\b("
@@ -339,8 +353,15 @@ def r3_paralog_opener(
         return None
     named = m.group(1).upper()
     norm_named = _norm_symbol(named)
-    norm_gene = _norm_symbol(gene)
+    # Strip a "_N" duplicate-row suffix from the query (C4A_2 → C4A) before
+    # comparison: such a symbol denotes the same gene, not a paralog.
+    norm_gene = _norm_symbol(_DUP_SUFFIX_RE.sub("", gene))
     if norm_named == norm_gene:
+        return None
+    # Readthrough fusion: the named symbol is a hyphenated fusion that CONTAINS
+    # the query gene as a component (IQCJ → "IQCJ-SCHIP1"). That is the correct
+    # biological entity, not paralog drift.
+    if "-" in named and norm_gene in {_norm_symbol(part) for part in named.split("-")}:
         return None
     own_aliases_norm = {_norm_symbol(a) for a in aliases}
     if norm_named in own_aliases_norm and named.upper() not in universe:
@@ -357,7 +378,14 @@ def r4_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     """Alt-product terminology in the *opening sentences* (first 200
     chars) — tightened so historical mentions like 'an antisense lncRNA
     has been reported at this locus' don't trigger when the narrative
-    is otherwise about the protein."""
+    is otherwise about the protein.
+
+    Locus-type awareness: if the query symbol's own HGNC nomenclature declares it
+    a non-coding gene (e.g. ZNF593OS, …-AS1, LINC#####), the lncRNA IS the correct
+    product and R4 does not fire. A protein-coding symbol whose narrative is
+    dominated by a non-coding product (e.g. MRLN) still flags."""
+    if _NONCODING_SYMBOL_RE.search(gene):
+        return None
     head = narrative_text[:200]
     if not _ALT_PRODUCT_RE.search(head):
         return None

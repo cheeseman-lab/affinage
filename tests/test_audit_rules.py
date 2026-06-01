@@ -502,6 +502,62 @@ def test_r8_gap_exemption_does_not_rescue_genuine_leakage():
     assert flag.rule == "R8"
 
 
+# ---------------------------------------------------------------------------
+# R3 / R4 — locus-type awareness
+# ---------------------------------------------------------------------------
+
+
+def test_r3_suppresses_duplicate_row_suffix():
+    """Query symbol C4A_2 (a deduped HGNC duplicate-row artifact) opening with
+    'C4A is' is the SAME gene, not paralog drift → R3 does not fire."""
+    from affinage.audit_rules import r3_paralog_opener
+
+    flag = r3_paralog_opener("C4A_2", "C4A is a complement component...", [], {"C4A", "C4B"})
+    assert flag is None
+
+
+def test_r3_suppresses_readthrough_fusion_opener():
+    """IQCJ's narrative opens with the readthrough fusion 'IQCJ-SCHIP1 is' — the
+    fusion CONTAINS the query gene, so it is the correct entity, not a paralog."""
+    from affinage.audit_rules import r3_paralog_opener
+
+    flag = r3_paralog_opener(
+        "IQCJ", "IQCJ-SCHIP1 is a cytoplasmic scaffolding protein...", [], {"IQCJ", "SCHIP1"}
+    )
+    assert flag is None
+
+
+def test_r3_still_fires_on_genuine_paralog_drift():
+    """A true paralog opener (RHBDL3 narrative opening 'RHBDL4 is') still fires —
+    RHBDL4 is a different canonical gene and not a hyphen component of RHBDL3."""
+    from affinage.audit_rules import r3_paralog_opener
+
+    flag = r3_paralog_opener("RHBDL3", "RHBDL4 is a rhomboid protease...", [], {"RHBDL3", "RHBDL4"})
+    assert flag is not None
+    assert flag.rule == "R3"
+
+
+def test_r4_suppressed_for_noncoding_gene_symbol():
+    """ZNF593OS is itself an opposite-strand lncRNA gene (symbol ends in 'OS'), so
+    a lncRNA narrative is the CORRECT product → R4 does not fire."""
+    from affinage.audit_rules import r4_alt_product
+
+    narrative = "ZNF593OS (ZNF593-AS) is a cardioprotective long non-coding RNA..."
+    assert r4_alt_product("ZNF593OS", narrative) is None
+
+
+def test_r4_still_fires_on_protein_symbol_describing_noncoding_product():
+    """MRLN's symbol carries no non-coding signal (it is an annotated protein-coding
+    micropeptide locus), so a lncRNA-dominated narrative is a genuine 'wrong product'
+    flag → R4 fires."""
+    from affinage.audit_rules import r4_alt_product
+
+    narrative = "MRLN (Linc-RAM) is a skeletal muscle-restricted long non-coding RNA..."
+    flag = r4_alt_product("MRLN", narrative)
+    assert flag is not None
+    assert flag.rule == "R4"
+
+
 def test_old_r10_name_removed():
     """r10_uncited_synthesis must not exist; use r8_uncited_synthesis."""
     import affinage.audit_rules as ar
