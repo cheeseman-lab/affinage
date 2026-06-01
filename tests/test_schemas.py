@@ -35,6 +35,37 @@ def test_narrative_has_teleology():
     assert n.mechanistic_narrative != ""
 
 
+def test_teleology_step_coerces_null_string_fields():
+    """Opus occasionally emits `"evidence": null` (and similarly for claim /
+    confidence_rationale) inside an otherwise-perfect JSON. The schema must
+    coerce None → "" rather than reject, so one null field cannot discard a
+    rich, well-cited narrative (the CD8B/MOGAT2-class parse failures)."""
+    step = TeleologyStep(
+        year=2008, claim="acts as obligate CD8 partner",
+        evidence=None,  # the field that nuked CD8B
+        pmids=["18490743"], confidence="High",
+    )
+    assert step.evidence == ""
+
+
+def test_narrative_parses_with_null_teleology_evidence():
+    """A full Narrative whose 12th teleology entry has evidence=None must parse."""
+    n = Narrative(
+        mechanistic_narrative="CD8B encodes CD8β [PMID:6166718].",
+        teleology=[
+            TeleologyStep(claim="c", evidence=None, confidence="High"),
+        ],
+    )
+    assert n.teleology[0].evidence == ""
+
+
+def test_discovery_coerces_null_finding_and_method():
+    """Discovery.finding / .method coerce None → '' for the same reason."""
+    d = Discovery(finding=None, method=None, confidence="Low")
+    assert d.finding == ""
+    assert d.method == ""
+
+
 def test_gene_record_assembles():
     t = Timeline(discoveries=[], current_model="Unknown")
     n = Narrative(mechanistic_narrative="Unknown", teleology=[])

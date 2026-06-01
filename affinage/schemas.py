@@ -4,18 +4,30 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+
+def _none_to_empty_str(v):
+    """Coerce a JSON null to "" for string fields. Opus occasionally emits
+    `"evidence": null` (etc.) inside otherwise-valid JSON; without this a single
+    null field would fail validation and discard an entire rich narrative (the
+    CD8B/MOGAT2-class silent parse failures). An absent string slot is
+    semantically equivalent to "" here, so coercing is lossless."""
+    return "" if v is None else v
 
 
 class Discovery(BaseModel):
     year: int | None = None
-    finding: str  # what was established
-    method: str  # experimental method
+    finding: str = ""  # what was established
+    method: str = ""  # experimental method
     journal: str = ""  # journal name
     confidence: Literal["High", "Medium", "Low"]
     confidence_rationale: str = ""  # method tier + replication status
     pmids: list[str] = []
     is_preprint: bool = False  # True if primary source is a preprint
+
+    _coerce_strs = field_validator("finding", "method", "journal", "confidence_rationale",
+                                   mode="before")(_none_to_empty_str)
 
 
 class Timeline(BaseModel):
@@ -25,11 +37,13 @@ class Timeline(BaseModel):
 
 class TeleologyStep(BaseModel):
     year: int | None = None
-    claim: str  # what mechanistic question this answered
-    evidence: str  # method + system (one sentence)
+    claim: str = ""  # what mechanistic question this answered
+    evidence: str = ""  # method + system (one sentence)
     pmids: list[str] = []
     confidence: Literal["High", "Medium", "Low"]
     gaps: list[str] = []  # what this does NOT establish
+
+    _coerce_strs = field_validator("claim", "evidence", mode="before")(_none_to_empty_str)
 
 
 class ControlledTerm(BaseModel):
