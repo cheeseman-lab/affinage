@@ -488,6 +488,19 @@ def r8_uncited_synthesis(
                  if s.strip()]
     # Exempt gap statements (prompt-sanctioned coverage assertions) from scoring.
     scored = [s for s in sentences if not _GAP_RE.search(s)]
+    # Conditional opener exemption: an uncited opening sentence is a faithful
+    # SUMMARY (not leakage) only when ≥2 cited body sentences corroborate it.
+    # ZNF593OS ("…through two distinct effector arms" + 2 cited findings) clears;
+    # a PC-class leaked opener with ≤1 cited body sentence stays counted, so
+    # opener leakage is NOT given a free pass. The prompt still asks the model to
+    # cite the opener (Tweak E) — this only refines detection.
+    if sentences and not _GAP_RE.search(sentences[0]) and not _CITE_MARKER_RE.search(sentences[0]):
+        cited_body = sum(
+            1 for s in sentences[1:]
+            if _CITE_MARKER_RE.search(s) and not _GAP_RE.search(s)
+        )
+        if cited_body >= 2 and scored and scored[0] == sentences[0]:
+            scored = scored[1:]
     total = len(scored)
     if total < min_claims:
         return None

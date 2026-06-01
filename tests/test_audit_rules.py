@@ -457,12 +457,14 @@ def test_r8_uncited_fires_when_majority_uncited():
 
 
 def test_r8_uncited_fires_at_custom_threshold():
-    """uncited_fraction_threshold is tunable: 1/3 ≈ 0.33 fires at default (0.30) but not at 0.40."""
+    """uncited_fraction_threshold is tunable: 1/3 ≈ 0.33 fires at default (0.30) but not
+    at 0.40. The uncited sentence is a BODY sentence (cited opener) so the opener
+    exemption does not apply."""
     from affinage.audit_rules import r8_uncited_synthesis
 
     narrative = (
-        "GENE is a protein kinase. "
         "GENE phosphorylates CDK1 [PMID:11111]. "
+        "GENE is a protein kinase. "
         "GENE localizes to the nucleus [PMID:22222]."
     )
     flag_default = r8_uncited_synthesis("GENE", narrative)
@@ -595,6 +597,38 @@ def test_r4_still_fires_on_protein_symbol_describing_noncoding_product():
     flag = r4_alt_product("MRLN", narrative)
     assert flag is not None
     assert flag.rule == "R4"
+
+
+def test_r8_exempts_uncited_opener_when_corroborated_by_cited_body():
+    """ZNF593OS-class: an uncited thesis opener summarizing ≥2 cited body findings
+    is a faithful summary, not leakage → opener exempt → R8 clears."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "ZNF593OS is a cardioprotective long non-coding RNA that limits cardiac injury "
+        "through two distinct effector arms. "
+        "In diabetic cardiomyopathy it binds IRF3 and suppresses its phosphorylation [PMID:37215148]. "
+        "Independently it upregulates mitofusin 2 to improve mitochondrial function [PMID:37000000]. "
+        "Beyond these two arms, no further mechanistic detail has been characterized in the "
+        "available corpus."
+    )
+    assert r8_uncited_synthesis("ZNF593OS", narrative) is None
+
+
+def test_r8_does_not_exempt_uncited_opener_with_only_one_cited_body():
+    """PC-class leakage: an uncited opener with only ONE cited body sentence is NOT a
+    multi-finding summary — the opener can carry training-data leakage and must be
+    counted → R8 still fires."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "PC is a mitochondrial enzyme that catalyzes the ATP-dependent carboxylation of pyruvate. "
+        "PC is a biotin-dependent carboxylase central to gluconeogenesis. "
+        "Exercise training lowers hepatic PC abundance [PMID:28710665]."
+    )
+    flag = r8_uncited_synthesis("PC", narrative)
+    assert flag is not None
+    assert flag.rule == "R8"
 
 
 def test_old_r10_name_removed():
