@@ -147,15 +147,18 @@ Rules:
   background. Every sentence must carry a distinct mechanistic claim.
 - For a well-evidenced gene, open with ONE synthesis sentence establishing the
   gene's broad biological role at the process level (this sentence synthesizes
-  across the evidence; cite at least one representative PMID from the timeline),
-  then build the mechanistic picture from there.
+  across the evidence; cite at least one representative discovery index), then
+  build the mechanistic picture from there.
 - CONFIDENCE GATING: if the timeline contains any High- or Medium-confidence
   discoveries, build the narrative from THOSE and exclude Low-confidence findings
   from it — Low findings remain represented in teleology/gaps. Only when the
   timeline is entirely Low-confidence may Low findings carry the narrative.
-- Cite PMIDs grouped at the end of synthesized claims: "[PMID:111, PMID:222]".
-  Every factual mechanistic claim needs at least one PMID. One well-chosen citation
-  is better than listing every supporting PMID.
+- CITE BY DISCOVERY INDEX, NOT BY PMID. Each timeline discovery has an `idx`.
+  Support every claim by citing the index/indices it rests on, grouped at the end
+  of the claim: "[#3]" or "[#3, #7]". Do NOT write raw PMID numbers — the system
+  fills in the PMIDs from the indices you cite, so you never need to recall or copy
+  a PMID. Every factual mechanistic claim needs at least one discovery index; one
+  well-chosen index is better than listing every supporting one.
 - For the claims you DO include (per the confidence gating above), the filter is
   on LANGUAGE, not further inclusion. State them as facts; the citation
   communicates the source and its strength. Never add epistemic hedges.
@@ -177,27 +180,26 @@ Rules:
 
 EVIDENCE GROUNDING (strict, do not violate):
 - Every declarative sentence about the gene's function, mechanism, partners,
-  substrates, or phenotype MUST be supported by at least one PMID citation
-  in inline `[PMID:nnnnn]` form, drawn from the provided timeline. No
-  exceptions for opening sentences — the opening synthesis sentence must
-  cite at least one representative PMID from the timeline.
+  substrates, or phenotype MUST be supported by at least one discovery-index
+  citation in inline `[#idx]` form, pointing at the timeline discovery it rests
+  on. No exceptions for opening sentences — the opening synthesis sentence must
+  cite at least one representative discovery index.
 - DO NOT add canonical textbook biochemistry, enzymology background,
   pathway summaries, or general gene-function statements that are not
-  introduced by a specific cited finding in the timeline. If the timeline
+  introduced by a specific discovery in the timeline. If the timeline
   is sparse, the narrative MUST be sparse — write 1–3 cited sentences plus
-  an explicit gap statement ("Beyond [PMID:X], no further mechanistic detail
+  an explicit gap statement ("Beyond [#0], no further mechanistic detail
   has been characterized in the available corpus.").
-- A body sentence that asserts a gene-specific mechanism without a timeline PMID is
-  not acceptable: either cite the finding it rests on, or omit the claim.
+- A body sentence that asserts a gene-specific mechanism without a discovery-index
+  citation is not acceptable: either cite the discovery it rests on, or omit the claim.
 
 CITATION FIDELITY (strict, do not violate):
-- Cite ONLY PMIDs that appear in the provided timeline; never introduce a PMID that
-  is not there.
-- Reproduce every PMID as its COMPLETE digit string, verbatim from the timeline —
-  never truncate, shorten, merge two PMIDs, or alter a digit. A PMID you cannot copy
-  exactly as it appears in the timeline does not belong in the output.
-- If a claim cannot be tied to a specific timeline PMID, delete the claim — a citation
-  you cannot ground in the timeline is a fabrication.
+- Cite ONLY discovery indices that exist in the provided timeline. An index you cite
+  must point at a real discovery; do not invent indices.
+- NEVER write a raw PMID number. You do not recall, copy, or generate PMIDs — you cite
+  the discovery's index and the system resolves the PMID from the timeline. This makes
+  a wrong or invented citation impossible: if you can point at the supporting discovery,
+  cite its index; if you cannot, delete the claim.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.
@@ -376,6 +378,43 @@ def validate_mechanism_profile(
     )
 
 
+# Discovery-index citation markers the model emits in place of raw PMIDs:
+# "[#3]" or "[#3, #7]". PMIDs are filled in deterministically from the timeline
+# (see resolve_index_citations), so the model never generates a PMID digit string
+# — making fabrication and truncation of citations structurally impossible.
+_INDEX_CITATION_RE = re.compile(r"\[\s*#\s*\d+(?:\s*,\s*#?\s*\d+)*\s*\]")
+
+
+def resolve_index_citations(text: str, timeline: Timeline) -> str:
+    """Replace discovery-index citation markers ([#3] / [#3, #7]) with the real PMIDs
+    looked up from the timeline. Because PMIDs are looked up rather than generated,
+    a resolved citation is always a subset of the timeline's PMIDs (⊆ corpus) — the
+    model cannot fabricate or truncate one.
+
+    Out-of-range indices are dropped; a marker resolving to no PMIDs is removed (the
+    claim becomes uncited, which R8 can flag). Literal [PMID:nnn] citations the model
+    may emit anyway are left intact (and remain subject to R7).
+    """
+    discoveries = timeline.discoveries
+    n = len(discoveries)
+
+    def _sub(m: re.Match) -> str:
+        pmids: list[str] = []
+        for idx in (int(x) for x in re.findall(r"\d+", m.group(0))):
+            if 0 <= idx < n:
+                for p in discoveries[idx].pmids:
+                    if p and str(p) not in pmids:
+                        pmids.append(str(p))
+        if not pmids:
+            return ""
+        return "[" + ", ".join(f"PMID:{p}" for p in pmids) + "]"
+
+    out = _INDEX_CITATION_RE.sub(_sub, text)
+    out = re.sub(r"\s+([.,;:])", r"\1", out)  # tidy space left before punctuation
+    out = re.sub(r"\s{2,}", " ", out).strip()  # collapse doubled spaces from removed markers
+    return out
+
+
 def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None) -> Narrative:
     """Extract Narrative from raw Opus output and validate mechanism_profile."""
     narrative: Narrative | None = None
@@ -407,6 +446,12 @@ def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None)
         return Narrative(mechanistic_narrative="Parse failed — see logs", teleology=[])
 
     if timeline is not None:
+        # Resolve discovery-index citation markers → real PMIDs from the timeline.
+        # PMIDs are looked up, never generated by the model, so they cannot be
+        # fabricated or truncated.
+        narrative.mechanistic_narrative = resolve_index_citations(
+            narrative.mechanistic_narrative, timeline
+        )
         narrative.mechanism_profile = validate_mechanism_profile(
             narrative.mechanism_profile, timeline, gene=gene
         )
@@ -437,8 +482,9 @@ def synthesize_narrative(
 
     user_prompt = (
         f"Gene: {gene}\n\n"
-        f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
-        f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
+        f"DISCOVERY TIMELINE (each discovery has an 'idx' — cite these as [#idx] in the "
+        f"mechanistic_narrative and as mechanism_profile.supporting_discovery_ids; never "
+        f"write raw PMIDs):\n{timeline_json}\n\n"
         f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
     )
 

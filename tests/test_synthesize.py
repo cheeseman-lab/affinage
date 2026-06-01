@@ -1,7 +1,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
-from affinage.schemas import Timeline
+from affinage.schemas import Discovery, Timeline
 from affinage.synthesize import _parse_narrative, synthesize_narrative
 
 GOOD_JSON = {
@@ -154,8 +154,8 @@ def test_stage2_system_prompt_contains_evidence_grounding_rule():
     assert "EVIDENCE GROUNDING" in SYSTEM_PROMPT, (
         "SYSTEM_PROMPT must contain EVIDENCE GROUNDING rule (Tweak C)"
     )
-    assert "MUST be supported by at least one PMID citation" in SYSTEM_PROMPT, (
-        "SYSTEM_PROMPT must require per-sentence PMID citations"
+    assert "MUST be supported by at least one discovery-index" in SYSTEM_PROMPT, (
+        "SYSTEM_PROMPT must require per-sentence discovery-index citations"
     )
 
 
@@ -258,6 +258,80 @@ def test_stage2_system_prompt_no_prior_biology_invitation():
         )
 
 
+def _tl(*pmid_lists):
+    """Build a Timeline whose discoveries carry the given pmid lists (index-ordered)."""
+    return Timeline(
+        discoveries=[
+            Discovery(finding=f"f{i}", method="m", confidence="High", pmids=list(p))
+            for i, p in enumerate(pmid_lists)
+        ],
+        current_model="m",
+    )
+
+
+def test_resolve_index_citation_single():
+    """[#0] resolves to the PMID of discovery 0, looked up from the timeline."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE phosphorylates X [#0].", _tl(["111"]))
+    assert out == "GENE phosphorylates X [PMID:111]."
+
+
+def test_resolve_index_citation_multi_index_grouped():
+    """[#0, #1] resolves to both discoveries' PMIDs, grouped."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE acts [#0, #1].", _tl(["111"], ["222"]))
+    assert out == "GENE acts [PMID:111, PMID:222]."
+
+
+def test_resolve_index_citation_discovery_with_multiple_pmids():
+    """A single index whose discovery carries multiple PMIDs renders all of them."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE binds Y [#0].", _tl(["111", "222"]))
+    assert out == "GENE binds Y [PMID:111, PMID:222]."
+
+
+def test_resolve_index_citation_dedupes_across_indices():
+    """The same PMID reached via two indices appears once."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE acts [#0, #1].", _tl(["111"], ["111"]))
+    assert out == "GENE acts [PMID:111]."
+
+
+def test_resolve_index_citation_out_of_range_marker_removed():
+    """An out-of-range index (no such discovery) leaves no citation, and whitespace
+    around the dropped marker is tidied."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE is a kinase [#9].", _tl(["111"]))
+    assert out == "GENE is a kinase."
+
+
+def test_resolve_index_citation_leaves_literal_pmids_untouched():
+    """A literal [PMID:nnn] (if the model emitted one anyway) is not altered — only
+    [#idx] markers are resolved (and such literals remain subject to R7)."""
+    from affinage.synthesize import resolve_index_citations
+
+    out = resolve_index_citations("GENE acts [PMID:999].", _tl(["111"]))
+    assert out == "GENE acts [PMID:999]."
+
+
+def test_resolve_index_citation_fabrication_is_impossible_by_construction():
+    """No index can resolve to a PMID outside the timeline — the resolved text's PMIDs
+    are always a subset of the timeline's PMIDs (fabrication structurally impossible)."""
+    import re
+
+    from affinage.synthesize import resolve_index_citations
+
+    tl = _tl(["111", "222"], ["333"])
+    out = resolve_index_citations("a [#0] b [#1] c [#0, #1].", tl)
+    cited = set(re.findall(r"PMID:(\d+)", out))
+    assert cited <= {"111", "222", "333"}
+
+
 def test_stage2_system_prompt_frames_synthesis_and_permits_reasoning():
     """The prompt frames the role as synthesis of the timeline and PERMITS biological
     reasoning to connect findings — it must NOT deny the model reasoning (the connective
@@ -272,17 +346,19 @@ def test_stage2_system_prompt_frames_synthesis_and_permits_reasoning():
     assert "not an expert" not in low
 
 
-def test_stage2_system_prompt_has_citation_fidelity_rule():
-    """The prompt must require PMIDs be reproduced verbatim/complete from the timeline
-    and never truncated or invented (the citation/evidence constraint, distinct from
-    reasoning)."""
+def test_stage2_system_prompt_requires_index_citation_not_raw_pmids():
+    """The prompt must instruct the model to cite by discovery index ([#idx]) and to
+    NEVER write raw PMIDs — PMIDs are resolved deterministically from the timeline, so
+    the model cannot fabricate or truncate one (citation/evidence constraint)."""
     from affinage.synthesize import SYSTEM_PROMPT
 
     low = SYSTEM_PROMPT.lower()
     assert "citation fidelity" in low, "prompt must contain an explicit CITATION FIDELITY rule"
-    assert "truncat" in low, "fidelity rule must forbid truncating PMIDs"
-    assert "verbatim" in low or "exactly as" in low or "complete digit" in low, (
-        "fidelity rule must require reproducing PMIDs verbatim/complete"
+    assert "[#idx]" in SYSTEM_PROMPT or "[#3]" in SYSTEM_PROMPT, (
+        "prompt must show the [#idx] discovery-index citation form"
+    )
+    assert "never write a raw pmid" in low or "do not write raw pmid" in low, (
+        "prompt must forbid writing raw PMID numbers (index citation only)"
     )
 
 
