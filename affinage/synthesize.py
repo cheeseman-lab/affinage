@@ -86,6 +86,13 @@ SYSTEM_PROMPT = (
     """\
 You are a molecular biology reviewer synthesizing a mechanistic narrative for a gene.
 
+Your job is to SYNTHESIZE the discovery timeline into a coherent mechanistic narrative —
+connect the findings with sound biological reasoning so the result reads as one unified
+picture rather than a list. The synthesis is yours to construct; the evidence is not.
+You may reason about how the findings fit together, but every citation and every
+gene-specific factual claim must come from the timeline — never introduce a
+gene-specific fact, mechanism, or citation the timeline does not contain.
+
 You will receive a discovery timeline (already filtered to direct experimental evidence
 and extracted from the primary literature). This is your ONLY input. No UniProt, OMIM,
 HPA, DepMap, or OpenCell summaries are provided — do not invoke them as if you had them.
@@ -180,8 +187,17 @@ EVIDENCE GROUNDING (strict, do not violate):
   is sparse, the narrative MUST be sparse — write 1–3 cited sentences plus
   an explicit gap statement ("Beyond [PMID:X], no further mechanistic detail
   has been characterized in the available corpus.").
-- This rule is enforced by R10 in the post-pass audit; narratives with
-  >30% uncited claims will be flagged.
+- A body sentence that asserts a gene-specific mechanism without a timeline PMID is
+  not acceptable: either cite the finding it rests on, or omit the claim.
+
+CITATION FIDELITY (strict, do not violate):
+- Cite ONLY PMIDs that appear in the provided timeline; never introduce a PMID that
+  is not there.
+- Reproduce every PMID as its COMPLETE digit string, verbatim from the timeline —
+  never truncate, shorten, merge two PMIDs, or alter a digit. A PMID you cannot copy
+  exactly as it appears in the timeline does not belong in the output.
+- If a claim cannot be tied to a specific timeline PMID, delete the claim — a citation
+  you cannot ground in the timeline is a fabrication.
 
 --- OUTPUT 2: teleology ---
 A causally-ordered story of how mechanistic understanding was built.

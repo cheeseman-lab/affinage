@@ -256,3 +256,44 @@ def test_stage2_system_prompt_no_prior_biology_invitation():
             f"SYSTEM_PROMPT must not contain '{phrase}' — "
             "this licenses prior-knowledge injection (Tweak E)"
         )
+
+
+def test_stage2_system_prompt_frames_synthesis_and_permits_reasoning():
+    """The prompt frames the role as synthesis of the timeline and PERMITS biological
+    reasoning to connect findings — it must NOT deny the model reasoning (the connective
+    biological logic is the narrative's job; only citations/evidence are constrained)."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    low = SYSTEM_PROMPT.lower()
+    assert "synthesi" in low, "prompt must frame the role as synthesis of the timeline"
+    assert "reason" in low, "prompt must permit biological reasoning to connect findings"
+    # The over-restrictive 'no knowledge' framing must not be present.
+    assert "do not contribute knowledge" not in low
+    assert "not an expert" not in low
+
+
+def test_stage2_system_prompt_has_citation_fidelity_rule():
+    """The prompt must require PMIDs be reproduced verbatim/complete from the timeline
+    and never truncated or invented (the citation/evidence constraint, distinct from
+    reasoning)."""
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    low = SYSTEM_PROMPT.lower()
+    assert "citation fidelity" in low, "prompt must contain an explicit CITATION FIDELITY rule"
+    assert "truncat" in low, "fidelity rule must forbid truncating PMIDs"
+    assert "verbatim" in low or "exactly as" in low or "complete digit" in low, (
+        "fidelity rule must require reproducing PMIDs verbatim/complete"
+    )
+
+
+def test_stage2_system_prompt_names_no_audit_rules():
+    """The prompt must not name internal QC rules (R7/R8/R9/R10) or their enforcement —
+    those are our knowledge, not instructions to the model."""
+    import re
+
+    from affinage.synthesize import SYSTEM_PROMPT
+
+    assert not re.search(r"\bR(7|8|9|10)\b", SYSTEM_PROMPT), "prompt must not name audit rules"
+    assert "enforced by" not in SYSTEM_PROMPT
+    assert "flagged by" not in SYSTEM_PROMPT
+    assert "post-pass audit" not in SYSTEM_PROMPT
