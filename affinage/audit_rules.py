@@ -415,24 +415,43 @@ def r7_confabulated_citations(
     narrative_text: str,
     corpus_pmids: set[str],
 ) -> Optional[Flag]:
-    """Any cited PMID in the narrative is NOT in the shown corpus — fabrication.
+    """A cited PMID in the narrative is NOT in the shown corpus — an ungrounded
+    citation. Subtyped by corpus relationship (no length heuristics):
+      truncated_citation — the token is a proper prefix of a real corpus PMID
+          (the model corrupted a citation it actually had, e.g. '36'→'36451245');
+      fabrication        — the token has no corpus relationship (a genuinely
+          invented or unrelated citation, e.g. '31713835').
+    The more severe subtype (fabrication) is reported when both are present.
 
     Uses a simple regex to find all [PMID:...] markers in the narrative.
     If the narrative cites zero PMIDs this returns None silently.
     If corpus_pmids is empty and the narrative cites PMIDs, those are all
-    confabulated (the model was shown nothing and still cited sources).
+    ungrounded (the model was shown nothing and still cited sources).
     """
     cited = set(re.findall(r"\bPMID:\s*(\d+)", narrative_text))
     if not cited:
         return None
-    fabricated = cited - corpus_pmids
-    if not fabricated:
+    ungrounded = cited - corpus_pmids
+    if not ungrounded:
         return None
-    return Flag(
-        rule="R7",
-        subtype="fabrication",
-        detail=f"cited PMID(s) never in corpus: {', '.join(sorted(fabricated))}",
-    )
+    # Subtype each ungrounded citation by its corpus RELATIONSHIP (no length
+    # heuristics): a token that is a proper prefix of a real corpus PMID is a
+    # citation the model HAD but rendered truncated (e.g. '36' → '36451245');
+    # a token with no corpus relationship is a genuine fabrication.
+    truncations, fabrications = [], []
+    for p in sorted(ungrounded):
+        if any(c != p and c.startswith(p) for c in corpus_pmids):
+            truncations.append(p)
+        else:
+            fabrications.append(p)
+    # Report the more severe subtype when both are present.
+    subtype = "fabrication" if fabrications else "truncated_citation"
+    parts = []
+    if fabrications:
+        parts.append(f"fabricated (no corpus paper): {', '.join(fabrications)}")
+    if truncations:
+        parts.append(f"truncated (prefix of corpus PMID): {', '.join(truncations)}")
+    return Flag(rule="R7", subtype=subtype, detail="; ".join(parts))
 
 
 def r8_uncited_synthesis(
@@ -632,9 +651,11 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     if "R5" in rules:
         return ("GROUNDING", "Evidence-grounding concern", "recall_miss")
 
-    # GROUNDING: fabrication (cited PMID not in corpus).
+    # GROUNDING: ungrounded citation (fabrication or truncated_citation).
     if "R7" in rules:
-        return ("GROUNDING", "Evidence-grounding concern", "fabrication")
+        r7_flags = [f for f in flags if f.rule == "R7"]
+        r7_subtype = r7_flags[0].subtype if r7_flags else "fabrication"
+        return ("GROUNDING", "Evidence-grounding concern", r7_subtype)
 
     # GROUNDING: uncited synthesis.
     if "R8" in rules:

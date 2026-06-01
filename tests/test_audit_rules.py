@@ -63,6 +63,45 @@ def test_r7_silent_when_empty_corpus_and_no_citations():
     assert flag is None
 
 
+def test_r7_subtype_truncated_citation_when_prefix_of_corpus_pmid():
+    """A cited token that is a proper PREFIX of a real corpus PMID is a corrupted
+    citation the model actually had (MACROH2A1 '36' → '36451245'), subtype
+    truncated_citation — not a fresh fabrication."""
+    from affinage.audit_rules import r7_confabulated_citations
+
+    narrative = "MACROH2A1 binds PARP-1 [PMID:23031826, PMID:36, PMID:28991266]."
+    corpus_pmids = {"23031826", "36451245", "28991266"}
+    flag = r7_confabulated_citations("MACROH2A1", narrative, corpus_pmids)
+    assert flag is not None
+    assert flag.subtype == "truncated_citation"
+    assert "36" in flag.detail
+
+
+def test_r7_subtype_fabrication_when_no_corpus_relationship():
+    """A complete cited PMID with no corpus relationship (not present, not a prefix)
+    is a genuine fabrication (FZR1 31713835)."""
+    from affinage.audit_rules import r7_confabulated_citations
+
+    narrative = "FZR1 degrades substrates [PMID:11179223, PMID:31713835]."
+    corpus_pmids = {"11179223", "12198152"}
+    flag = r7_confabulated_citations("FZR1", narrative, corpus_pmids)
+    assert flag is not None
+    assert flag.subtype == "fabrication"
+    assert "31713835" in flag.detail
+
+
+def test_r7_fabrication_takes_priority_over_truncation():
+    """When both a fabrication and a truncation are present, the more severe
+    'fabrication' subtype is reported."""
+    from affinage.audit_rules import r7_confabulated_citations
+
+    narrative = "GENE acts [PMID:36, PMID:99999999]."  # 36→36451245 (trunc), 99999999 (fab)
+    corpus_pmids = {"36451245", "11111111"}
+    flag = r7_confabulated_citations("GENE", narrative, corpus_pmids)
+    assert flag is not None
+    assert flag.subtype == "fabrication"
+
+
 # ---------------------------------------------------------------------------
 # R9 — memorization probe (composite: empty-corpus + wrong-corpus sub-probes)
 # (was R8 before the R8↔R9 swap)
