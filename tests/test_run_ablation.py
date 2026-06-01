@@ -41,6 +41,8 @@ def test_build_sweep_covers_both_axes_and_dedupes():
     assert names.count("s46_o48") == 1, "canonical s46_o48 must not be duplicated"
     # direct variants present
     assert "direct_o48" in sweep and "direct_s46" in sweep
+    # the classic model-pairing square is complete: SO/SS/OO/OS
+    assert {"s46_o48", "s46_s46", "o48_o48", "o48_s46"} <= set(sweep)
 
 
 def test_build_sweep_can_exclude_direct():

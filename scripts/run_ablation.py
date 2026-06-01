@@ -99,6 +99,10 @@ def build_sweep(
     for s1 in stage1_pool:
         v = make_variant(s1, stage2_fixed)
         variants[v.name] = v
+    # Complete the classic model-pairing square (SO/SS/OO already covered above):
+    # add OS = stage2_fixed-model as extractor, stage1_fixed-model as synthesizer.
+    os_v = make_variant(stage2_fixed, stage1_fixed)
+    variants[os_v.name] = os_v
     if include_direct:
         for s2 in dict.fromkeys((stage2_fixed, stage1_fixed)):
             v = make_variant("direct", s2)
