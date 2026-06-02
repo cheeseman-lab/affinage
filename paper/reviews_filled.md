@@ -809,6 +809,55 @@ Win/tie/loss verdicts will be filled in here when the GPU allocation frees.
 
 ---
 
+## Appendix: Model & architecture ablation *(answers the convergent ablation ask)*
+
+The pipeline was swept across model versions and architectures on the **same 100-gene
+cohort and the same cached corpus** (differences are attributable to the model/architecture,
+not retrieval). This is a model-configuration comparison — it establishes *why* the
+default is Sonnet 4.6 → Opus 4.8 — not a comparison against any prior version of the system.
+Metrics below are the **deterministic Tier-1 layer** (free, no GPU); the Prometheus quality
+layer (faithfulness + pairwise vs UniProt) runs on the finalists when the A100 queue frees.
+
+`Stage 1 → Stage 2`, substantive narratives / 100, refusals, R1–R10 flags, R7 (ungrounded
+citation), median coverage ratio, API cost:
+
+| Variant | Stage 1 | Stage 2 | Subst | Refus | Flags | R7 | Cov | $ |
+|---|---|---|---|---|---|---|---|---|
+| s46_o45 | Sonnet 4.6 | Opus 4.5 | 97 | 2 | 6 | 0 | 60% | 18 |
+| s46_o46 | Sonnet 4.6 | Opus 4.6 | 77 | 22 | 15 | 0 | 77% | 20 |
+| s46_o47 | Sonnet 4.6 | Opus 4.7 | 77 | 22 | 12 | 0 | 78% | 22 |
+| **s46_o48** (default) | Sonnet 4.6 | Opus 4.8 | 77 | 22 | 14 | 0 | 66% | 22 |
+| s46_s46 (SS) | Sonnet 4.6 | Sonnet 4.6 | 85 | 14 | 16 | 0 | 65% | 21 |
+| o48_o48 (OO) | Opus 4.8 | Opus 4.8 | 79 | 19 | 14 | 0 | 69% | 32 |
+| o48_s46 (OS) | Opus 4.8 | Sonnet 4.6 | 83 | 15 | 13 | 0 | 67% | 31 |
+| s45_o48 | Sonnet 4.5 | Opus 4.8 | 82 | 17 | 13 | 2 | 70% | 22 |
+| h45_o48 | Haiku 4.5 | Opus 4.8 | 77 | 22 | 17 | 2 | 63% | 14 |
+| s46_h45 | Sonnet 4.6 | Haiku 4.5 | 77 | 22 | 15 | 2 | 71% | 22 |
+| direct_o48 | — (no Stage 1) | Opus 4.8 | 14 | 84 | 65 | 0 | — | 15 |
+| direct_s46 | — (no Stage 1) | Sonnet 4.6 | 2 | 97 | 56 | 0 | — | 8 |
+
+**Findings (deterministic):**
+1. **Stage 1 (extraction) is load-bearing.** Removing it (the `direct_*` variants) collapses
+   the pipeline — `direct_s46` produces 2/100 substantive narratives, `direct_o48` 14/100.
+   The structured timeline is what lets Stage 2 synthesize; one-shot corpus→narrative refuses
+   almost everything.
+2. **The index-citation guarantee is model-dependent.** R7 (ungrounded citation) stays at 0 for
+   every strong two-stage configuration, but every variant with a **Haiku or Sonnet-4.5** stage
+   shows R7=2 — weaker models do not reliably follow the cite-by-index instruction and emit raw
+   PMIDs that can fabricate. The structural guarantee holds *when the model obeys the contract*.
+3. **Newer Opus is more conservative.** Opus 4.5 annotates 97/100 (2 refusals); Opus 4.8 annotates
+   77/100 (22 refusals, R5 recall-miss = 10). Whether 4.8's restraint is *honest* (the corpus
+   genuinely lacks mechanism) or *over-cautious* is exactly what the Tier-2 faithfulness/pairwise
+   judges adjudicate — Tier-1 cannot.
+
+**Tier-2 plan:** the deterministic layer already rules out the dominated configurations (directs;
+the R7-fabricating weak-model stages) for $0. Only the **finalists** — the Opus-generation curve
+(`s46_o45/o46/o47/o48`) + OO (`o48_o48`) — go to Prometheus, judged on the **76-gene common
+pass-set** (substantive in all five), blind + position-swapped, vs UniProt. Source:
+`scripts/run_ablation.py --sweep` → `scripts/compare_ablation.py` (`results/ablation/comparison.csv`).
+
+---
+
 ## Changes not requested
 
 Five engineering changes were not explicitly requested by either reviewer but emerged

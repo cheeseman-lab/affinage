@@ -359,6 +359,77 @@ def render_activities(top_rows: list[tuple[str, int]], out: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# fig3 — model & architecture ablation (reads results/ablation/comparison.csv)
+# ---------------------------------------------------------------------------
+
+ABLATION_CSV = REPO / "results" / "ablation" / "comparison.csv"
+
+_MODEL_NAME = {"s45": "Son4.5", "s46": "Son4.6", "h45": "Hai4.5",
+               "o45": "Opus4.5", "o46": "Opus4.6", "o47": "Opus4.7", "o48": "Opus4.8"}
+
+
+def load_ablation(path: Path) -> dict[str, dict]:
+    """{variant: row} from comparison.csv, deduped (first occurrence per variant)."""
+    out: dict[str, dict] = {}
+    with path.open() as fh:
+        for r in csv.DictReader(fh):
+            out.setdefault(r["variant"], r)
+    return out
+
+
+def render_ablation(csv_path: Path, out: Path) -> None:
+    """Two panels: (A) substantive-narrative rate by configuration — the Stage-1
+    load-bearing result (directs collapse); (B) the Stage-2 Opus-version sweep
+    (flags + coverage), Stage 1 fixed at Sonnet 4.6.
+
+    Deterministic Tier-1 metrics only; the Prometheus quality panel (faithfulness /
+    pairwise vs UniProt) is added once the GPU eval completes."""
+    data = load_ablation(csv_path)
+    fig, (axA, axB) = plt.subplots(1, 2, figsize=(12, 4.6))
+
+    # ----- Panel A: substantive / 100 by configuration (two-stage vs direct)
+    order = ["s46_o45", "s46_o46", "s46_o47", "s46_o48", "s46_s46", "o48_o48",
+             "o48_s46", "s45_o48", "h45_o48", "s46_h45", "direct_o48", "direct_s46"]
+    order = [v for v in order if v in data]
+    subst = [int(data[v]["substantive"]) for v in order]
+    colors = ["#bdbdbd" if v.startswith("direct_") else "#3b6fb0" for v in order]
+    y = np.arange(len(order))[::-1]
+    axA.barh(y, subst, color=colors)
+    axA.set_yticks(y)
+    axA.set_yticklabels(order, fontsize=8)
+    axA.set_xlabel("Substantive narratives / 100")
+    axA.set_xlim(0, 100)
+    axA.set_title("A. Stage 1 is load-bearing (direct = grey)", loc="left", fontweight="bold")
+    for yi, s in zip(y, subst):
+        axA.text(s + 1, yi, str(s), va="center", fontsize=7)
+
+    # ----- Panel B: Stage-2 Opus-version sweep (Stage 1 = Sonnet 4.6)
+    curve = [("o45", "s46_o45"), ("o46", "s46_o46"), ("o47", "s46_o47"), ("o48", "s46_o48")]
+    curve = [(m, v) for m, v in curve if v in data]
+    xlab = [_MODEL_NAME[m] for m, _ in curve]
+    x = np.arange(len(curve))
+    flags = [int(data[v]["flagged"]) for _, v in curve]
+    cov = [float(data[v]["median_coverage"]) * 100
+           if data[v]["median_coverage"] not in ("", "None") else np.nan
+           for _, v in curve]
+    axB.plot(x, flags, "o-", color="#c0392b", label="audit flags")
+    axB.set_xticks(x)
+    axB.set_xticklabels(xlab)
+    axB.set_ylabel("audit flags / 100", color="#c0392b")
+    axB.set_title("B. Stage-2 Opus sweep (Stage 1 = Sonnet 4.6)", loc="left", fontweight="bold")
+    axB2 = axB.twinx()
+    axB2.spines["right"].set_visible(True)
+    axB2.plot(x, cov, "s--", color="#2e7d32", label="coverage ratio")
+    axB2.set_ylabel("median coverage ratio (%)", color="#2e7d32")
+    axB2.set_ylim(0, 100)
+
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}  (deterministic Tier-1; quality panel pending GPU)")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -370,13 +441,13 @@ def main() -> None:
     ap.add_argument(
         "--only",
         nargs="+",
-        choices=["fig1", "fig2", "figS1", "figS2"],
+        choices=["fig1", "fig2", "fig3", "figS1", "figS2"],
         default=None,
-        help="fig1=length, fig2=concordance, figS1=recency, figS2=activities.",
+        help="fig1=length, fig2=concordance, fig3=ablation, figS1=recency, figS2=activities.",
     )
     args = ap.parse_args()
 
-    targets = set(args.only or ["fig1", "fig2", "figS1", "figS2"])
+    targets = set(args.only or ["fig1", "fig2", "fig3", "figS1", "figS2"])
 
     lengths_csv = args.data_dir / "gene_lengths.csv"
     years_csv = args.data_dir / "discovery_years.csv"
@@ -402,6 +473,10 @@ def main() -> None:
                 print(f"  {r:>6s} × {c:>10s}: {counts.get((r, c), 0):,}")
         print(f"  total: {sum(counts.values()):,}")
         render_concordance(counts, args.out_dir / "fig2_concordance.png")
+    if "fig3" in targets:
+        if not ABLATION_CSV.exists():
+            sys.exit(f"Missing {ABLATION_CSV}. Run `python scripts/compare_ablation.py` first.")
+        render_ablation(ABLATION_CSV, args.out_dir / "fig3_ablation.png")
     if "figS1" in targets:
         if not years_csv.exists():
             sys.exit(f"Missing {years_csv}. Run `python scripts/export_fig_data.py` first.")
