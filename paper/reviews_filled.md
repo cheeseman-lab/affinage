@@ -845,10 +845,22 @@ citation), median coverage ratio, API cost:
    every strong two-stage configuration, but every variant with a **Haiku or Sonnet-4.5** stage
    shows R7=2 — weaker models do not reliably follow the cite-by-index instruction and emit raw
    PMIDs that can fabricate. The structural guarantee holds *when the model obeys the contract*.
-3. **Newer Opus is more conservative.** Opus 4.5 annotates 97/100 (2 refusals); Opus 4.8 annotates
-   77/100 (22 refusals, R5 recall-miss = 10). Whether 4.8's restraint is *honest* (the corpus
-   genuinely lacks mechanism) or *over-cautious* is exactly what the Tier-2 faithfulness/pairwise
-   judges adjudicate — Tier-1 cannot.
+3. **Evidence-grounded refusal is a model-capability axis that switches on at Opus 4.6.** The raw
+   gap — Opus 4.5 annotates 97/100, Opus 4.6–4.8 only 77/100 — was decomposed with a controlled
+   test (no GPU): the 20 genes 4.5 annotated but 4.8 refused were re-synthesized through all four
+   Opus models on the **identical Stage-1 timeline** (eliminating Stage-1 stochasticity). The gap
+   persisted exactly — **4.5 wrote on 19/20, 4.6/4.7/4.8 on 1/20** — so it is a genuine model
+   difference, not run-to-run variance. The single gene all four wrote (CAT) is the one where
+   Stage 1 had actually extracted a discovery; all models correctly synthesize from real evidence.
+   The *nature* of the difference is mild and specific: on an **empty** timeline, Opus 4.5 emits a
+   gene-family-identity line derived from the symbol plus a gap clause ("KRTAP19-1 encodes a
+   keratin-associated protein… remains uncharacterized") — citing **no PMIDs** (index-citation has
+   nothing to resolve, so it is not fabricating citations); Opus 4.6 onward emit the bare refusal
+   sentinel. So 4.5 mildly violates the EVIDENCE-ONLY contract by injecting symbol-level prior
+   knowledge, while 4.6–4.8 honor it. This is a Tier-1 (deterministic) finding — it supports the
+   choice of Opus 4.8 and shows the refusal discipline the whole pipeline relies on is itself
+   model-dependent. (Source: the controlled empty-timeline / fixed-timeline sweep,
+   `scripts/run_ablation.py` variant DBs.)
 
 **Tier-2 plan:** the deterministic layer already rules out the dominated configurations (directs;
 the R7-fabricating weak-model stages) for $0. Only the **finalists** — the Opus-generation curve
