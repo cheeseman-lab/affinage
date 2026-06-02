@@ -674,6 +674,14 @@ to **$5 / $25 per MTok** (3× cheaper than the 4.6/4.7 book): **100/100 genes ok
 pass (9 commits) on both the audit rules and the pipeline. All findings below are on
 the same 100-gene cohort.
 
+**Cohort construction** (full per-gene list in supplementary `paper/cohort_100_genes.md`):
+a deterministic stress-test set (`scripts/build_cohort.py`, seed=0) of ~50 prior-failure
+genes drawn by audit-subtype quota (recall_miss ×15, alt_product ×10, alias_collision ×12,
+paralog ×5) plus over-refusal probes, and ~50 clean controls stratified by corpus size.
+It is **failure-enriched by design** — chosen to exercise V0's known failure modes — so its
+refusal/flag rates are deliberately pessimistic and **not genome-representative**; the genome
+run yields the true population rates.
+
 ### The silent-failure discovery (the most important finding)
 
 The raw run produced 32 narratives that looked like "refusals." Classifying them by
