@@ -16,31 +16,44 @@ def _fixture_db(path: Path):
         """
     )
     for i in range(40):
-        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"RM{i}", "T", "v", "recall_miss", "b", "R5", "x"))
+        con.execute(
+            "INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+            (f"RM{i}", "T", "v", "recall_miss", "b", "R5", "x"),
+        )
     for i in range(20):
-        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"AP{i}", "T", "v", "alt_product", "b", "R4", "x"))
+        con.execute(
+            "INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+            (f"AP{i}", "T", "v", "alt_product", "b", "R4", "x"),
+        )
     # alias_collision and paralog quota rows
     for i in range(12):
-        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"AC{i}", "T", "v", "alias_collision", "b", "R1", "x"))
+        con.execute(
+            "INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+            (f"AC{i}", "T", "v", "alias_collision", "b", "R1", "x"),
+        )
     for i in range(5):
-        con.execute("INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
-                    (f"PL{i}", "T", "v", "paralog", "b", "R3", "x"))
+        con.execute(
+            "INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
+            (f"PL{i}", "T", "v", "paralog", "b", "R3", "x"),
+        )
     # over_refusal probes: 6 with rich corpus (eligible), 1 with thin corpus (excluded)
     for i in range(6):
         g = f"REF{i}"
-        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
-                    (g, "Insufficient on-target evidence."))
+        con.execute(
+            "INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
+            (g, "Insufficient on-target evidence."),
+        )
         con.execute("INSERT INTO gene_round2 VALUES (?,?)", (g, 25))
-    con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
-                ("REFTHIN", "Insufficient evidence."))
+    con.execute(
+        "INSERT INTO gene_mechanistic_narrative VALUES (?,?)", ("REFTHIN", "Insufficient evidence.")
+    )
     con.execute("INSERT INTO gene_round2 VALUES (?,?)", ("REFTHIN", 5))
     for i in range(200):
         g = f"CLEAN{i}"
-        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
-                    (g, "TP53 phosphorylates X [PMID:1]."))
+        con.execute(
+            "INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
+            (g, "TP53 phosphorylates X [PMID:1]."),
+        )
         for j in range(i % 30):  # vary corpus size
             con.execute("INSERT INTO gene_corpus_paper VALUES (?,?)", (g, str(j)))
     con.commit()
@@ -52,9 +65,9 @@ def test_cohort_is_100_balanced_unique(tmp_path):
     _fixture_db(db)
     cohort, strata = bc.build_cohort(db, seed=0)
     assert len(cohort) == 100
-    assert len(set(cohort)) == 100                       # unique
+    assert len(set(cohort)) == 100  # unique
     failures = [g for g in cohort if g.startswith(("RM", "AP", "AC", "PL", "REF", "ATR"))]
-    assert 45 <= len(failures) <= 55                      # ~50/50
+    assert 45 <= len(failures) <= 55  # ~50/50
 
 
 def test_over_refusal_gate(tmp_path):

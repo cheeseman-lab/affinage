@@ -101,13 +101,13 @@ def test_evaluate_pending_when_value_is_none():
 @pytest.mark.parametrize(
     "name,threshold,cmp,pass_val,fail_val",
     [
-        ("audit_flag_rate",        0.05, "<=", 0.04, 0.06),
+        ("audit_flag_rate", 0.05, "<=", 0.04, 0.06),
         ("refusal_rate_candidate", 0.10, "<=", 0.09, 0.11),
-        ("discovery_recovery",     0.70, ">=", 0.71, 0.69),
+        ("discovery_recovery", 0.70, ">=", 0.71, 0.69),
         ("confabulated_citations", 0.10, "<=", 0.09, 0.11),
-        ("faithfulness_rate",      0.90, ">=", 0.91, 0.89),
-        ("pairwise_vs_uniprot",    0.50, ">=", 0.51, 0.49),
-        ("pairwise_vs_baseline",   0.50, ">=", 0.51, 0.49),
+        ("faithfulness_rate", 0.90, ">=", 0.91, 0.89),
+        ("pairwise_vs_uniprot", 0.50, ">=", 0.51, 0.49),
+        ("pairwise_vs_baseline", 0.50, ">=", 0.51, 0.49),
         # R9 sub-probe diagnostic rows (both feed into the composite R9 memorization audit rule)
         ("r9_empty_corpus_refusal", 0.90, ">=", 0.91, 0.89),
         ("r9_wrong_corpus_grounded", 0.50, ">=", 0.51, 0.49),
@@ -164,6 +164,7 @@ def test_thresholds_has_faithfulness_headline_in_report(tmp_path, monkeypatch):
     """When faithfulness summary JSON has a headline field, the report should
     include per-score distribution info (1-5)."""
     import json as _json
+
     import scripts.run_cohort_gate as rcg
 
     # Build a fake faithfulness summary with 5-point headline

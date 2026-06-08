@@ -67,12 +67,79 @@ def test_prep_dir_default_is_module_constant():
     assert args.prep_dir == PREP_DIR
 
 
-def test_iter_judgeable_empty_cohort_returns_empty(tmp_path):
-    """_iter_judgeable on an empty cohort returns four empty/zero structures."""
+class _GoldMockJudge:
+    """Scores 5 iff the reference contains 'GOLD', else 2 (flagged)."""
+
+    def absolute_grade(self, instructions, responses, rubric, reference_answers):
+        return (
+            ["fb"] * len(reference_answers),
+            [5 if "GOLD" in r else 2 for r in reference_answers],
+        )
+
+
+def _patch_single_claim(monkeypatch, rfe, cited):
+    """Patch rfe so the cohort yields exactly one judgeable claim with `cited`
+    individual abstracts and a pass-1 joined reference that lacks 'GOLD'.
+    Uses monkeypatch so the module globals are restored after the test."""
+    monkeypatch.setattr(rfe, "load_cohort", lambda db, limit, seed: [("TESTGENE", "x")])
+    monkeypatch.setattr(rfe, "_build_score_rubric", lambda: "rubric")
+    monkeypatch.setattr(
+        rfe,
+        "_iter_judgeable",
+        lambda cohort, prep_dir: (
+            ["TESTGENE"],
+            ["claim x"],
+            ["pass1 ref no signal"],
+            [" (a.k.a. TG)"],
+            [cited],
+            {rfe.UNCITED: 0, rfe.ABSTRACT_MISSING: 0, rfe.CONFABULATED: 0, rfe.GAP_STATEMENT: 0},
+        ),
+    )
+
+
+def test_two_pass_rescues_flagged_multicited_claim(tmp_path, monkeypatch):
+    """A flagged claim whose support lives in a later citation is upgraded."""
     import scripts.run_faithfulness_eval as rfe
 
-    g_list, claims, abstracts_ref, det = rfe._iter_judgeable([], tmp_path)
+    _patch_single_claim(monkeypatch, rfe, ["abstractA no signal", "abstractB GOLD here"])
+    s = rfe.run_faithfulness(
+        _GoldMockJudge(), tmp_path / "d", tmp_path, tmp_path / "out", two_pass=True
+    )
+    assert s["counts"]["supported"] == 1
+    assert s["rescued_by_per_citation"] == 1
+
+
+def test_two_pass_disabled_keeps_flag(tmp_path, monkeypatch):
+    import scripts.run_faithfulness_eval as rfe
+
+    _patch_single_claim(monkeypatch, rfe, ["abstractA no signal", "abstractB GOLD here"])
+    s = rfe.run_faithfulness(
+        _GoldMockJudge(), tmp_path / "d", tmp_path, tmp_path / "out", two_pass=False
+    )
+    assert s["counts"]["unsupported"] == 1
+    assert s["rescued_by_per_citation"] == 0
+
+
+def test_two_pass_leaves_genuine_defect_flagged(tmp_path, monkeypatch):
+    """If no single citation supports the claim, it stays flagged (real error)."""
+    import scripts.run_faithfulness_eval as rfe
+
+    _patch_single_claim(monkeypatch, rfe, ["wrong-gene abstractA", "wrong-gene abstractB"])
+    s = rfe.run_faithfulness(
+        _GoldMockJudge(), tmp_path / "d", tmp_path, tmp_path / "out", two_pass=True
+    )
+    assert s["counts"]["unsupported"] == 1
+    assert s["rescued_by_per_citation"] == 0
+
+
+def test_iter_judgeable_empty_cohort_returns_empty(tmp_path):
+    """_iter_judgeable on an empty cohort returns empty/zero structures."""
+    import scripts.run_faithfulness_eval as rfe
+
+    g_list, claims, abstracts_ref, alias_list, cited_list, det = rfe._iter_judgeable([], tmp_path)
     assert g_list == []
     assert claims == []
     assert abstracts_ref == []
+    assert alias_list == []
+    assert cited_list == []
     assert all(v == 0 for v in det.values())

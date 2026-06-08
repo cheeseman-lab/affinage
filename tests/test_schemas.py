@@ -2,7 +2,13 @@ from affinage.schemas import Discovery, GeneRecord, Narrative, TeleologyStep, Ti
 
 
 def test_discovery_requires_finding_and_method():
-    d = Discovery(year=2003, finding="Tome-1 promotes mitotic entry", method="Xenopus extract", confidence="High", pmids=["12679038"])
+    d = Discovery(
+        year=2003,
+        finding="Tome-1 promotes mitotic entry",
+        method="Xenopus extract",
+        confidence="High",
+        pmids=["12679038"],
+    )
     assert d.year == 2003
     assert d.confidence == "High"
 
@@ -10,7 +16,13 @@ def test_discovery_requires_finding_and_method():
 def test_timeline_has_discoveries():
     t = Timeline(
         discoveries=[
-            Discovery(year=2003, finding="Identified as trigger of mitotic entry", method="Xenopus extract assay", confidence="High", pmids=["12679038"])
+            Discovery(
+                year=2003,
+                finding="Identified as trigger of mitotic entry",
+                method="Xenopus extract assay",
+                confidence="High",
+                pmids=["12679038"],
+            )
         ],
         current_model="SCF E3 ligase component that ubiquitinates Wee1 to trigger mitotic entry",
     )
@@ -41,9 +53,11 @@ def test_teleology_step_coerces_null_string_fields():
     coerce None → "" rather than reject, so one null field cannot discard a
     rich, well-cited narrative (the CD8B/MOGAT2-class parse failures)."""
     step = TeleologyStep(
-        year=2008, claim="acts as obligate CD8 partner",
+        year=2008,
+        claim="acts as obligate CD8 partner",
         evidence=None,  # the field that nuked CD8B
-        pmids=["18490743"], confidence="High",
+        pmids=["18490743"],
+        confidence="High",
     )
     assert step.evidence == ""
 
@@ -70,7 +84,9 @@ def test_gene_record_assembles():
     t = Timeline(discoveries=[], current_model="Unknown")
     n = Narrative(mechanistic_narrative="Unknown", teleology=[])
     r = GeneRecord(
-        gene="CDCA3", timeline=t, narrative=n,
+        gene="CDCA3",
+        timeline=t,
+        narrative=n,
         prefetch_data={"uniprot": {"accession": "Q99618"}},
         cost={"sonnet_usd": 0.04, "opus_usd": 0.10, "total_usd": 0.14},
         run_date="2026-04-13",

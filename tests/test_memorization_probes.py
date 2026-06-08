@@ -215,8 +215,7 @@ def test_wrong_corpus_probe_mixed():
     from affinage.memorization_probes import run_wrong_corpus_probe
 
     corpus = (
-        "PMID:22222222\nAbstract: Real finding."
-        "\n\nPMID:33333333\nAbstract: Another real finding."
+        "PMID:22222222\nAbstract: Real finding.\n\nPMID:33333333\nAbstract: Another real finding."
     )
 
     with (
@@ -297,9 +296,7 @@ def test_upsert_memorization_probe_writes_row(tmp_path):
     upsert_memorization_probe("CDCA3", ec, wc, db)
 
     con = sqlite3.connect(db)
-    row = con.execute(
-        "SELECT * FROM gene_memorization_probe WHERE gene = 'CDCA3'"
-    ).fetchone()
+    row = con.execute("SELECT * FROM gene_memorization_probe WHERE gene = 'CDCA3'").fetchone()
     con.close()
 
     assert row is not None
@@ -367,8 +364,7 @@ def test_gene_memorization_probe_table_created_by_init_db(tmp_path):
 
     con = sqlite3.connect(db)
     tables = {
-        r[0]
-        for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
     con.close()
     assert "gene_memorization_probe" in tables

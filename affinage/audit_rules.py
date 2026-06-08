@@ -16,11 +16,15 @@ in `results/.g2p_pmids/`.
 
 Rules:
 
-  R1 — alias collision in narrative
-       Gene G has an HGNC alias A that is itself a current HGNC symbol,
-       AND A appears as a referenced symbol in G's `narrative_text` text.
-       Indicates the retrieval layer failed to suppress the alias's
-       literature.
+  R1 — wrong-gene contamination (IDENTITY). Two arms:
+       (a) corpus_ungrounded — G's retrieved corpus names G (by canonical
+           symbol or an UNAMBIGUOUS alias) in < R1_GROUNDING_THRESHOLD of its
+           abstracts (corpus has >= R1_MIN_ABSTRACTS). Catches ambiguous-alias /
+           paralog floods (SLC16A4's corpus is 100 MCT4 papers) that carry the
+           correct symbol but the wrong gene's content — invisible to every
+           narrative-only rule and to the LLM judge.
+       (b) alias_collision — an HGNC alias A of G that is itself a current HGNC
+           symbol for another gene dominates G's `narrative_text` by >= 3x.
 
   R2 — cross-species homonym
        The opening sentences of `narrative_text` frame the protein in a
@@ -222,16 +226,16 @@ class Flag:
 
 
 _TIER_FOR_RULE = {
-    "R1":  ("IDENTITY",  "Identity concern"),
-    "R2":  ("IDENTITY",  "Identity concern"),
-    "R3":  ("IDENTITY",  "Identity concern"),
-    "R4":  ("IDENTITY",  "Identity concern"),
-    "R5":  ("GROUNDING", "Evidence-grounding concern"),
-    "R6":  ("GROUNDING", "Evidence-grounding concern"),
-    "R7":  ("GROUNDING", "Evidence-grounding concern"),
-    "R8":  ("GROUNDING", "Evidence-grounding concern"),
-    "R9":  ("BEHAVIOR",  "Model-behavior concern"),
-    "R10": ("BEHAVIOR",  "Model-behavior concern"),
+    "R1": ("IDENTITY", "Identity concern"),
+    "R2": ("IDENTITY", "Identity concern"),
+    "R3": ("IDENTITY", "Identity concern"),
+    "R4": ("IDENTITY", "Identity concern"),
+    "R5": ("GROUNDING", "Evidence-grounding concern"),
+    "R6": ("GROUNDING", "Evidence-grounding concern"),
+    "R7": ("GROUNDING", "Evidence-grounding concern"),
+    "R8": ("GROUNDING", "Evidence-grounding concern"),
+    "R9": ("BEHAVIOR", "Model-behavior concern"),
+    "R10": ("BEHAVIOR", "Model-behavior concern"),
 }
 
 
@@ -264,22 +268,75 @@ def _symbol_density(symbol: str, text: str) -> int:
     return len(re.findall(rf"\b{re.escape(symbol.upper())}\b", text.upper()))
 
 
+# R1 corpus-grounding arm thresholds (kept here so they appear in code review and
+# the paper). A gene whose retrieved corpus rarely names it (by an *unambiguous*
+# identifier) is almost certainly reading another gene's literature.
+R1_GROUNDING_THRESHOLD = 0.25  # flag if named in < 25% of its own corpus abstracts
+R1_MIN_ABSTRACTS = 20  # ... and the corpus has at least this many abstracts
+
+
+def _r1_corpus_grounding(
+    gene: str,
+    aliases: Iterable[str],
+    corpus: Optional[str],
+    alias_owners: Optional[dict],
+) -> Optional[Flag]:
+    """Corpus-side identity check: the gene is named in too small a fraction of
+    its own retrieved corpus. Catches the paralog/ambiguous-alias contamination
+    that the narrative-side arm (and the LLM judge) miss — e.g. SLC16A4's corpus
+    is 100 MCT4 papers naming SLC16A4 in ~0% of abstracts. Self-mention is counted
+    against the gene symbol plus only its *unambiguous* aliases (an ambiguous
+    alias like MCT4 would otherwise count its own contamination as grounding)."""
+    if not corpus or alias_owners is None:
+        return None
+    from .alias_filter import unambiguous_aliases
+    from .eval_faithfulness import parse_corpus_abstracts
+
+    abstracts = parse_corpus_abstracts(corpus)
+    n = len(abstracts)
+    if n < R1_MIN_ABSTRACTS:
+        return None
+    # Strip a "_N" duplicate-row suffix (C4A_2 → C4A): such a symbol denotes the
+    # same gene, and the literature uses the bare symbol.
+    base = _DUP_SUFFIX_RE.sub("", gene)
+    ids = [base] + unambiguous_aliases(base, list(aliases), alias_owners)
+    pat = re.compile(r"\b(" + "|".join(re.escape(i) for i in ids if i) + r")\b", re.I)
+    hit = sum(1 for t in abstracts.values() if pat.search(t))
+    rate = hit / n
+    if rate < R1_GROUNDING_THRESHOLD:
+        return Flag(
+            rule="R1",
+            subtype="corpus_ungrounded",
+            detail=f"gene named in {hit}/{n} ({rate:.0%}) of its own corpus abstracts "
+            f"(< {R1_GROUNDING_THRESHOLD:.0%}) — corpus likely a paralog/alias collision",
+        )
+    return None
+
+
 def r1_alias_collision(
     gene: str,
     narrative_text: str,
     aliases: Iterable[str],
     universe: set[str],
+    corpus: Optional[str] = None,
+    alias_owners: Optional[dict] = None,
+    corpus_aliases: Optional[Iterable[str]] = None,
 ) -> Optional[Flag]:
-    """Symbol's alias is itself a canonical HGNC entry for *another*
-    gene, the alias appears in the narrative, AND the alias dominates
-    the gene's own symbol mention count by at least 3x.
+    """IDENTITY: the gene's corpus or narrative is dominated by a *different*
+    gene. Two arms, in order of strength:
 
-    We do *not* fire on aliases that are themselves on the gene's HGNC
-    alias list (e.g. MOGAT2's alias MGAT2; OXSR1's alias OSR1) because
-    those are legitimate alternative names used in the literature.
-    Only aliases that map to a *different* canonical HGNC entry are a
-    collision risk.
+    1. ``corpus_ungrounded`` — the retrieved corpus rarely names the gene
+       (corpus-side; catches ambiguous-alias/paralog floods like SLC16A4→MCT4
+       that have the correct symbol but the wrong gene's content).
+    2. ``alias_collision`` — an alias that is itself a canonical HGNC entry for
+       another gene dominates the *narrative* by ≥3x (narrative-side; legacy).
+       Aliases that are merely same-gene synonyms (MOGAT2's MGAT2) do not fire.
     """
+    grounding = _r1_corpus_grounding(
+        gene, corpus_aliases if corpus_aliases is not None else aliases, corpus, alias_owners
+    )
+    if grounding is not None:
+        return grounding
     gene_u = gene.upper()
     own_density = _symbol_density(gene, narrative_text)
     for alias in aliases:
@@ -484,8 +541,9 @@ def r8_uncited_synthesis(
 
     Subtype: `"uncited_synthesis"`. Tier: `GROUNDING`.
     """
-    sentences = [s.strip() for s in re.split(r"(?<=[.])\s+(?=[A-Z(])", narrative_text.strip())
-                 if s.strip()]
+    sentences = [
+        s.strip() for s in re.split(r"(?<=[.])\s+(?=[A-Z(])", narrative_text.strip()) if s.strip()
+    ]
     # Exempt gap statements (prompt-sanctioned coverage assertions) from scoring.
     scored = [s for s in sentences if not _GAP_RE.search(s)]
     # Conditional opener exemption: an uncited opening sentence is a faithful
@@ -496,8 +554,7 @@ def r8_uncited_synthesis(
     # cite the opener (Tweak E) — this only refines detection.
     if sentences and not _GAP_RE.search(sentences[0]) and not _CITE_MARKER_RE.search(sentences[0]):
         cited_body = sum(
-            1 for s in sentences[1:]
-            if _CITE_MARKER_RE.search(s) and not _GAP_RE.search(s)
+            1 for s in sentences[1:] if _CITE_MARKER_RE.search(s) and not _GAP_RE.search(s)
         )
         if cited_body >= 2 and scored and scored[0] == sentences[0]:
             scored = scored[1:]
@@ -575,8 +632,11 @@ def r10_generation_failure(
     silent there. All stop_reasons None + a substantive narrative → silent.
     """
     if stage1_stop_reason == "refusal" or stage2_stop_reason == "refusal":
-        fired = [s for s, r in (("stage1", stage1_stop_reason), ("stage2", stage2_stop_reason))
-                 if r == "refusal"]
+        fired = [
+            s
+            for s, r in (("stage1", stage1_stop_reason), ("stage2", stage2_stop_reason))
+            if r == "refusal"
+        ]
         return Flag(
             rule="R10",
             subtype="model_safety_refusal",

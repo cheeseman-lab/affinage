@@ -37,9 +37,7 @@ def _tables_in_db(db_path: Path) -> set[str]:
     import sqlite3
 
     with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        ).fetchall()
+        rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     return {r[0] for r in rows}
 
 
@@ -134,9 +132,7 @@ def test_upsert_record_populates_gene_mechanistic_narrative_on_fresh_db(
         )
 
         # discovery_pmid must contain the PMIDs from the timeline discovery
-        pmid_rows = conn.execute(
-            "SELECT pmid FROM discovery_pmid WHERE gene = 'TP53'"
-        ).fetchall()
+        pmid_rows = conn.execute("SELECT pmid FROM discovery_pmid WHERE gene = 'TP53'").fetchall()
         pmids = {r[0] for r in pmid_rows}
         assert "123456" in pmids, f"PMID 123456 missing from discovery_pmid; got {pmids}"
         assert "789012" in pmids, f"PMID 789012 missing from discovery_pmid; got {pmids}"

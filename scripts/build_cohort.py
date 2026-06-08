@@ -24,8 +24,9 @@ def _ro(db: Path) -> sqlite3.Connection:
 
 
 def _subtype(con, subtype: str) -> list[str]:
-    return [r[0] for r in con.execute(
-        "SELECT gene FROM gene_audit_flag WHERE subtype=?", (subtype,))]
+    return [
+        r[0] for r in con.execute("SELECT gene FROM gene_audit_flag WHERE subtype=?", (subtype,))
+    ]
 
 
 def _over_refusal(con) -> list[str]:
@@ -40,12 +41,17 @@ def _over_refusal(con) -> list[str]:
 
 def _clean_controls(con, n: int, rng: random.Random) -> list[str]:
     flagged = {r[0] for r in con.execute("SELECT gene FROM gene_audit_flag")}
-    sizes = dict(con.execute(
-        "SELECT gene, COUNT(*) FROM gene_corpus_paper GROUP BY gene").fetchall())
-    clean = [r[0] for r in con.execute(
-        """SELECT gene FROM gene_mechanistic_narrative
-           WHERE mechanistic_narrative NOT LIKE '%nsufficient%'""")
-        if r[0] not in flagged]
+    sizes = dict(
+        con.execute("SELECT gene, COUNT(*) FROM gene_corpus_paper GROUP BY gene").fetchall()
+    )
+    clean = [
+        r[0]
+        for r in con.execute(
+            """SELECT gene FROM gene_mechanistic_narrative
+           WHERE mechanistic_narrative NOT LIKE '%nsufficient%'"""
+        )
+        if r[0] not in flagged
+    ]
     bins = {"sparse": [], "moderate": [], "rich": []}
     for g in clean:
         s = sizes.get(g, 0)
@@ -56,7 +62,7 @@ def _clean_controls(con, n: int, rng: random.Random) -> list[str]:
         rng.shuffle(genes)
         out += genes[:per]
     rng.shuffle(clean)
-    for g in clean:                      # top up if a bin was thin
+    for g in clean:  # top up if a bin was thin
         if len(out) >= n:
             break
         if g not in out:

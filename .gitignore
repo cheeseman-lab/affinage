@@ -22,10 +22,10 @@ docs/paperclip.md
 # Figure data cache (derived from results/affinage.db via scripts/export_fig_data.py)
 paper/.figdata/
 
-# LaTeX build artifacts
-paper/icml2026/affinage.aux
-paper/icml2026/affinage.bbl
-paper/icml2026/affinage.blg
-paper/icml2026/affinage.out
-paper/icml2026/affinage.pdf
-paper/icml2026/affinage.docx
+# LaTeX build artifacts (keep only the .tex source under version control)
+paper/icml2026/*.aux
+paper/icml2026/*.bbl
+paper/icml2026/*.blg
+paper/icml2026/*.out
+paper/icml2026/*.pdf
+paper/icml2026/*.docx

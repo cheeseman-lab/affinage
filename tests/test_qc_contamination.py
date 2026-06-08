@@ -8,9 +8,7 @@ def test_disjoint_corpus_flags_contamination():
 
 
 def test_overlapping_corpus_is_clean():
-    sig = contamination_signal(
-        corpus_pmids={"a", "b", "x"}, g2p_pmids={"a", "b", "c", "d", "e"}
-    )
+    sig = contamination_signal(corpus_pmids={"a", "b", "x"}, g2p_pmids={"a", "b", "c", "d", "e"})
     assert sig["g2p_overlap"] > 0.05
     assert sig["disjoint"] is False
 

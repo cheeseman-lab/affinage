@@ -74,10 +74,18 @@ def test_specificity_rank_catalog_title_sinks_low_fanout_paper():
     # demoted to tier 1, below a genuinely gene-specific low-fanout paper —
     # exercises the _CATALOG_TITLE_RE path independent of fan-out.
     papers = [
-        {"pmid": "cat", "title": "An atlas of GENE-family interactions",
-         "citation_count": 900, "is_preprint": False},
-        {"pmid": "spec", "title": "GENE binds substrate X via its kinase domain",
-         "citation_count": 20, "is_preprint": False},
+        {
+            "pmid": "cat",
+            "title": "An atlas of GENE-family interactions",
+            "citation_count": 900,
+            "is_preprint": False,
+        },
+        {
+            "pmid": "spec",
+            "title": "GENE binds substrate X via its kinase domain",
+            "citation_count": 20,
+            "is_preprint": False,
+        },
     ]
     fanout = {"cat": 2, "spec": 2}  # both tier-0 by fan-out; only the title differs
     order = [p["pmid"] for p in specificity_rank(papers, fanout)]
@@ -86,20 +94,31 @@ def test_specificity_rank_catalog_title_sinks_low_fanout_paper():
 
 def test_specificity_rank_demotes_high_fanout_and_catalog_titles():
     papers = [
-        {"pmid": "hi", "title": "A proteome-scale map of the human interactome",
-         "citation_count": 1000, "is_preprint": False},
-        {"pmid": "spec", "title": "GENE acts on substrate X",
-         "citation_count": 40, "is_preprint": False},
-        {"pmid": "mid", "title": "GENE in a small pathway study",
-         "citation_count": 200, "is_preprint": False},
-        {"pmid": "pre", "title": "GENE preprint finding",
-         "citation_count": 0, "is_preprint": True},
+        {
+            "pmid": "hi",
+            "title": "A proteome-scale map of the human interactome",
+            "citation_count": 1000,
+            "is_preprint": False,
+        },
+        {
+            "pmid": "spec",
+            "title": "GENE acts on substrate X",
+            "citation_count": 40,
+            "is_preprint": False,
+        },
+        {
+            "pmid": "mid",
+            "title": "GENE in a small pathway study",
+            "citation_count": 200,
+            "is_preprint": False,
+        },
+        {"pmid": "pre", "title": "GENE preprint finding", "citation_count": 0, "is_preprint": True},
     ]
     fanout = {"hi": 30, "spec": 2, "mid": 12, "pre": 1}
     ranked = specificity_rank(papers, fanout)
     order = [p["pmid"] for p in ranked]
-    assert order[0] == "spec"          # gene-specific (fanout<=5) peer-reviewed -> first
-    assert order[-1] == "pre"          # preprint -> last
+    assert order[0] == "spec"  # gene-specific (fanout<=5) peer-reviewed -> first
+    assert order[-1] == "pre"  # preprint -> last
     assert order.index("mid") < order.index("hi")  # catalog-title 'hi' demoted below 'mid'
 
 
@@ -108,22 +127,24 @@ def test_catalog_fraction():
     assert catalog_fraction(papers, {"a", "b"}) == 0.5
 
 
-def test_load_precision_inputs_degrades_on_empty_db(tmp_path):
-    from affinage.corpus_filter import load_precision_inputs
+def test_load_precision_inputs_degrades_on_empty_db(tmp_path, monkeypatch):
+    import affinage.corpus_filter as cf
 
+    monkeypatch.setattr(cf, "load_alias_owners", lambda *a, **k: {})  # HGNC absent
     db = tmp_path / "empty.db"
     db.touch()  # valid sqlite file, no tables
-    out = load_precision_inputs(db_path=db, denylist_cache=tmp_path / "nope.json")
+    out = cf.load_precision_inputs(db_path=db, denylist_cache=tmp_path / "nope.json")
     assert out["canonical_universe"] == set()
     assert out["denylist"] == set()
     assert out["fanout"] == {}
 
 
-def test_load_precision_inputs_reads_db_and_cache(tmp_path):
+def test_load_precision_inputs_falls_back_to_db_when_hgnc_absent(tmp_path, monkeypatch):
     import json
 
-    from affinage.corpus_filter import load_precision_inputs
+    import affinage.corpus_filter as cf
 
+    monkeypatch.setattr(cf, "load_alias_owners", lambda *a, **k: {})  # HGNC absent
     db = tmp_path / "c.db"
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE genes (gene TEXT)")
@@ -137,7 +158,19 @@ def test_load_precision_inputs_reads_db_and_cache(tmp_path):
     con.close()
     cache = tmp_path / "deny.json"
     cache.write_text(json.dumps({"pmids": ["cat1", "cat2"]}))
-    out = load_precision_inputs(db_path=db, denylist_cache=cache)
-    assert out["canonical_universe"] == {"BRCA1", "TP53"}
-    assert out["denylist"] == {"cat1", "cat2"}  # from cache
+    out = cf.load_precision_inputs(db_path=db, denylist_cache=cache)
+    assert out["canonical_universe"] == {"BRCA1", "TP53"}  # DB fallback (set)
+    assert out["denylist"] == {"cat1", "cat2"}
     assert out["fanout"] == {"p1": 1}
+
+
+def test_load_precision_inputs_prefers_hgnc_alias_owners(tmp_path, monkeypatch):
+    """When HGNC is present, canonical_universe is the richer alias-owners map."""
+    import affinage.corpus_filter as cf
+
+    fake_owners = {"MCT4": {"SLC16A3", "SLC16A4"}, "SLC16A4": {"SLC16A4"}}
+    monkeypatch.setattr(cf, "load_alias_owners", lambda *a, **k: fake_owners)
+    db = tmp_path / "c.db"
+    db.touch()
+    out = cf.load_precision_inputs(db_path=db, denylist_cache=tmp_path / "nope.json")
+    assert out["canonical_universe"] is fake_owners  # dict map, not the DB set

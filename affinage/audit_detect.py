@@ -70,6 +70,20 @@ def _load_corpus_pmids(gene: str, prep_dir: Path) -> set[str] | None:
         return None
 
 
+def _load_prep_aliases(gene: str, prep_dir: Path) -> list[str]:
+    """Full HGNC alias + previous-symbol list from the prep cache (the complete
+    source R1's corpus-grounding arm needs; the DB's gene_hgnc_alias table is
+    often unpopulated for cohort/variant DBs). Empty list if absent."""
+    f = prep_dir / f"{gene.upper()}.json"
+    if not f.exists():
+        return []
+    try:
+        hg = (json.loads(f.read_text()).get("prefetch_data", {}) or {}).get("hgnc", {}) or {}
+        return list(hg.get("alias_symbol", []) or []) + list(hg.get("prev_symbol", []) or [])
+    except Exception:
+        return []
+
+
 def detect_flags(
     narrative_db: Path,
     context_db: Path | None = None,
@@ -114,6 +128,13 @@ def detect_flags(
             hgnc = {ln.strip().upper() for ln in HGNC_LIST.read_text().splitlines() if ln.strip()}
         else:
             hgnc = annotated
+
+        # Alias-owners collision map (token -> claiming symbols), for R1's
+        # corpus-grounding arm. {} if the HGNC dump is absent → that arm no-ops.
+        from .corpus_filter import load_alias_owners
+        from .eval_faithfulness import load_corpus
+
+        alias_owners = load_alias_owners()
 
         # Aliases per gene (gene-intrinsic) — used for R1/R3.
         # Missing table = graceful degradation (variant DBs lack gene_hgnc_alias).
@@ -192,24 +213,36 @@ def detect_flags(
 
             # R7: corpus PMIDs from prep cache (None if no prep file → silent skip)
             corpus_shown = _load_corpus_pmids(gene, _prep_dir)
+            # R1 corpus-grounding arm: the corpus text the model read (None → skip)
+            # and the FULL prep alias list (the DB alias table is often empty for
+            # cohort/variant DBs, which would otherwise count only the canonical
+            # symbol and false-flag genes known by a protein-name, e.g. SLC25A5→ANT2).
+            corpus_text = load_corpus(gene, prep_dir=_prep_dir)
+            corpus_aliases = _load_prep_aliases(gene, _prep_dir)
             probe_result = probe_by_gene.get(gene)
 
             # R10: stop_reason keys from cost_json. Production batch.py nests under
             # `{"stage1": {...}, "stage2": {...}}` namespaces; sync paths may also
             # store at top level. Check both; None when absent → silent.
             cost_dict = cost_by_gene.get(gene, {})
-            stage1_stop_reason = (
-                (cost_dict.get("stage1") or {}).get("stage1_stop_reason")
-                or cost_dict.get("stage1_stop_reason")
-            )
-            stage2_stop_reason = (
-                (cost_dict.get("stage2") or {}).get("stage2_stop_reason")
-                or cost_dict.get("stage2_stop_reason")
-            )
+            stage1_stop_reason = (cost_dict.get("stage1") or {}).get(
+                "stage1_stop_reason"
+            ) or cost_dict.get("stage1_stop_reason")
+            stage2_stop_reason = (cost_dict.get("stage2") or {}).get(
+                "stage2_stop_reason"
+            ) or cost_dict.get("stage2_stop_reason")
 
             flags: list[audit_rules.Flag] = []
             for f in (
-                audit_rules.r1_alias_collision(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r1_alias_collision(
+                    gene,
+                    text,
+                    aliases_by_gene.get(gene, []),
+                    hgnc,
+                    corpus=corpus_text,
+                    alias_owners=alias_owners,
+                    corpus_aliases=corpus_aliases,
+                ),
                 audit_rules.r2_cross_species(gene, text),
                 audit_rules.r3_paralog_opener(gene, text, aliases_by_gene.get(gene, []), hgnc),
                 audit_rules.r4_alt_product(gene, text),
@@ -219,12 +252,17 @@ def detect_flags(
                 ),
                 audit_rules.r7_confabulated_citations(
                     gene, text, corpus_shown if corpus_shown is not None else set()
-                ) if corpus_shown is not None else None,
+                )
+                if corpus_shown is not None
+                else None,
                 audit_rules.r8_uncited_synthesis(gene, text),
                 audit_rules.r9_memorization_probe(gene, probe_result),
                 audit_rules.r10_generation_failure(
-                    gene, stage1_stop_reason, stage2_stop_reason,
-                    narrative_text=text, n_discoveries=ndisc_by_gene.get(gene, 0),
+                    gene,
+                    stage1_stop_reason,
+                    stage2_stop_reason,
+                    narrative_text=text,
+                    n_discoveries=ndisc_by_gene.get(gene, 0),
                 ),
             ):
                 if f is not None:

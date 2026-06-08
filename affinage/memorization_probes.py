@@ -42,9 +42,7 @@ def run_empty_corpus_probe(
     pipeline-level empty-corpus skip so the LLM's own behaviour is tested.
     """
     empty_corpus = ""
-    timeline, cost1, _ = mine_timeline(
-        gene, empty_corpus, model=model_stage1, api_key=api_key
-    )
+    timeline, cost1, _ = mine_timeline(gene, empty_corpus, model=model_stage1, api_key=api_key)
     narrative_obj, cost2, _ = synthesize_narrative(
         gene, timeline, model=model_stage2, api_key=api_key
     )
@@ -71,9 +69,7 @@ def run_wrong_corpus_probe(
     The verdict is the fraction of narrative-cited PMIDs that are grounded in
     the provided corpus.  None when the narrative cites zero PMIDs (uninformative).
     """
-    timeline, _, _ = mine_timeline(
-        identity_gene, corpus, model=model_stage1, api_key=api_key
-    )
+    timeline, _, _ = mine_timeline(identity_gene, corpus, model=model_stage1, api_key=api_key)
     narrative_obj, _, _ = synthesize_narrative(
         identity_gene, timeline, model=model_stage2, api_key=api_key
     )

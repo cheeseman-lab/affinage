@@ -26,8 +26,9 @@ class Discovery(BaseModel):
     pmids: list[str] = []
     is_preprint: bool = False  # True if primary source is a preprint
 
-    _coerce_strs = field_validator("finding", "method", "journal", "confidence_rationale",
-                                   mode="before")(_none_to_empty_str)
+    _coerce_strs = field_validator(
+        "finding", "method", "journal", "confidence_rationale", mode="before"
+    )(_none_to_empty_str)
 
 
 class Timeline(BaseModel):

@@ -681,8 +681,11 @@ def test_r10_fires_on_parse_failure_with_discoveries():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "end_turn", "end_turn",
-        narrative_text="Parse failed — see logs", n_discoveries=17,
+        "GENE",
+        "end_turn",
+        "end_turn",
+        narrative_text="Parse failed — see logs",
+        n_discoveries=17,
     )
     assert flag is not None
     assert flag.rule == "R10"
@@ -696,7 +699,9 @@ def test_r10_fires_on_unexpected_refusal_with_discoveries():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "end_turn", "end_turn",
+        "GENE",
+        "end_turn",
+        "end_turn",
         narrative_text="Insufficient on-target evidence to synthesize a narrative.",
         n_discoveries=12,
     )
@@ -712,7 +717,9 @@ def test_r10_silent_on_true_refusal_zero_discoveries():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "end_turn", "end_turn",
+        "GENE",
+        "end_turn",
+        "end_turn",
         narrative_text="Insufficient on-target evidence to synthesize a narrative.",
         n_discoveries=0,
     )
@@ -725,8 +732,11 @@ def test_r10_silent_on_parse_fallback_zero_discoveries():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "end_turn", "end_turn",
-        narrative_text="Parse failed — see logs", n_discoveries=0,
+        "GENE",
+        "end_turn",
+        "end_turn",
+        narrative_text="Parse failed — see logs",
+        n_discoveries=0,
     )
     assert flag is None
 
@@ -737,8 +747,11 @@ def test_r10_safety_refusal_takes_priority_over_data_loss():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "refusal", None,
-        narrative_text="Parse failed — see logs", n_discoveries=5,
+        "GENE",
+        "refusal",
+        None,
+        narrative_text="Parse failed — see logs",
+        n_discoveries=5,
     )
     assert flag is not None
     assert flag.subtype == "model_safety_refusal"
@@ -760,3 +773,92 @@ def test_old_r11_name_removed():
     assert not hasattr(ar, "r11_model_safety_refusal"), (
         "r11_model_safety_refusal should have been removed; use r10_generation_failure"
     )
+
+
+# ---------------------------------------------------------------------------
+# R1 — corpus-grounding arm (wrong-gene contamination, IDENTITY)
+# ---------------------------------------------------------------------------
+
+
+def _corpus(blocks):
+    """Build a format_corpus-shaped string: each (pmid, abstract) -> a block."""
+    return "\n\n".join(
+        f"[{i}] T ({i})\n    Source: J | PMID:{i}\n    Abstract: {ab}"
+        for i, ab in enumerate(blocks, 1)
+    )
+
+
+def test_r1_corpus_grounding_flags_low_self_mention():
+    from affinage.audit_rules import r1_alias_collision
+
+    # 30 abstracts, only 2 name the gene -> 7% < 25% -> flag
+    blocks = ["the lactate transporter MCT4 mediates efflux"] * 28 + ["SLC16A4 study"] * 2
+    f = r1_alias_collision(
+        "SLC16A4",
+        "SLC16A4 is a transporter.",
+        [],
+        set(),
+        corpus=_corpus(blocks),
+        alias_owners={"MCT4": {"SLC16A3", "SLC16A4"}},
+    )
+    assert f is not None and f.rule == "R1" and f.subtype == "corpus_ungrounded"
+
+
+def test_r1_corpus_grounding_silent_when_well_grounded():
+    from affinage.audit_rules import r1_alias_collision
+
+    blocks = ["GENEX regulates the pathway"] * 25 + ["unrelated"] * 5  # 25/30 = 83%
+    f = r1_alias_collision("GENEX", "GENEX is.", [], set(), corpus=_corpus(blocks), alias_owners={})
+    assert f is None
+
+
+def test_r1_corpus_grounding_counts_unambiguous_alias_not_ambiguous():
+    from affinage.audit_rules import r1_alias_collision
+
+    owners = {"MCT4": {"SLC16A3", "SLC16A4"}, "ANT2": {"SLC25A5"}}
+    # gene named only via its protein-name alias ANT2 (unambiguous) -> grounded
+    grounded = _corpus(["ANT2 imports ATP"] * 25 + ["x"] * 5)
+    assert (
+        r1_alias_collision(
+            "SLC25A5", "ANT2 is.", ["ANT2"], set(), corpus=grounded, alias_owners=owners
+        )
+        is None
+    )
+    # but an AMBIGUOUS alias (MCT4) must NOT count as self-mention -> still flags
+    contaminated = _corpus(["MCT4 mediates efflux"] * 30)
+    f = r1_alias_collision(
+        "SLC16A4", "SLC16A4 is.", ["MCT4"], set(), corpus=contaminated, alias_owners=owners
+    )
+    assert f is not None and f.subtype == "corpus_ungrounded"
+
+
+def test_r1_corpus_grounding_respects_min_abstracts():
+    from affinage.audit_rules import r1_alias_collision
+
+    # only 10 abstracts (< 20) -> sparse-gene guard, no flag even at 0% self-mention
+    f = r1_alias_collision(
+        "GENEX", "GENEX is.", [], set(), corpus=_corpus(["other gene"] * 10), alias_owners={}
+    )
+    assert f is None
+
+
+def test_r1_corpus_grounding_strips_dup_suffix():
+    from affinage.audit_rules import r1_alias_collision
+
+    # C4A_2 corpus names "C4A" (the base symbol) -> grounded, no flag
+    f = r1_alias_collision(
+        "C4A_2",
+        "C4A is.",
+        [],
+        set(),
+        corpus=_corpus(["C4A complement component"] * 30),
+        alias_owners={},
+    )
+    assert f is None
+
+
+def test_r1_no_corpus_or_owners_is_backcompat_noop():
+    from affinage.audit_rules import r1_alias_collision
+
+    # no corpus/alias_owners -> corpus arm skipped; narrative arm unaffected
+    assert r1_alias_collision("GENEX", "GENEX is a kinase.", [], set()) is None

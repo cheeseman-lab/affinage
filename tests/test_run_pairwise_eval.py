@@ -27,9 +27,7 @@ def _make_candidate_db(tmp_path: Path, genes: dict[str, str]) -> Path:
         "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
     )
     for gene, narrative in genes.items():
-        con.execute(
-            "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, narrative)
-        )
+        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, narrative))
     con.commit()
     con.close()
     return db
@@ -45,9 +43,7 @@ def _make_reference_db(
     db = tmp_path / f"{suffix}.db"
     con = sqlite3.connect(str(db))
     if uniprot is not None:
-        con.execute(
-            "CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)"
-        )
+        con.execute("CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)")
         for gene, text in uniprot.items():
             con.execute("INSERT INTO gene_uniprot VALUES (?, ?)", (gene, text))
     if narratives is not None:
@@ -56,9 +52,7 @@ def _make_reference_db(
             "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
         )
         for gene, text in narratives.items():
-            con.execute(
-                "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, text)
-            )
+            con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, text))
     con.commit()
     con.close()
     return db
@@ -112,13 +106,11 @@ def test_load_cohort_baseline_mode_pairs_candidate_against_baseline_narrative(tm
 def test_load_cohort_baseline_mode_excludes_baseline_refusals(tmp_path):
     """baseline mode: genes whose baseline narrative is a refusal are excluded (no
     meaningful pair to compare against)."""
-    candidate_db = _make_candidate_db(
-        tmp_path, {"X": _LONG_NARRATIVE, "Y": _LONG_NARRATIVE}
-    )
+    candidate_db = _make_candidate_db(tmp_path, {"X": _LONG_NARRATIVE, "Y": _LONG_NARRATIVE})
     reference_db = _make_reference_db(
         tmp_path,
         narratives={
-            "X": _REFUSAL,            # baseline refusal — should be excluded
+            "X": _REFUSAL,  # baseline refusal — should be excluded
             "Y": _BASELINE_NARRATIVE,  # real baseline narrative — should be included
         },
     )
@@ -133,13 +125,9 @@ def test_load_cohort_baseline_mode_excludes_baseline_refusals(tmp_path):
 
 def test_load_cohort_uniprot_mode_excludes_candidate_refusals(tmp_path):
     """Candidate narratives that are refusals are excluded in uniprot mode."""
-    candidate_db = _make_candidate_db(
-        tmp_path, {"GOOD": _LONG_NARRATIVE, "BAD": _REFUSAL}
-    )
+    candidate_db = _make_candidate_db(tmp_path, {"GOOD": _LONG_NARRATIVE, "BAD": _REFUSAL})
     uniprot_text = "U" * 70
-    reference_db = _make_reference_db(
-        tmp_path, uniprot={"GOOD": uniprot_text, "BAD": uniprot_text}
-    )
+    reference_db = _make_reference_db(tmp_path, uniprot={"GOOD": uniprot_text, "BAD": uniprot_text})
 
     rpe = _import()
     cohort = rpe.load_cohort(candidate_db, "uniprot", reference_db, None, 0)
@@ -162,9 +150,7 @@ def test_load_cohort_uniprot_mode_default_invocation_single_db(tmp_path):
         "CREATE TABLE gene_mechanistic_narrative "
         "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
     )
-    con.execute(
-        "CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)"
-    )
+    con.execute("CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)")
     narrative = _LONG_NARRATIVE
     uniprot = "U" * 70
     con.execute("INSERT INTO gene_mechanistic_narrative VALUES ('TP53', ?)", (narrative,))

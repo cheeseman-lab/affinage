@@ -364,8 +364,15 @@ def render_activities(top_rows: list[tuple[str, int]], out: Path) -> None:
 
 ABLATION_CSV = REPO / "results" / "ablation" / "comparison.csv"
 
-_MODEL_NAME = {"s45": "Son4.5", "s46": "Son4.6", "h45": "Hai4.5",
-               "o45": "Opus4.5", "o46": "Opus4.6", "o47": "Opus4.7", "o48": "Opus4.8"}
+_MODEL_NAME = {
+    "s45": "Son4.5",
+    "s46": "Son4.6",
+    "h45": "Hai4.5",
+    "o45": "Opus4.5",
+    "o46": "Opus4.6",
+    "o47": "Opus4.7",
+    "o48": "Opus4.8",
+}
 
 
 def load_ablation(path: Path) -> dict[str, dict]:
@@ -388,8 +395,20 @@ def render_ablation(csv_path: Path, out: Path) -> None:
     fig, (axA, axB) = plt.subplots(1, 2, figsize=(12, 4.6))
 
     # ----- Panel A: substantive / 100 by configuration (two-stage vs direct)
-    order = ["s46_o45", "s46_o46", "s46_o47", "s46_o48", "s46_s46", "o48_o48",
-             "o48_s46", "s45_o48", "h45_o48", "s46_h45", "direct_o48", "direct_s46"]
+    order = [
+        "s46_o45",
+        "s46_o46",
+        "s46_o47",
+        "s46_o48",
+        "s46_s46",
+        "o48_o48",
+        "o48_s46",
+        "s45_o48",
+        "h45_o48",
+        "s46_h45",
+        "direct_o48",
+        "direct_s46",
+    ]
     order = [v for v in order if v in data]
     subst = [int(data[v]["substantive"]) for v in order]
     colors = ["#bdbdbd" if v.startswith("direct_") else "#3b6fb0" for v in order]
@@ -409,9 +428,12 @@ def render_ablation(csv_path: Path, out: Path) -> None:
     xlab = [_MODEL_NAME[m] for m, _ in curve]
     x = np.arange(len(curve))
     flags = [int(data[v]["flagged"]) for _, v in curve]
-    cov = [float(data[v]["median_coverage"]) * 100
-           if data[v]["median_coverage"] not in ("", "None") else np.nan
-           for _, v in curve]
+    cov = [
+        float(data[v]["median_coverage"]) * 100
+        if data[v]["median_coverage"] not in ("", "None")
+        else np.nan
+        for _, v in curve
+    ]
     axB.plot(x, flags, "o-", color="#c0392b", label="audit flags")
     axB.set_xticks(x)
     axB.set_xticklabels(xlab)
@@ -430,6 +452,99 @@ def render_ablation(csv_path: Path, out: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# fig:pairwise — Prometheus win/tie/loss vs UniProt (cohort, Layer-3 aggregator)
+# ---------------------------------------------------------------------------
+
+
+def render_pairwise(summary: dict, out: Path) -> None:
+    """Horizontal stacked win/tie/loss bar for the winning narrative vs UniProt."""
+    c = summary.get("counts", {}) or {}
+    win, tie, loss = c.get("win", 0), c.get("tie", 0), c.get("loss", 0)
+    n = summary.get("n", win + tie + loss)
+
+    fig, ax = plt.subplots(figsize=(7.5, 1.9))
+    left = 0
+    for val, color, label in (
+        (win, "#2ca02c", "Affinage wins"),
+        (tie, "#9e9e9e", "tie"),
+        (loss, "#b22222", "UniProt wins"),
+    ):
+        ax.barh([0], [val], left=left, color=color, label=f"{label} ({val})")
+        if val:
+            ax.text(
+                left + val / 2,
+                0,
+                str(val),
+                ha="center",
+                va="center",
+                color="white",
+                fontweight="bold",
+                fontsize=12,
+            )
+        left += val
+    ax.set_xlim(0, max(left, 1))
+    ax.set_yticks([])
+    ax.set_xlabel(f"Swap-stable pairs (n = {n})")
+    ax.set_title("Pairwise quality vs UniProt", loc="left", fontweight="bold")
+    ax.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.45), fontsize=9)
+    for spine in ("left", "bottom"):
+        ax.spines[spine].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}  (win/tie/loss = {win}/{tie}/{loss}, n={n})")
+
+
+# ---------------------------------------------------------------------------
+# cohort — Layer-3 aggregator: tables + stats + pairwise figure from manifest
+# ---------------------------------------------------------------------------
+
+
+def render_cohort(
+    out_dir: Path,
+    results_root: Path | None = None,
+    cohort_dir: Path | None = None,
+) -> None:
+    """Aggregate the cohort buckets into camera-ready tables/stats and render
+    the pairwise figure. Reads only the manifest's DBs + Prometheus summaries —
+    independent of the genome figdata CSVs."""
+    from affinage.bucket_manifest import (
+        RESULTS_ROOT,
+        cohort_manifest,
+        existing_buckets,
+        uniprot_comparison_name,
+        winning_bucket,
+    )
+    from affinage.cohort_report import COHORT_DIR, load_summary, write_cohort_report
+
+    root = results_root if results_root is not None else RESULTS_ROOT
+    cdir = cohort_dir if cohort_dir is not None else COHORT_DIR
+
+    # Only buckets whose DB actually exists (full-text may be skipped).
+    manifest = existing_buckets(cohort_manifest(root))
+    if not manifest:
+        print("cohort: no bucket DBs found — skipping (run Layer 1 first).")
+        return
+    stats = write_cohort_report(manifest, cdir, cdir)
+    print(f"wrote cohort tables/stats -> {cdir}/ (variant_judge.{{tex,csv}}, cohort_stats.json)")
+
+    w = winning_bucket(manifest)
+    pair = load_summary(cdir / uniprot_comparison_name(w))
+    if pair:
+        render_pairwise(pair, out_dir / "fig_pairwise.png")
+    else:
+        print(
+            "cohort: winning pairwise-vs-UniProt summary absent — skipping fig_pairwise "
+            "(run Prometheus first)."
+        )
+    h = stats.get("winning", {})
+    print(
+        f"cohort headline: faithfulness={h.get('faithfulness')} "
+        f"pairwise={h.get('pairwise_vs_uniprot')} audit={h.get('audit')}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -441,13 +556,19 @@ def main() -> None:
     ap.add_argument(
         "--only",
         nargs="+",
-        choices=["fig1", "fig2", "fig3", "figS1", "figS2"],
+        choices=["fig1", "fig2", "fig3", "figS1", "figS2", "cohort"],
         default=None,
-        help="fig1=length, fig2=concordance, fig3=ablation, figS1=recency, figS2=activities.",
+        help="fig1=length, fig2=concordance, fig3=ablation, figS1=recency, "
+        "figS2=activities, cohort=Layer-3 aggregator (tables+stats+pairwise fig). "
+        "Genome figs (fig1/fig2/figS1/figS2) require the genome figdata CSVs.",
     )
     args = ap.parse_args()
 
-    targets = set(args.only or ["fig1", "fig2", "fig3", "figS1", "figS2"])
+    targets = set(args.only or ["fig1", "fig2", "fig3", "figS1", "figS2", "cohort"])
+
+    # Layer-3 cohort aggregator — independent of the genome figdata CSVs.
+    if "cohort" in targets:
+        render_cohort(args.out_dir)
 
     lengths_csv = args.data_dir / "gene_lengths.csv"
     years_csv = args.data_dir / "discovery_years.csv"
@@ -455,9 +576,7 @@ def main() -> None:
 
     needs_lengths = bool(targets & {"fig1", "fig2"})
     if needs_lengths and not lengths_csv.exists():
-        sys.exit(
-            f"Missing {lengths_csv}. Run `python scripts/export_fig_data.py` first."
-        )
+        sys.exit(f"Missing {lengths_csv}. Run `python scripts/export_fig_data.py` first.")
 
     rows = load_lengths(lengths_csv) if needs_lengths else None
 
@@ -484,7 +603,9 @@ def main() -> None:
     if "figS2" in targets:
         if not activities_csv.exists():
             sys.exit(f"Missing {activities_csv}. Run `python scripts/export_fig_data.py` first.")
-        render_activities(load_top_activities(activities_csv), args.out_dir / "figS2_activities.png")
+        render_activities(
+            load_top_activities(activities_csv), args.out_dir / "figS2_activities.png"
+        )
 
 
 if __name__ == "__main__":

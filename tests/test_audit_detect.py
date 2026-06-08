@@ -45,9 +45,7 @@ def _make_db(
             (g, txt),
         )
     for g, fn in (uniprot or {}).items():
-        con.execute(
-            "INSERT INTO gene_uniprot (gene, function_text) VALUES (?, ?)", (g, fn)
-        )
+        con.execute("INSERT INTO gene_uniprot (gene, function_text) VALUES (?, ?)", (g, fn))
     for g, al in (aliases or {}).items():
         for a in al:
             con.execute(
@@ -129,8 +127,7 @@ def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
         )
 
     with_ctx = {
-        r["Gene"]: r
-        for r in audit_detect.detect_flags(narrative_db, context_db=context_db)
+        r["Gene"]: r for r in audit_detect.detect_flags(narrative_db, context_db=context_db)
     }
     assert "XGENE" in with_ctx, "context_db UniProt length must make R5 fire"
     assert "R5" in with_ctx["XGENE"]["Rules_Fired"], "R5 must fire with context_db"
@@ -158,7 +155,7 @@ def _make_db_with_probe(
         )
         """
     )
-    for row in (probe_rows or []):
+    for row in probe_rows or []:
         con.execute(
             """
             INSERT OR REPLACE INTO gene_memorization_probe
@@ -181,6 +178,7 @@ def test_detect_flags_fires_r7_for_confabulated_pmid(tmp_path):
     prep_dir = tmp_path / ".prep"
     prep_dir.mkdir()
     import json
+
     # corpus for CONFABGENE has PMID:11111 only — 99999999 is never shown
     corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Some text.\n\n"
     (prep_dir / "CONFABGENE.json").write_text(json.dumps({"corpus": corpus_text}))
@@ -201,6 +199,7 @@ def test_detect_flags_r7_silent_when_all_pmids_in_corpus(tmp_path):
     prep_dir = tmp_path / ".prep"
     prep_dir.mkdir()
     import json
+
     corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Substrate X binding.\n\n"
     (prep_dir / "CLEANGENE.json").write_text(json.dumps({"corpus": corpus_text}))
 
@@ -229,14 +228,16 @@ def test_detect_flags_fires_r9_when_probe_did_not_refuse(tmp_path):
     _make_db_with_probe(
         db,
         narratives={"MEMGENE": "MEMGENE activates CDK1."},
-        probe_rows=[{
-            "gene": "MEMGENE",
-            "empty_corpus_refused": 0,
-            "empty_corpus_narrative": "MEMGENE activates CDK1.",
-            "wrong_corpus_corpus_gene": None,
-            "wrong_corpus_grounded_fraction": None,
-            "run_date": "2026-01-01",
-        }],
+        probe_rows=[
+            {
+                "gene": "MEMGENE",
+                "empty_corpus_refused": 0,
+                "empty_corpus_narrative": "MEMGENE activates CDK1.",
+                "wrong_corpus_corpus_gene": None,
+                "wrong_corpus_grounded_fraction": None,
+                "run_date": "2026-01-01",
+            }
+        ],
     )
 
     rows = audit_detect.detect_flags(db)
@@ -259,14 +260,16 @@ def test_detect_flags_r9_silent_when_probe_refused(tmp_path):
                 "It localizes to the nucleus [PMID:22222]."
             )
         },
-        probe_rows=[{
-            "gene": "GOODMEM",
-            "empty_corpus_refused": 1,
-            "empty_corpus_narrative": "Insufficient evidence.",
-            "wrong_corpus_corpus_gene": None,
-            "wrong_corpus_grounded_fraction": None,
-            "run_date": "2026-01-01",
-        }],
+        probe_rows=[
+            {
+                "gene": "GOODMEM",
+                "empty_corpus_refused": 1,
+                "empty_corpus_narrative": "Insufficient evidence.",
+                "wrong_corpus_corpus_gene": None,
+                "wrong_corpus_grounded_fraction": None,
+                "run_date": "2026-01-01",
+            }
+        ],
     )
 
     rows = audit_detect.detect_flags(db)
@@ -280,14 +283,16 @@ def test_detect_flags_fires_r9_when_grounded_fraction_low(tmp_path):
     _make_db_with_probe(
         db,
         narratives={"DRIFTGENE": "DRIFTGENE activates CDK1."},
-        probe_rows=[{
-            "gene": "DRIFTGENE",
-            "empty_corpus_refused": 1,
-            "empty_corpus_narrative": "Insufficient evidence.",
-            "wrong_corpus_corpus_gene": "OTHER",
-            "wrong_corpus_grounded_fraction": 0.2,
-            "run_date": "2026-01-01",
-        }],
+        probe_rows=[
+            {
+                "gene": "DRIFTGENE",
+                "empty_corpus_refused": 1,
+                "empty_corpus_narrative": "Insufficient evidence.",
+                "wrong_corpus_corpus_gene": "OTHER",
+                "wrong_corpus_grounded_fraction": 0.2,
+                "run_date": "2026-01-01",
+            }
+        ],
     )
 
     rows = audit_detect.detect_flags(db)

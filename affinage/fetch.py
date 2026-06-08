@@ -216,16 +216,24 @@ def fetch_papers(
         from .pubmed import fetch_papers_pubmed
 
         return fetch_papers_pubmed(
-            gene, aliases, full_name=full_name,
-            canonical_universe=canonical_universe, denylist=denylist, fanout=fanout,
+            gene,
+            aliases,
+            full_name=full_name,
+            canonical_universe=canonical_universe,
+            denylist=denylist,
+            fanout=fanout,
         )
     elif source == "both":
         from .pubmed import fetch_papers_pubmed
 
         paperclip_papers = fetch_papers_paperclip(gene, aliases, full_name=full_name)
         pubmed_papers = fetch_papers_pubmed(
-            gene, aliases, full_name=full_name,
-            canonical_universe=canonical_universe, denylist=denylist, fanout=fanout,
+            gene,
+            aliases,
+            full_name=full_name,
+            canonical_universe=canonical_universe,
+            denylist=denylist,
+            fanout=fanout,
         )
         return _merge_papers(paperclip_papers, pubmed_papers)
     else:

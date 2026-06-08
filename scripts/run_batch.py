@@ -72,6 +72,12 @@ def main():
         action="store_true",
         help="Skip genes with no new papers since last run; copy forward existing results",
     )
+    parser.add_argument(
+        "--refresh-prefetch",
+        action="store_true",
+        help="Re-fetch each gene's corpus even if cached (needed for a maintenance "
+        "rerun so --incremental sees newly-published papers, not the stale cache)",
+    )
     args = parser.parse_args()
 
     # Collect genes
@@ -135,7 +141,7 @@ def main():
     # Phase 1: Prefetch (all genes — needed to compute diff even for skipped genes)
     print(f"\n{'=' * 50}")
     print("Phase 1 — Prefetch")
-    prep_paths = prefetch_all(genes, source=args.source)
+    prep_paths = prefetch_all(genes, source=args.source, refresh=args.refresh_prefetch)
     print(f"Prefetch complete: {len(prep_paths)}/{len(genes)} genes\n")
 
     # Incremental diff: decide which genes to run vs skip

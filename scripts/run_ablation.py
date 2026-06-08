@@ -37,6 +37,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import anthropic
@@ -159,8 +160,9 @@ def _direct_annotate(
     cost = {
         "direct_model": model,
         "direct_usd": round(
-            (resp.usage.input_tokens * price["input"]
-             + resp.usage.output_tokens * price["output"]) / 1_000_000, 6
+            (resp.usage.input_tokens * price["input"] + resp.usage.output_tokens * price["output"])
+            / 1_000_000,
+            6,
         ),
         "stage2_stop_reason": resp.stop_reason,
     }
@@ -199,12 +201,24 @@ def _build_stratified_cohort(db_path: Path, n: int, seed: int) -> list[str]:
     return cohort[:n]
 
 
+@lru_cache(maxsize=1)
+def _alias_owners_cached() -> dict:
+    from affinage.corpus_filter import load_alias_owners
+
+    return load_alias_owners()
+
+
 def _aliases_for(gene: str) -> list[str]:
+    """Gene's HGNC aliases for the prompt, with ambiguous (shared-with-another-gene)
+    aliases removed so the model is never told a wrong-gene token is the same gene."""
+    from affinage.alias_filter import unambiguous_aliases
+
     prep_path = PREP_DIR / f"{gene}.json"
     if not prep_path.exists():
         return []
     hgnc = json.loads(prep_path.read_text()).get("prefetch_data", {}).get("hgnc", {})
-    return hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+    raw = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+    return unambiguous_aliases(gene, raw, _alias_owners_cached())
 
 
 def run_variant(variant: Variant, cohort: list[str], out_dir: Path, workers: int) -> dict:
@@ -268,8 +282,14 @@ def run_variant(variant: Variant, cohort: list[str], out_dir: Path, workers: int
             except Exception as exc:
                 failed += 1
                 print(f"  [ERROR] {futures[fut]}: {exc}", flush=True)
-    return {"variant": variant.name, "db": str(out_db), "ok": ok,
-            "failed": failed, "n": len(cohort), "seconds": round(time.time() - t0)}
+    return {
+        "variant": variant.name,
+        "db": str(out_db),
+        "ok": ok,
+        "failed": failed,
+        "n": len(cohort),
+        "seconds": round(time.time() - t0),
+    }
 
 
 def _resolve_variants(args) -> dict[str, Variant]:

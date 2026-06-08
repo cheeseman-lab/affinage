@@ -63,8 +63,15 @@ def main() -> None:
         # Note: a "catalog_frac_after" column would be tautologically 0 — F1
         # removes every denylist PMID — so we report the removed fraction instead.
         out.writerow(
-            ["gene", "input", "dropped_catalog", "dropped_plant", "kept",
-             "catalog_frac_before", "removed_frac"]
+            [
+                "gene",
+                "input",
+                "dropped_catalog",
+                "dropped_plant",
+                "kept",
+                "catalog_frac_before",
+                "removed_frac",
+            ]
         )
         for gene in genes:
             papers = papers_from_db(gene, args.db)
@@ -73,8 +80,15 @@ def main() -> None:
             kept, dplant = drop_nonhuman_collisions(kept)
             removed = (len(dcat) + len(dplant)) / len(papers) if papers else 0.0
             out.writerow(
-                [gene, len(papers), len(dcat), len(dplant), len(kept),
-                 f"{before:.3f}", f"{removed:.3f}"]
+                [
+                    gene,
+                    len(papers),
+                    len(dcat),
+                    len(dplant),
+                    len(kept),
+                    f"{before:.3f}",
+                    f"{removed:.3f}",
+                ]
             )
     finally:
         if fh is not sys.stdout:

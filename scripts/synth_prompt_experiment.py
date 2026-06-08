@@ -36,7 +36,6 @@ VARIANTS: dict[str, str] = {
         "  fraction of the discoveries, you are enumerating, not synthesizing — stop and\n"
         "  distill to the picture a reader needs.\n"
     ),
-
     # T2 — V2 + one decisive finding per theme
     "T2_decisive": (
         "- The mechanistic_narrative is the COMPRESSED overview; the timeline, teleology,\n"
@@ -46,7 +45,6 @@ VARIANTS: dict[str, str] = {
         "  stay in the timeline and must NOT appear in the narrative. Citing a large\n"
         "  fraction of the discoveries means you are enumerating — distill instead.\n"
     ),
-
     # T3 — V2 + mental-model test
     "T3_mental_model": (
         "- The mechanistic_narrative is the COMPRESSED overview; the full record lives in\n"
@@ -56,7 +54,6 @@ VARIANTS: dict[str, str] = {
         "  belongs in the timeline, not here. If you are citing a large fraction of the\n"
         "  discoveries, you are surveying, not synthesizing — cut to what matters.\n"
     ),
-
     # T4 — V2 + aggressive merge, clarity-over-breadth
     "T4_merge": (
         "- The mechanistic_narrative is the COMPRESSED overview; the timeline/teleology/\n"
@@ -84,7 +81,9 @@ def main() -> None:
     ndisc = {g: len(records[g].timeline.discoveries) for g in GENES}
     snippets: dict[str, str] = {}
 
-    header = "variant            " + "  ".join(f"{g}({ndisc[g]})".rjust(18) for g in GENES) + "   AVG"
+    header = (
+        "variant            " + "  ".join(f"{g}({ndisc[g]})".rjust(18) for g in GENES) + "   AVG"
+    )
     print(header)
     print("-" * len(header))
     for vname, block in VARIANTS.items():
@@ -100,8 +99,14 @@ def main() -> None:
                     snippets[vname] = narr.mechanistic_narrative
             mc = statistics.mean(covs)
             all_cov.append(mc)
-            cells.append(f"{mc:>3.0%} ({min(covs):.0%}-{max(covs):.0%}) {int(statistics.mean(lens))}c")
-        print(f"{vname:18s}" + "  ".join(c.rjust(18) for c in cells) + f"  {statistics.mean(all_cov):>3.0%}")
+            cells.append(
+                f"{mc:>3.0%} ({min(covs):.0%}-{max(covs):.0%}) {int(statistics.mean(lens))}c"
+            )
+        print(
+            f"{vname:18s}"
+            + "  ".join(c.rjust(18) for c in cells)
+            + f"  {statistics.mean(all_cov):>3.0%}"
+        )
 
     print("\n\n=== MACROH2A1 narrative per variant (sample 1) ===")
     for vname in VARIANTS:

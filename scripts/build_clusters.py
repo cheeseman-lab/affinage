@@ -118,8 +118,8 @@ def split_to_target(
         return [members]
     sub = g.subgraph(members)
     sub_communities = [
-        sorted(c) for c in louvain_communities(sub, weight="weight",
-                                               resolution=resolution, seed=SEED)
+        sorted(c)
+        for c in louvain_communities(sub, weight="weight", resolution=resolution, seed=SEED)
     ]
     if len(sub_communities) <= 1:
         return [members]
@@ -139,8 +139,7 @@ def split_to_target(
         # complex weights aren't uniform.
         best_idx, best_w = 0, -1.0
         for i, surv in enumerate(survivors):
-            w = sum(g[u][v].get("weight", 1.0)
-                    for u in tiny for v in surv if g.has_edge(u, v))
+            w = sum(g[u][v].get("weight", 1.0) for u in tiny for v in surv if g.has_edge(u, v))
             if w > best_w:
                 best_w, best_idx = w, i
         survivors[best_idx] = sorted(set(survivors[best_idx]) | set(tiny))
@@ -178,9 +177,7 @@ def summarize_clusters(
     clusters: list[dict] = []
     # Sort communities by size descending so cluster IDs are stable and
     # the largest community is id=0.
-    sorted_comms = sorted(
-        [list(c) for c in communities], key=lambda s: -len(s)
-    )
+    sorted_comms = sorted([list(c) for c in communities], key=lambda s: -len(s))
 
     for cid, members in enumerate(sorted_comms):
         if len(members) < 3:
@@ -284,12 +281,15 @@ def compute_layout(n_clusters: int, edges: list[dict]) -> dict[int, tuple[float,
     if h.number_of_nodes() == 0:
         return {}
     pos = nx.spring_layout(
-        h, weight="weight",
+        h,
+        weight="weight",
         k=3.0 / max(1, h.number_of_nodes()) ** 0.5,
-        iterations=500, seed=SEED,
+        iterations=500,
+        seed=SEED,
     )
-    return {int(k): (round(float(v[0]) * 900, 1), round(float(v[1]) * 900, 1))
-            for k, v in pos.items()}
+    return {
+        int(k): (round(float(v[0]) * 900, 1), round(float(v[1]) * 900, 1)) for k, v in pos.items()
+    }
 
 
 def main() -> int:
@@ -297,11 +297,16 @@ def main() -> int:
     ap.add_argument("--db", type=Path, default=DEFAULT_DB)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--resolution", type=float, default=1.0)
-    ap.add_argument("--max-size", type=int, default=50,
-                    help="Recursively split any community larger than this.")
-    ap.add_argument("--min-size", type=int, default=15,
-                    help="Refuse splits that would produce a leaf smaller than this; "
-                         "prevents shattering loosely-attached members into noise.")
+    ap.add_argument(
+        "--max-size", type=int, default=50, help="Recursively split any community larger than this."
+    )
+    ap.add_argument(
+        "--min-size",
+        type=int,
+        default=15,
+        help="Refuse splits that would produce a leaf smaller than this; "
+        "prevents shattering loosely-attached members into noise.",
+    )
     args = ap.parse_args()
 
     con = sqlite3.connect(args.db)
@@ -309,24 +314,31 @@ def main() -> int:
     print(f"[1/5] reading edges from {args.db}")
     t0 = time.time()
     g = build_graph(con)
-    print(f"      {g.number_of_nodes():,} nodes, {g.number_of_edges():,} edges  "
-          f"({time.time()-t0:.1f}s)")
+    print(
+        f"      {g.number_of_nodes():,} nodes, {g.number_of_edges():,} edges  "
+        f"({time.time() - t0:.1f}s)"
+    )
 
     print(f"[2/5] first-pass Louvain (resolution={args.resolution}, seed={SEED})")
     t0 = time.time()
     top_communities = louvain_communities(g, weight="weight", resolution=args.resolution, seed=SEED)
     top_modularity = nx.algorithms.community.modularity(g, top_communities, weight="weight")
-    print(f"      {len(top_communities)} top-level communities, "
-          f"Q = {top_modularity:.3f}  ({time.time()-t0:.1f}s)")
+    print(
+        f"      {len(top_communities)} top-level communities, "
+        f"Q = {top_modularity:.3f}  ({time.time() - t0:.1f}s)"
+    )
 
     print(f"[3/5] hierarchical split — target {args.min_size} ≤ leaf size ≤ {args.max_size}")
     t0 = time.time()
     leaves: list[list[str]] = []
     parent_of: dict[int, int] = {}
     leaf_id = 0
-    for top_id, top in enumerate(sorted([sorted(c) for c in top_communities], key=lambda s: -len(s))):
-        sub_leaves = split_to_target(g, list(top), args.max_size, args.min_size,
-                                     resolution=args.resolution)
+    for top_id, top in enumerate(
+        sorted([sorted(c) for c in top_communities], key=lambda s: -len(s))
+    ):
+        sub_leaves = split_to_target(
+            g, list(top), args.max_size, args.min_size, resolution=args.resolution
+        )
         for leaf in sub_leaves:
             if len(leaf) >= 3:
                 parent_of[leaf_id] = top_id
@@ -335,9 +347,11 @@ def main() -> int:
     sizes = [len(l) for l in leaves]
     sizes_sorted = sorted(sizes)
     median = sizes_sorted[len(sizes_sorted) // 2] if sizes_sorted else 0
-    print(f"      {len(leaves)} leaf clusters of size ≥ 3 in {time.time()-t0:.1f}s")
-    print(f"      size: min={min(sizes, default=0)} median={median} "
-          f"mean={(sum(sizes)/len(sizes) if sizes else 0):.1f} max={max(sizes, default=0)}")
+    print(f"      {len(leaves)} leaf clusters of size ≥ 3 in {time.time() - t0:.1f}s")
+    print(
+        f"      size: min={min(sizes, default=0)} median={median} "
+        f"mean={(sum(sizes) / len(sizes) if sizes else 0):.1f} max={max(sizes, default=0)}"
+    )
     print(f"      coverage: {sum(sizes):,} / {g.number_of_nodes():,} genes")
 
     print("[4/5] summarizing clusters + computing meta-graph layout")
@@ -358,7 +372,9 @@ def main() -> int:
             # the spring layout fits cleanly to the connected component.
             c["in_map"] = False
     print(f"      {len(meta_edges):,} pruned meta-edges (from {len(raw_meta):,} raw)")
-    print(f"      meta-graph: {n_in_map} clusters in map · {len(clusters) - n_in_map} isolated (directory only)")
+    print(
+        f"      meta-graph: {n_in_map} clusters in map · {len(clusters) - n_in_map} isolated (directory only)"
+    )
 
     payload = {
         "n_nodes": g.number_of_nodes(),
@@ -375,7 +391,7 @@ def main() -> int:
     print(f"[5/5] writing {args.out}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    print(f"      {args.out.stat().st_size/1024:.0f} KB")
+    print(f"      {args.out.stat().st_size / 1024:.0f} KB")
     return 0
 
 

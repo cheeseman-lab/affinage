@@ -1,9 +1,8 @@
-from pathlib import Path
 
 import pytest
 
 from affinage.db import get_all_records, get_record, init_db, upsert_record
-from affinage.schemas import GeneRecord, Narrative, Timeline, Discovery
+from affinage.schemas import Discovery, GeneRecord, Narrative, Timeline
 
 
 @pytest.fixture

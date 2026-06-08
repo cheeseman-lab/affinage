@@ -47,16 +47,14 @@ def _render(gene: str, papers: list[dict], denylist: set[str], fanout: dict[str,
     lines.append(f"- input papers: {len(papers)}")
     lines.append(f"- catalog-fraction before: {before_frac:.1%}")
     lines.append(
-        f"- dropped (catalog): {len(dropped_cat)}  "
-        f"dropped (plant/microbial): {len(dropped_plant)}"
+        f"- dropped (catalog): {len(dropped_cat)}  dropped (plant/microbial): {len(dropped_plant)}"
     )
     lines.append(f"- kept: {len(ranked)}")
     lines.append("\n## Kept (ranked by specificity)")
     for i, p in enumerate(ranked[:25], 1):
         fo = fanout.get(p.get("pmid") or "", 1)
         lines.append(
-            f"{i:>2}. [{p.get('citation_count', 0):>4}c · fanout={fo}] "
-            f"{p.get('title', '')[:90]}"
+            f"{i:>2}. [{p.get('citation_count', 0):>4}c · fanout={fo}] {p.get('title', '')[:90]}"
         )
     if dropped_cat:
         lines.append("\n## Dropped — catalog (F1)")

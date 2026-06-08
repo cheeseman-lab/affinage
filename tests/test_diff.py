@@ -4,7 +4,7 @@ import pytest
 
 from affinage.db import init_db, upsert_record
 from affinage.diff import RunDecision, compute_diff, copy_forward, get_latest_result
-from affinage.schemas import GeneRecord, Narrative, Timeline, Discovery
+from affinage.schemas import Discovery, GeneRecord, Narrative, Timeline
 
 
 def _make_record(gene: str, pmids: list[str], db_path: Path) -> GeneRecord:
@@ -13,7 +13,9 @@ def _make_record(gene: str, pmids: list[str], db_path: Path) -> GeneRecord:
         gene=gene,
         timeline=Timeline(
             discoveries=[
-                Discovery(year=2020, finding="test finding", method="test method", confidence="High")
+                Discovery(
+                    year=2020, finding="test finding", method="test method", confidence="High"
+                )
             ],
             current_model="test model",
         ),

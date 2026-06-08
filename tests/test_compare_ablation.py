@@ -19,7 +19,7 @@ def test_common_pass_set_is_intersection_of_substantive_genes():
     every variant — a variant that refuses more must not be judged only on easy genes."""
     per_variant_substantive = {
         "A": {"G1", "G2", "G3"},
-        "B": {"G1", "G2"},       # B refused G3
+        "B": {"G1", "G2"},  # B refused G3
         "C": {"G1", "G2", "G4"},  # C refused G3, annotated G4
     }
     common = compare_ablation.common_pass_set(per_variant_substantive)

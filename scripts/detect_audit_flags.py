@@ -51,8 +51,7 @@ def main() -> None:
         "--prep-dir",
         type=Path,
         default=DEFAULT_PREP_DIR,
-        help="Per-gene prep cache directory for R7 corpus-PMID lookup "
-        "(default: results/.prep)",
+        help="Per-gene prep cache directory for R7 corpus-PMID lookup (default: results/.prep)",
     )
     args = ap.parse_args()
 

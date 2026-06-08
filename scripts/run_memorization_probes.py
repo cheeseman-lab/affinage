@@ -42,9 +42,7 @@ def _result_to_dict(obj: EmptyCorpusResult | WrongCorpusResult) -> dict:
     return d
 
 
-def run_empty_corpus(
-    genes: list[str], out_dir: Path, workers: int
-) -> list[EmptyCorpusResult]:
+def run_empty_corpus(genes: list[str], out_dir: Path, workers: int) -> list[EmptyCorpusResult]:
     out_dir.mkdir(parents=True, exist_ok=True)
     objects: list[EmptyCorpusResult] = []
     results: list[dict] = []
@@ -152,6 +150,7 @@ def main() -> None:
     # Write per-gene rows to gene_memorization_probe in the candidate DB.
     if args.db.exists():
         from affinage.db import init_db
+
         init_db(args.db)
         written = 0
         for ec in ec_results:

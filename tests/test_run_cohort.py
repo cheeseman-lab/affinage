@@ -226,6 +226,7 @@ def test_run_pipeline_retries_stage1_on_zero_discoveries(patched_runner, tmp_pat
     # The record in DB should contain the non-empty timeline
     assert db_path.exists()
     import json as _json
+
     with sqlite3.connect(db_path) as conn:
         row = conn.execute("SELECT timeline_json FROM genes WHERE gene = 'PC'").fetchone()
     assert row is not None, "PC row not found in DB"

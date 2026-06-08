@@ -50,6 +50,14 @@ def run_pipeline(genes: list[str], db: Path, workers: int) -> dict:
     """
     init_db(db)
 
+    # Load the alias-collision map once: ambiguous aliases (e.g. MCT4, shared with
+    # SLC16A3) are kept out of the generation prompt so the model is never told a
+    # wrong-gene token "refers to the same gene". {} if HGNC absent → no filtering.
+    from affinage.alias_filter import unambiguous_aliases
+    from affinage.corpus_filter import load_alias_owners
+
+    _alias_owners = load_alias_owners()
+
     def _one(gene: str) -> bool:
         corpus = load_corpus(gene, prep_dir=PREP_DIR)
         if not corpus:
@@ -58,9 +66,11 @@ def run_pipeline(genes: list[str], db: Path, workers: int) -> dict:
         aliases: list[str] = []
         if prep_path.exists():
             import json as _json_inner
+
             _prep = _json_inner.loads(prep_path.read_text())
             hgnc = _prep.get("prefetch_data", {}).get("hgnc", {})
-            aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+            raw_aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
+            aliases = unambiguous_aliases(gene, raw_aliases, _alias_owners)
         timeline, c1, s1 = mine_timeline(
             gene, corpus, model=SONNET, system_prompt=None, aliases=aliases or None
         )
@@ -82,9 +92,7 @@ def run_pipeline(genes: list[str], db: Path, workers: int) -> dict:
                 c1.get("sonnet_elapsed_seconds", 0.0) + c1b.get("sonnet_elapsed_seconds", 0.0), 1
             )
             c1["stage1_retried"] = True
-        narrative, c2, s2 = synthesize_narrative(
-            gene, timeline, model=OPUS, system_prompt=None
-        )
+        narrative, c2, s2 = synthesize_narrative(gene, timeline, model=OPUS, system_prompt=None)
         total_usd = round(c1.get("sonnet_usd", 0.0) + c2.get("opus_usd", 0.0), 6)
         upsert_record(
             GeneRecord(
@@ -131,6 +139,13 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--db", type=Path, default=DEFAULT_DB)
+    ap.add_argument(
+        "--refresh-prefetch",
+        action="store_true",
+        help="Re-fetch every gene's corpus through the current precision/alias filter, "
+        "overwriting the on-disk cache. Required to pick up alias-filter fixes; the "
+        "default reuses the cached corpus.",
+    )
     args = ap.parse_args()
 
     # Load ANTHROPIC_API_KEY from the repo-root .env before the first API call.
@@ -145,7 +160,7 @@ def main() -> None:
     genes = _read_cohort()
     if args.limit:
         genes = genes[: args.limit]
-    prefetch_all(genes)
+    prefetch_all(genes, refresh=args.refresh_prefetch)
     print(run_pipeline(genes, args.db, args.workers))
 
 

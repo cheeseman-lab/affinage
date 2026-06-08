@@ -26,26 +26,56 @@ from typing import Protocol
 
 PREP_DIR = Path("results/.prep")
 
-# Five rubric-aligned verdicts a judge may return for a cited claim (scores 5→1).
-SUPPORTED = "supported"         # score 5: fully and precisely supported
-LOOSELY = "loosely_supported"   # score 4: minor looseness
-PARTIAL = "partial_overreach"   # score 3: gist supported, specifics overstated
-UNSUPPORTED = "unsupported"     # score 2: abstract neither states nor implies
-CONTRADICTED = "contradicted"   # score 1: abstract states the opposite
+# Three rubric-aligned verdicts a judge may return for a cited claim (scores 3→1).
+# A narrative claim legitimately synthesizes across its cited papers and standard
+# gene nomenclature, so the judge scores CONSISTENCY with the cited abstract, not
+# verbatim overlap. The defect signal is contradiction (1) and invented specifics
+# (2); everything consistent — even when stated more broadly — is supported (3).
+SUPPORTED = "supported"  # score 3-5: abstract is consistent with the claim
+UNSUPPORTED = "unsupported"  # score 2: a specific invented detail, absent from the abstract
+CONTRADICTED = "contradicted"  # score 1: abstract states the opposite (or a different gene/paralog)
 
-# Legacy alias kept for callers that imported FAITHFUL before the 5-point refactor.
+# Legacy alias kept for callers that imported FAITHFUL before the rubric refactor.
 FAITHFUL = SUPPORTED
 
 # Verdicts assigned deterministically, before any judge call:
 UNCITED = "uncited"  # claim carries no PMID (e.g. the opening synthesis sentence)
 CONFABULATED = "confabulated"  # claim cites only PMIDs NEVER shown to the model -> memorization
 ABSTRACT_MISSING = "abstract_missing"  # cited PMID was shown but had no parseable abstract (benign)
+GAP_STATEMENT = "gap_statement"  # claim asserts what the literature has NOT shown — not verifiable against an abstract
 
 
 @dataclass
 class Claim:
     text: str
     pmids: list[str] = field(default_factory=list)
+
+
+# A gap statement describes what the corpus has NOT established (a teleology.gap
+# surfaced into the narrative). It is structurally unscorable against an abstract —
+# an abstract cannot affirm a negative — so it is routed out before the judge
+# rather than penalized as "unsupported". The patterns are deliberately
+# conservative (anchored negative-existence templates, not a bare "un\w+") so
+# positive claims containing "unaffected"/"unperturbed" are never caught.
+_GAP_RE = re.compile(
+    r"(?:has|have|had)\s+not\s+(?:yet\s+)?been\s+\w+"
+    r"|not\s+(?:yet\s+)?(?:been\s+)?(?:characteri[sz]ed|identified|established|determined|defined|reported|described|elucidated|known)"
+    r"|remains?\s+(?:largely\s+|poorly\s+|currently\s+|to\s+date\s+)?(?:unknown|unclear|uncharacteri[sz]ed|undefined|undetermined|elusive|to\s+be\s+(?:determined|established|defined|elucidated))"
+    r"|(?:is|are)\s+(?:largely\s+|poorly\s+|currently\s+|as\s+yet\s+)?(?:unknown|unclear|uncharacteri[sz]ed|undefined|undetermined)"
+    r"|no\s+(?:known\s+|identified\s+|established\s+|reported\s+|specific\s+|direct\s+)?(?:substrate|binding\s+partner|interactor|structure|structural\s+\w+|mechanism|enzymatic\s+\w+|catalytic\s+\w+|downstream|cellular\s+function|molecular\s+function|ligand)s?\s+(?:has|have|is|are|been|identified|established|characteri[sz]ed|reported|known)"
+    # general "no <comma-separated nouns> ... has/have been <established/identified/...>"
+    # (catches enumerated gap statements: "no activity, localization, or pathway ... has been established")
+    r"|no\s+[\w\s,/()-]{3,90}?\s+(?:has|have)\s+been\s+(?:established|identified|characteri[sz]ed|reported|determined|described|defined|elucidated|documented)"
+    r"|uncharacteri[sz]ed\s+in\s+the\s+(?:available\s+)?(?:corpus|literature)"
+    r"|(?:its|the)\s+(?:molecular|cellular|biochemical|precise|exact|specific)?\s*function\s+(?:remains?|is)\s+(?:largely\s+)?(?:unknown|unclear|uncharacteri[sz]ed|undefined)",
+    re.IGNORECASE,
+)
+
+
+def is_gap_statement(text: str) -> bool:
+    """True if a claim asserts an absence-of-evidence (a teleology gap), which an
+    abstract cannot confirm or deny and so must not be sent to the judge."""
+    return bool(_GAP_RE.search(text))
 
 
 def parse_corpus_abstracts(corpus: str) -> dict[str, str]:
@@ -108,13 +138,14 @@ def split_claims(narrative: str) -> list[Claim]:
 
 
 def _verdict_for_score(score: int) -> str:
-    """Map a 1-5 Prometheus rubric score to a five-point verdict label."""
-    if score >= 5:
+    """Map a 1-5 Prometheus rubric score to a three-anchor verdict label.
+
+    Prometheus emits on its native 1-5 head, but the rubric collapses 3-5 to a
+    single SUPPORTED meaning (consistent with the abstract, stated narrowly →
+    precisely). Only 2 (invented specific) and 1 (contradiction) are defects.
+    """
+    if score >= 3:
         return SUPPORTED
-    if score == 4:
-        return LOOSELY
-    if score == 3:
-        return PARTIAL
     if score == 2:
         return UNSUPPORTED
     return CONTRADICTED
@@ -139,9 +170,36 @@ def load_corpus(gene: str, prep_dir: Path = PREP_DIR) -> str | None:
         return None
 
 
-def score_claims(
-    narrative: str, corpus: str, judge: FaithfulnessJudge | None = None
-) -> list[dict]:
+def load_aliases(gene: str, prep_dir: Path = PREP_DIR) -> list[str]:
+    """Load the gene's HGNC alias and previous symbols from the prep cache.
+
+    The judge is blind to gene synonyms — it reads a paper indexed under an alias
+    (e.g.\\ MEIOK21 for BRME1) as being about a different gene and wrongly scores
+    the claim unsupported. Surfacing these aliases in the judge instruction fixes
+    that failure mode. Returns a de-duplicated list excluding the canonical symbol.
+    """
+    path = prep_dir / f"{gene.upper()}.json"
+    if not path.exists():
+        return []
+    try:
+        pf = json.loads(path.read_text()).get("prefetch_data", {}) or {}
+        hgnc = pf.get("hgnc", {}) or {}
+    except (json.JSONDecodeError, OSError):
+        return []
+    out: list[str] = []
+    for key in ("alias_symbol", "prev_symbol"):
+        v = hgnc.get(key) or []
+        out.extend(v if isinstance(v, list) else [v])
+    seen, uniq = set(), []
+    for a in out:
+        a = (a or "").strip()
+        if a and a.upper() != gene.upper() and a.upper() not in seen:
+            seen.add(a.upper())
+            uniq.append(a)
+    return uniq
+
+
+def score_claims(narrative: str, corpus: str, judge: FaithfulnessJudge | None = None) -> list[dict]:
     """Decompose `narrative` and score each claim against the cited abstracts in
     `corpus`. Deterministic verdicts (UNCITED, ABSTRACT_MISSING) are assigned
     without the judge; cited claims with available abstracts are sent to `judge`
@@ -150,6 +208,9 @@ def score_claims(
     shown = corpus_pmids(corpus)
     results: list[dict] = []
     for c in split_claims(narrative):
+        if is_gap_statement(c.text):
+            results.append({"claim": c.text, "pmids": c.pmids, "verdict": GAP_STATEMENT})
+            continue
         if not c.pmids:
             results.append({"claim": c.text, "pmids": [], "verdict": UNCITED})
             continue
@@ -173,37 +234,23 @@ def score_claims(
 def aggregate(results: list[dict]) -> dict:
     """Summarize per-claim verdicts.
 
-    `faithfulness_rate` is (supported + loosely_supported) / judged, where
-    judged = claims that reached the judge (excludes UNCITED synthesis sentences,
-    ABSTRACT_MISSING, and CONFABULATED, which are reported in deterministic counts).
-
-    `headline` is a 5-point score distribution dict keyed by string score
-    ("1"–"5"), mapping each Prometheus score bucket to its claim count.
+    `faithfulness_rate` is supported / judged, where judged = claims that reached
+    the judge (excludes UNCITED synthesis sentences, GAP_STATEMENT, ABSTRACT_MISSING,
+    and CONFABULATED, which are reported in deterministic counts). `defect_rate` is
+    (unsupported + contradicted) / judged — the real correctness signal.
     """
     counts: dict[str, int] = {}
     for r in results:
         v = r.get("verdict")
         counts[str(v)] = counts.get(str(v), 0) + 1
 
-    judged = (
-        counts.get(SUPPORTED, 0)
-        + counts.get(LOOSELY, 0)
-        + counts.get(PARTIAL, 0)
-        + counts.get(UNSUPPORTED, 0)
-        + counts.get(CONTRADICTED, 0)
-    )
-    faithful_n = counts.get(SUPPORTED, 0) + counts.get(LOOSELY, 0)
-    headline = {
-        "5": counts.get(SUPPORTED, 0),
-        "4": counts.get(LOOSELY, 0),
-        "3": counts.get(PARTIAL, 0),
-        "2": counts.get(UNSUPPORTED, 0),
-        "1": counts.get(CONTRADICTED, 0),
-    }
+    judged = counts.get(SUPPORTED, 0) + counts.get(UNSUPPORTED, 0) + counts.get(CONTRADICTED, 0)
+    supported_n = counts.get(SUPPORTED, 0)
+    defect_n = counts.get(UNSUPPORTED, 0) + counts.get(CONTRADICTED, 0)
     return {
         "n_claims": len(results),
         "counts": counts,
         "n_cited_judged": judged,
-        "faithfulness_rate": (faithful_n / judged) if judged else None,
-        "headline": headline,
+        "faithfulness_rate": (supported_n / judged) if judged else None,
+        "defect_rate": (defect_n / judged) if judged else None,
     }

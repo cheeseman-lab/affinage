@@ -15,10 +15,7 @@ def _fake_resp(text="{}"):
 
 _TIMELINE_JSON = '{"discoveries":[],"current_model":""}'
 
-_NARRATIVE_JSON = (
-    '{"mechanistic_narrative":"test","teleology":[],'
-    '"mechanism_profile":null}'
-)
+_NARRATIVE_JSON = '{"mechanistic_narrative":"test","teleology":[],"mechanism_profile":null}'
 
 
 def test_mine_timeline_uses_custom_system_prompt():

@@ -65,7 +65,10 @@ def _prefetch_one_gene(gene: str, source: str = "pubmed", precision: dict | None
     full_name = prefetch_data.get("uniprot", {}).get("full_name", "")
     precision = precision or {}
     papers = fetch_papers(
-        gene, aliases, full_name=full_name, source=source,
+        gene,
+        aliases,
+        full_name=full_name,
+        source=source,
         canonical_universe=precision.get("canonical_universe"),
         denylist=precision.get("denylist"),
         fanout=precision.get("fanout"),
@@ -103,6 +106,7 @@ def prefetch_all(
     max_workers: int = 4,
     use_precision: bool = True,
     prep_dir: Path = PREP_DIR,
+    refresh: bool = False,
 ) -> dict[str, Path]:
     """
     Parallel prefetch for all genes. Saves prep JSON per gene to disk.
@@ -115,6 +119,12 @@ def prefetch_all(
 
     `prep_dir` lets callers namespace the on-disk corpus cache; defaults to the
     module PREP_DIR.
+
+    `refresh` (default False) re-fetches every gene even if a prep JSON already
+    exists, overwriting the on-disk corpus. The default reuse makes partial-run
+    restarts cheap; a maintenance rerun that must detect newly-published papers
+    sets refresh=True so the diff compares against a current corpus rather than
+    the stale cache that produced the prior record.
     """
     prep_dir.mkdir(parents=True, exist_ok=True)
     genes = [g.upper() for g in genes]
@@ -122,11 +132,12 @@ def prefetch_all(
 
     # Reuse existing prep JSONs on disk — _prefetch_one_gene re-hits PubMed
     # every call, so the cache here saves real HTTP work after a partial run.
+    # refresh=True bypasses the cache so a fresh corpus is fetched.
     cached: list[str] = []
     todo: list[str] = []
     for gene in genes:
         path = prep_dir / f"{gene}.json"
-        if path.exists() and path.stat().st_size > 0:
+        if not refresh and path.exists() and path.stat().st_size > 0:
             results[gene] = path
             cached.append(gene)
         else:
@@ -147,10 +158,15 @@ def prefetch_all(
 
     precision = load_precision_inputs() if use_precision else None
     if precision:
+        cu = precision["canonical_universe"]
+        cu_desc = (
+            f"{len(cu)} alias-collision tokens"
+            if isinstance(cu, dict)
+            else f"{len(cu)} canonical symbols"
+        )
         logger.info(
             f"  precision layer active — {len(precision['denylist'])} catalog PMIDs, "
-            f"{len(precision['canonical_universe'])} canonical symbols, "
-            f"fan-out for {len(precision['fanout'])} PMIDs"
+            f"{cu_desc}, fan-out for {len(precision['fanout'])} PMIDs"
         )
 
     def _run(gene: str) -> tuple[str, dict | None, Exception | None]:
@@ -473,11 +489,13 @@ def assemble_records(
         timeline, raw1, s1_usage = stage1_results[gene]
         if timeline.discoveries:
             narrative, raw2, s2_usage = stage2_results.get(
-                gene, (Narrative(mechanistic_narrative="Stage 2 failed", teleology=[]), "", empty_usage)
+                gene,
+                (Narrative(mechanistic_narrative="Stage 2 failed", teleology=[]), "", empty_usage),
             )
         else:
             narrative = Narrative(
-                mechanistic_narrative="No mechanistic discoveries found in literature.", teleology=[]
+                mechanistic_narrative="No mechanistic discoveries found in literature.",
+                teleology=[],
             )
             raw2 = ""
             s2_usage = empty_usage

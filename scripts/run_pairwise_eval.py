@@ -69,16 +69,21 @@ def load_cohort(
     reference_db_path: Path,
     limit: int | None,
     seed: int,
+    uniprot_db: Path | None = None,
 ) -> list[tuple[str, str, str]]:
     """Return [(gene, candidate_narrative, opponent_text), ...].
 
     candidate_narrative: gene_mechanistic_narrative.mechanistic_narrative from
         db_path, length > 100, not a refusal.
     opponent_text:
-        - reference="uniprot": gene_uniprot.function_text from reference_db_path,
-          length > 60
-        - reference="v0":      gene_mechanistic_narrative.mechanistic_narrative
+        - reference="uniprot": gene_uniprot.function_text from *uniprot_db*
+          (falls back to reference_db_path when uniprot_db is None), length > 60
+        - reference="baseline": gene_mechanistic_narrative.mechanistic_narrative
           from reference_db_path, length > 100, NOT a refusal
+
+    The uniprot_db split lets ablation variant DBs (which lack gene_uniprot)
+    borrow UniProt text from the main genome-wide DB (e.g. results/affinage.db)
+    without having to copy the table into every variant DB.
 
     Two SELECTs (one per DB), both mode=ro, merged by gene (inner-join in Python).
     """
@@ -88,84 +93,96 @@ def load_cohort(
         "WHERE length(mechanistic_narrative) > 100"
     ).fetchall()
     cand_con.close()
-    candidates: dict[str, str] = {
-        g: n for g, n in cand_rows if not _REFUSAL.match(n)
-    }
+    candidates: dict[str, str] = {g: n for g, n in cand_rows if not _REFUSAL.match(n)}
 
-    ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
-    try:
-        if reference == "baseline":
+    if reference == "baseline":
+        ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
+        try:
             ref_rows = ref_con.execute(
                 "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
                 "WHERE length(mechanistic_narrative) > 100"
             ).fetchall()
-            opponents: dict[str, str] = {
-                g: n for g, n in ref_rows if not _REFUSAL.match(n)
-            }
-        else:
-            ref_rows = ref_con.execute(
-                "SELECT gene, function_text FROM gene_uniprot "
-                "WHERE length(function_text) > 60"
+            opponents: dict[str, str] = {g: n for g, n in ref_rows if not _REFUSAL.match(n)}
+        except sqlite3.OperationalError as exc:
+            sys.exit(
+                f"reference DB {reference_db_path} missing required table "
+                f"(--reference={reference}) — pass --reference-db pointing at a DB "
+                f"that has it (e.g. results/affinage.db). underlying error: {exc}"
+            )
+        finally:
+            ref_con.close()
+    else:
+        # "uniprot": read gene_uniprot.function_text from uniprot_db (or reference_db_path)
+        uni_path = uniprot_db if uniprot_db is not None else reference_db_path
+        uni_con = sqlite3.connect(f"file:{uni_path}?mode=ro", uri=True)
+        try:
+            ref_rows = uni_con.execute(
+                "SELECT gene, function_text FROM gene_uniprot WHERE length(function_text) > 60"
             ).fetchall()
             opponents = dict(ref_rows)
-    except sqlite3.OperationalError as exc:
-        sys.exit(
-            f"reference DB {reference_db_path} missing required table "
-            f"(--reference={reference}) — pass --reference-db pointing at a DB "
-            f"that has it (e.g. results/affinage.db). underlying error: {exc}"
-        )
-    finally:
-        ref_con.close()
+        except sqlite3.OperationalError as exc:
+            sys.exit(
+                f"reference DB {uni_path} missing required table "
+                f"(--reference={reference}) — pass --reference-db pointing at a DB "
+                f"that has it (e.g. results/affinage.db). underlying error: {exc}"
+            )
+        finally:
+            uni_con.close()
 
-    cohort = [
-        (g, candidates[g], opponents[g])
-        for g in candidates
-        if g in opponents
-    ]
+    cohort = [(g, candidates[g], opponents[g]) for g in candidates if g in opponents]
     if limit and limit < len(cohort):
         random.seed(seed)
         cohort = random.sample(cohort, limit)
     return cohort
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=500, help="sample N genes (0/--all = all)")
-    ap.add_argument("--all", action="store_true", help="use the full cohort")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
-    ap.add_argument("--db", type=Path, default=DB_PATH)
-    ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
-    ap.add_argument("--reference-db", type=Path, default=None)
-    ap.add_argument("--out", type=Path, default=Path("results/pairwise_eval"))
-    args = ap.parse_args()
+def run_pairwise(
+    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    db: Path,
+    out: Path,
+    reference: str = "uniprot",
+    reference_db: Path | None = None,
+    limit: int | None = 500,
+    seed: int = 0,
+    uniprot_db: Path | None = None,
+) -> dict:
+    """Score pairwise comparisons for all genes in *db* using a pre-built *judge*.
 
-    reference_db = args.reference_db if args.reference_db is not None else args.db
-    limit = None if args.all else (args.limit or None)
-    cohort = load_cohort(args.db, args.reference, reference_db, limit, args.seed)
+    Separating data-prep and scoring from model construction lets the
+    consolidated runner load VLLM once and call this for each comparison.
+
+    *reference* is "uniprot" (opponent from gene_uniprot.function_text) or
+    "baseline" (opponent from gene_mechanistic_narrative in *reference_db*).
+    When *reference_db* is None it defaults to *db* (single-DB invocation).
+
+    *uniprot_db* overrides where gene_uniprot.function_text is read from when
+    reference="uniprot".  Useful when the candidate DB (e.g. an ablation variant)
+    lacks a gene_uniprot table and the text must come from the main genome-wide DB
+    (e.g. results/affinage.db).  When None, falls back to reference_db (or db).
+
+    Returns the aggregate summary dict (also written to *out*/summary.json).
+    """
+    ref_db = reference_db if reference_db is not None else db
+    cohort = load_cohort(db, reference, ref_db, limit, seed, uniprot_db=uniprot_db)
     if not cohort:
-        if args.reference == "baseline":
-            sys.exit(
-                "empty cohort — check --db has narratives and "
-                "--reference-db has baseline narratives (gene_mechanistic_narrative)"
+        if reference == "baseline":
+            raise ValueError(
+                f"empty cohort — check {db} has narratives and "
+                f"{ref_db} has baseline narratives (gene_mechanistic_narrative)"
             )
         else:
-            sys.exit(
-                "empty cohort — check --db has narratives and "
-                "--reference-db has gene_uniprot.function_text"
+            raise ValueError(
+                f"empty cohort — check {db} has narratives and "
+                f"{ref_db} has gene_uniprot.function_text"
             )
     print(f"cohort: {len(cohort)} genes ({len(cohort) * 2} judgements, both orderings)")
 
-    # Flatten both orderings into one batch; remember which (gene, ordering) each is.
     pairs_by_gene: dict[str, tuple] = {}
     instructions: list[str] = []
     resp_a: list[str] = []
     resp_b: list[str] = []
-    index: list[tuple[str, str]] = []  # (gene, "ab"|"ba")
+    index: list[tuple[str, str]] = []
     for gene, aff, uni in cohort:
-        # build_pairs' second param is named uniprot_text but is source-blind;
-        # uni carries whichever reference (uniprot or v0) was selected.
         ab, ba = build_pairs(gene, aff, uni)
         pairs_by_gene[gene] = (ab, ba)
         for tag, p in (("ab", ab), ("ba", ba)):
@@ -174,14 +191,6 @@ def main() -> None:
             resp_b.append(p.response_b)
             index.append((gene, tag))
 
-    # Prometheus batched relative grading (GPU). Imported here so the module
-    # imports without the eval stack installed (e.g. on the head node).
-    from prometheus_eval import PrometheusEval
-    from prometheus_eval.prompts import RELATIVE_PROMPT
-    from prometheus_eval.vllm import VLLM
-
-    model = VLLM(model=args.model, tensor_parallel_size=args.tensor_parallel)
-    judge = PrometheusEval(model=model, relative_grade_template=RELATIVE_PROMPT)
     feedbacks, scores = judge.relative_grade(
         instructions=instructions,
         responses_A=resp_a,
@@ -190,7 +199,6 @@ def main() -> None:
         reference_answers=None,
     )
 
-    # Map scores back per gene/ordering. Prometheus returns "A"/"B"; anything else -> tie.
     picks: dict[str, dict[str, str]] = {}
     fb: dict[str, dict[str, str]] = {}
     for (gene, tag), score, feedback in zip(index, scores, feedbacks):
@@ -212,17 +220,56 @@ def main() -> None:
         )
 
     agg = aggregate(results)
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "summary.json").write_text(json.dumps(agg, indent=2))
-    with open(args.out / "verdicts.csv", "w", newline="") as f:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(agg, indent=2))
+    with open(out / "verdicts.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["gene", "verdict", "pick_ab", "pick_ba"])
         for r in results:
             w.writerow([r["gene"], r["verdict"], r["pick_ab"], r["pick_ba"]])
-    (args.out / "feedbacks.json").write_text(json.dumps(results, indent=2))
+    (out / "feedbacks.json").write_text(json.dumps(results, indent=2))
 
     print(json.dumps(agg, indent=2))
-    print(f"wrote -> {args.out}/ (summary.json, verdicts.csv, feedbacks.json)")
+    print(f"wrote -> {out}/ (summary.json, verdicts.csv, feedbacks.json)")
+    return agg
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=500, help="sample N genes (0/--all = all)")
+    ap.add_argument("--all", action="store_true", help="use the full cohort")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--tensor-parallel", type=int, default=2)
+    ap.add_argument("--db", type=Path, default=DB_PATH)
+    ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
+    ap.add_argument("--reference-db", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=Path("results/pairwise_eval"))
+    args = ap.parse_args()
+
+    limit = None if args.all else (args.limit or None)
+
+    # Prometheus batched relative grading (GPU). Imported here so the module
+    # imports without the eval stack installed (e.g. on the head node).
+    from prometheus_eval import PrometheusEval
+    from prometheus_eval.prompts import RELATIVE_PROMPT
+    from prometheus_eval.vllm import VLLM
+
+    model = VLLM(model=args.model, tensor_parallel_size=args.tensor_parallel)
+    judge = PrometheusEval(model=model, relative_grade_template=RELATIVE_PROMPT)
+
+    try:
+        run_pairwise(
+            judge,
+            args.db,
+            args.out,
+            reference=args.reference,
+            reference_db=args.reference_db,
+            limit=limit,
+            seed=args.seed,
+        )
+    except ValueError as exc:
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

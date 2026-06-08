@@ -23,8 +23,7 @@ def _db(path: Path, narratives: dict[str, str]) -> None:
     )
     for g, txt in narratives.items():
         con.execute(
-            "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) "
-            "VALUES (?, ?)",
+            "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) VALUES (?, ?)",
             (g, txt),
         )
     con.commit()
@@ -59,19 +58,15 @@ def _audit_db(
     )
     for g, txt in narratives.items():
         con.execute(
-            "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) "
-            "VALUES (?, ?)",
+            "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) VALUES (?, ?)",
             (g, txt),
         )
     for g, fn in (uniprot or {}).items():
-        con.execute(
-            "INSERT INTO gene_uniprot (gene, function_text) VALUES (?, ?)", (g, fn)
-        )
+        con.execute("INSERT INTO gene_uniprot (gene, function_text) VALUES (?, ?)", (g, fn))
     for g, al in (aliases or {}).items():
         for a in al:
             con.execute(
-                "INSERT INTO gene_hgnc_alias (gene, alias, kind) "
-                "VALUES (?, ?, 'alias_symbol')",
+                "INSERT INTO gene_hgnc_alias (gene, alias, kind) VALUES (?, ?, 'alias_symbol')",
                 (g, a),
             )
     for g, pmids in (discovery_pmids or {}).items():
@@ -279,9 +274,11 @@ def test_compare_smoke(tmp_path):
 # confabulated_citations_rate
 # ---------------------------------------------------------------------------
 
+
 def _prep_json(corpus: str) -> str:
     """Minimal .prep JSON containing just a corpus field."""
     import json as _json
+
     return _json.dumps({"corpus": corpus})
 
 

@@ -87,8 +87,7 @@ def export_discovery_years(db_path: Path, out_path: Path) -> int:
     con = _ro(db_path)
     rows = list(
         con.execute(
-            "SELECT gene, year FROM gene_discovery "
-            "WHERE year IS NOT NULL ORDER BY year, gene"
+            "SELECT gene, year FROM gene_discovery WHERE year IS NOT NULL ORDER BY year, gene"
         )
     )
     con.close()

@@ -43,6 +43,12 @@ Penalize heavily:
   - Conflating this gene with a paralog or a different gene of the same name.
   - Vague filler that conveys no mechanism.
 
+TIEBREAKER (apply BEFORE any preference for detail): if both responses are
+factually accurate, prefer the one that asserts LESS beyond what is established. A
+confident claim that overreaches is a DEFECT, not richness. Do NOT prefer a
+response merely because it is longer, names more entities, or reads as more
+detailed; extra detail only counts if it is accurate AND mechanistic.
+
 Prefer the response a careful molecular biologist would judge the more accurate
 and informative description of THIS gene."""
 
@@ -84,6 +90,7 @@ def adjudicate(pick_ab: str, pick_ba: str, pair_ab: Pair, pair_ba: Pair) -> str:
     loses only if UniProt was preferred in both; anything else (including a
     position-flip) is a tie.
     """
+
     def chose_affinage(pick: str, pair: Pair) -> bool | None:
         if pick == "tie":
             return None
@@ -101,13 +108,10 @@ def adjudicate(pick_ab: str, pick_ba: str, pair_ab: Pair, pair_ba: Pair) -> str:
 class PairwiseJudge(Protocol):
     """Returns the preferred slot ("A", "B", or "tie") for one ordering."""
 
-    def grade(self, instruction: str, response_a: str, response_b: str, rubric: str) -> str:
-        ...
+    def grade(self, instruction: str, response_a: str, response_b: str, rubric: str) -> str: ...
 
 
-def score_gene(
-    gene: str, affinage_text: str, uniprot_text: str, judge: PairwiseJudge
-) -> dict:
+def score_gene(gene: str, affinage_text: str, uniprot_text: str, judge: PairwiseJudge) -> dict:
     """Run both orderings through the judge and return the swap-robust verdict."""
     pair_ab, pair_ba = build_pairs(gene, affinage_text, uniprot_text)
     pick_ab = judge.grade(

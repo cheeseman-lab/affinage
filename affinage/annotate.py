@@ -31,6 +31,14 @@ PRICING = {
     "claude-haiku-4-5-20251001": {"input": 0.80, "output": 4.0},
 }
 
+# 1M-context beta pricing tiers for Sonnet 4.6.
+# Above 200K input tokens the per-token rate doubles for input and output.
+_1M_BETA_FLAG = "context-1m-2025-08-07"
+_1M_INPUT_THRESHOLD = 200_000
+_1M_PRICING_HIGH = {
+    "claude-sonnet-4-6": {"input": 6.0, "output": 22.5},
+}
+
 SYSTEM_PROMPT = """\
 You are extracting a timeline of mechanistic discoveries from a corpus of papers about a gene.
 
@@ -255,6 +263,7 @@ def mine_timeline(
     api_key: str | None = None,
     system_prompt: str | None = None,
     aliases: list[str] | None = None,
+    betas: list[str] | None = None,
 ) -> tuple[Timeline, dict, str]:
     """
     Stage 1: read paper corpus → Timeline + cost dict.
@@ -268,6 +277,12 @@ def mine_timeline(
     When non-empty, a one-line alias hint is prepended to the user prompt so
     the model can connect ambiguous symbol matches (e.g. "PC" → "pyruvate
     carboxylase") without switching to a more expensive model.
+
+    `betas`: optional list of Anthropic beta header values (e.g.
+    ``["context-1m-2025-08-07"]``).  When non-empty the request is issued
+    with ``extra_headers={"anthropic-beta": ",".join(betas)}``.  Cost
+    accounting applies the 1M-tier premium when the flag is present and
+    input_tokens > 200K.  Default ``None`` → identical to existing behavior.
     """
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
     client = anthropic.Anthropic(api_key=key)
@@ -290,6 +305,10 @@ def mine_timeline(
         f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
     )
 
+    extra_headers: dict[str, str] = {}
+    if betas:
+        extra_headers["anthropic-beta"] = ",".join(betas)
+
     t0 = time.time()
     raw_text = ""
     for attempt in range(3):
@@ -299,6 +318,7 @@ def mine_timeline(
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": user_prompt}],
+                **({"extra_headers": extra_headers} if extra_headers else {}),
             )
         except Exception as e:
             msg = str(e).lower()
@@ -330,23 +350,36 @@ def mine_timeline(
         logger.error(f"Stage 1 returned empty text after 3 attempts for {gene}")
     elapsed = time.time() - t0
 
-    pricing = PRICING.get(model, {"input": 3.0, "output": 15.0})
-    cost_usd = (
-        response.usage.input_tokens * pricing["input"]
-        + response.usage.output_tokens * pricing["output"]
-    ) / 1_000_000
+    input_tokens = response.usage.input_tokens
+    output_tokens = response.usage.output_tokens
+
+    # Apply 1M-tier pricing premium when the beta flag is active and input
+    # exceeds the 200K threshold.
+    use_1m_tier = (
+        betas is not None
+        and _1M_BETA_FLAG in betas
+        and input_tokens > _1M_INPUT_THRESHOLD
+        and model in _1M_PRICING_HIGH
+    )
+    if use_1m_tier:
+        pricing = _1M_PRICING_HIGH[model]
+    else:
+        pricing = PRICING.get(model, {"input": 3.0, "output": 15.0})
+
+    cost_usd = (input_tokens * pricing["input"] + output_tokens * pricing["output"]) / 1_000_000
 
     logger.info(
         f"Stage 1 done in {elapsed:.1f}s — model: {model}, "
-        f"input: {response.usage.input_tokens:,}, output: {response.usage.output_tokens:,}"
+        f"input: {input_tokens:,}, output: {output_tokens:,}"
+        + (" [1M-tier pricing]" if use_1m_tier else "")
     )
 
     timeline = _parse_timeline(raw_text, gene)
 
     cost = {
         "sonnet_model": model,
-        "sonnet_input_tokens": response.usage.input_tokens,
-        "sonnet_output_tokens": response.usage.output_tokens,
+        "sonnet_input_tokens": input_tokens,
+        "sonnet_output_tokens": output_tokens,
         "sonnet_usd": round(cost_usd, 4),
         "sonnet_elapsed_seconds": round(elapsed, 1),
         "stage1_stop_reason": response.stop_reason,

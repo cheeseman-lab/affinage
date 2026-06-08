@@ -127,30 +127,63 @@ def main() -> None:
     summaries = [summarize_variant(db) for db in dbs]
     summaries.sort(key=lambda s: (s["flagged"], -s["substantive"]))
 
-    hdr = (f"{'variant':12s} {'subst':>5} {'refus':>5} {'pfail':>5} {'flag':>4} "
-           f"{'R7':>3} {'cov':>5} {'len':>5} {'$':>7}  rules")
+    hdr = (
+        f"{'variant':12s} {'subst':>5} {'refus':>5} {'pfail':>5} {'flag':>4} "
+        f"{'R7':>3} {'cov':>5} {'len':>5} {'$':>7}  rules"
+    )
     print(hdr)
     print("-" * len(hdr))
     for s in summaries:
         cov = f"{s['median_coverage']:.0%}" if s["median_coverage"] is not None else "—"
         rules = ",".join(f"{k}:{v}" for k, v in s["rule_counts"].items())
-        print(f"{s['variant']:12s} {s['substantive']:>5} {s['refusal']:>5} "
-              f"{s['parse_fail']:>5} {s['flagged']:>4} {s['R7']:>3} {cov:>5} "
-              f"{s['median_len']:>5} {s['cost_usd']:>7.2f}  {rules}")
+        print(
+            f"{s['variant']:12s} {s['substantive']:>5} {s['refusal']:>5} "
+            f"{s['parse_fail']:>5} {s['flagged']:>4} {s['R7']:>3} {cov:>5} "
+            f"{s['median_len']:>5} {s['cost_usd']:>7.2f}  {rules}"
+        )
 
     common = common_pass_set({s["variant"]: s["substantive_genes"] for s in summaries})
-    print(f"\nCommon pass-set (substantive in ALL {len(summaries)} variants): "
-          f"{len(common)} genes — the fair Tier-2 evaluation set")
+    print(
+        f"\nCommon pass-set (substantive in ALL {len(summaries)} variants): "
+        f"{len(common)} genes — the fair Tier-2 evaluation set"
+    )
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w") as fh:
         w = csv.writer(fh)
-        w.writerow(["variant", "n", "substantive", "refusal", "parse_fail", "api_refusal",
-                    "flagged", "R7", "median_coverage", "median_len", "cost_usd", "rule_counts"])
+        w.writerow(
+            [
+                "variant",
+                "n",
+                "substantive",
+                "refusal",
+                "parse_fail",
+                "api_refusal",
+                "flagged",
+                "R7",
+                "median_coverage",
+                "median_len",
+                "cost_usd",
+                "rule_counts",
+            ]
+        )
         for s in summaries:
-            w.writerow([s["variant"], s["n"], s["substantive"], s["refusal"], s["parse_fail"],
-                        s["api_refusal"], s["flagged"], s["R7"], s["median_coverage"],
-                        s["median_len"], s["cost_usd"], json.dumps(s["rule_counts"])])
+            w.writerow(
+                [
+                    s["variant"],
+                    s["n"],
+                    s["substantive"],
+                    s["refusal"],
+                    s["parse_fail"],
+                    s["api_refusal"],
+                    s["flagged"],
+                    s["R7"],
+                    s["median_coverage"],
+                    s["median_len"],
+                    s["cost_usd"],
+                    json.dumps(s["rule_counts"]),
+                ]
+            )
     (args.out.parent / "common_pass_set.txt").write_text("\n".join(sorted(common)) + "\n")
     print(f"wrote {args.out} + common_pass_set.txt")
 

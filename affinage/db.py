@@ -158,12 +158,8 @@ CREATE TABLE IF NOT EXISTS gene_term (
 )
 """
 
-_CREATE_GENE_TERM_TERM_INDEX = (
-    "CREATE INDEX IF NOT EXISTS ix_gene_term_term ON gene_term(term_id)"
-)
-_CREATE_GENE_TERM_AXIS_INDEX = (
-    "CREATE INDEX IF NOT EXISTS ix_gene_term_axis ON gene_term(axis)"
-)
+_CREATE_GENE_TERM_TERM_INDEX = "CREATE INDEX IF NOT EXISTS ix_gene_term_term ON gene_term(term_id)"
+_CREATE_GENE_TERM_AXIS_INDEX = "CREATE INDEX IF NOT EXISTS ix_gene_term_axis ON gene_term(axis)"
 
 _CREATE_GENE_PARTNER_TABLE = """
 CREATE TABLE IF NOT EXISTS gene_partner (

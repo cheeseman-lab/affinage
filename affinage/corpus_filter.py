@@ -18,11 +18,27 @@ import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
+from .alias_filter import build_alias_owners
 from .db import DB_PATH
 
 DENYLIST_CACHE = Path(".cache/catalog_denylist.json")
+HGNC_COMPLETE_SET = Path(".cache/hgnc_complete_set.json")
 
 CATALOG_FANOUT_THRESHOLD = 50  # PMIDs in > this many gene corpora are pan-gene catalogs
+
+
+def load_alias_owners(hgnc_path: Path = HGNC_COMPLETE_SET) -> dict[str, set[str]]:
+    """Build the alias-owners collision map from the cached HGNC complete set.
+
+    Returns {} if the HGNC dump is absent, leaving the alias filter a safe no-op.
+    """
+    if not hgnc_path.exists():
+        return {}
+    try:
+        docs = json.loads(hgnc_path.read_text()).get("docs", [])
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return build_alias_owners(docs)
 
 
 @contextlib.contextmanager
@@ -43,8 +59,7 @@ def load_fanout_map(db_path: Path = DB_PATH) -> dict[str, int]:
         return {
             r["pmid"]: r["n"]
             for r in con.execute(
-                "SELECT pmid, COUNT(DISTINCT gene) AS n "
-                "FROM gene_corpus_paper GROUP BY pmid"
+                "SELECT pmid, COUNT(DISTINCT gene) AS n FROM gene_corpus_paper GROUP BY pmid"
             )
         }
 
@@ -95,9 +110,7 @@ def drop_nonhuman_collisions(papers: list[dict]) -> tuple[list[dict], list[dict]
     return kept, dropped
 
 
-def drop_catalog_papers(
-    papers: list[dict], denylist: set[str]
-) -> tuple[list[dict], list[dict]]:
+def drop_catalog_papers(papers: list[dict], denylist: set[str]) -> tuple[list[dict], list[dict]]:
     """Partition into (kept, dropped). A paper is dropped iff it has a PMID
     in the denylist. Papers without a PMID are always kept."""
     kept, dropped = [], []
@@ -138,10 +151,11 @@ def _fanout_tier(fanout: int, title: str) -> int:
 
 def specificity_rank(papers: list[dict], fanout: dict[str, int]) -> list[dict]:
     """Rank by gene-specificity, NOT raw citations:
-       1. peer-reviewed before preprint
-       2. ascending fan-out tier (gene-specific first; catalogs sink)
-       3. citation count as the within-tier tiebreak
+    1. peer-reviewed before preprint
+    2. ascending fan-out tier (gene-specific first; catalogs sink)
+    3. citation count as the within-tier tiebreak
     """
+
     def key(p: dict):
         pmid = p.get("pmid") or ""
         fo = fanout.get(pmid, 1)
@@ -162,25 +176,29 @@ def catalog_fraction(papers: list[dict], denylist: set[str]) -> float:
     return n / len(papers)
 
 
-def load_precision_inputs(
-    db_path: Path = DB_PATH, denylist_cache: Path = DENYLIST_CACHE
-) -> dict:
+def load_precision_inputs(db_path: Path = DB_PATH, denylist_cache: Path = DENYLIST_CACHE) -> dict:
     """Load the three inputs the precision layer needs, ONCE per run, so the
     per-gene fetch can pass them down. Any piece that can't be loaded degrades
     to an empty set/dict, leaving that filter a safe no-op.
 
-    - canonical_universe: all canonical HGNC symbols (for alias-collision filtering)
+    - canonical_universe: the alias-owners collision map (token -> claiming HGNC
+      symbols) when the HGNC dump is present, else the bare set of canonical
+      symbols from the DB. Either form is accepted by `safe_query_terms`; the map
+      additionally catches alias-vs-alias collisions (e.g. MCT4 shared by SLC16A3
+      and SLC16A4), which the bare set cannot.
     - denylist: cached catalog PMIDs; rebuilt from the DB if the cache is absent
     - fanout: pmid -> gene-corpus count (for specificity ranking)
     """
-    canonical: set[str] = set()
+    canonical: set[str] | dict[str, set[str]] = set()
     denylist: set[str] = set()
     fanout: dict[str, int] = {}
-    try:
-        with _ro(db_path) as con:
-            canonical = {r["gene"] for r in con.execute("SELECT gene FROM genes")}
-    except sqlite3.OperationalError:
-        pass
+    canonical = load_alias_owners()  # full collision map from HGNC, or {} if absent
+    if not canonical:
+        try:
+            with _ro(db_path) as con:
+                canonical = {r["gene"] for r in con.execute("SELECT gene FROM genes")}
+        except sqlite3.OperationalError:
+            canonical = set()
     if denylist_cache.exists():
         try:
             denylist = set(json.loads(denylist_cache.read_text())["pmids"])

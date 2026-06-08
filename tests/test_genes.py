@@ -1,8 +1,7 @@
 import json
-from pathlib import Path
 from unittest.mock import patch
 
-from affinage.genes import get_protein_coding_genes, GENES_CACHE_PATH, CACHE_TTL_DAYS
+from affinage.genes import GENES_CACHE_PATH, get_protein_coding_genes
 
 
 def test_cache_path_is_in_dot_cache():
@@ -28,10 +27,7 @@ def test_returns_list_of_strings(tmp_path, monkeypatch):
 def test_cache_is_written(tmp_path, monkeypatch):
     cache_path = tmp_path / "hgnc.json"
     monkeypatch.setattr("affinage.genes.GENES_CACHE_PATH", cache_path)
-    fake_tsv = (
-        "hgnc_id\tsymbol\tlocus_type\n"
-        "HGNC:1\tA1BG\tgene with protein product\n"
-    )
+    fake_tsv = "hgnc_id\tsymbol\tlocus_type\nHGNC:1\tA1BG\tgene with protein product\n"
     with patch("affinage.genes._download_hgnc_tsv", return_value=fake_tsv):
         get_protein_coding_genes()
     assert cache_path.exists()
@@ -44,10 +40,15 @@ def test_cache_is_used_when_fresh(tmp_path, monkeypatch):
     cache_path = tmp_path / "hgnc.json"
     monkeypatch.setattr("affinage.genes.GENES_CACHE_PATH", cache_path)
     from datetime import datetime, timezone
-    cache_path.write_text(json.dumps({
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "genes": ["BRCA1", "TP53"],
-    }))
+
+    cache_path.write_text(
+        json.dumps(
+            {
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "genes": ["BRCA1", "TP53"],
+            }
+        )
+    )
     with patch("affinage.genes._download_hgnc_tsv") as mock_dl:
         genes = get_protein_coding_genes()
     mock_dl.assert_not_called()
@@ -58,14 +59,16 @@ def test_force_bypasses_cache(tmp_path, monkeypatch):
     cache_path = tmp_path / "hgnc.json"
     monkeypatch.setattr("affinage.genes.GENES_CACHE_PATH", cache_path)
     from datetime import datetime, timezone
-    cache_path.write_text(json.dumps({
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "genes": ["STALE_GENE"],
-    }))
-    fake_tsv = (
-        "hgnc_id\tsymbol\tlocus_type\n"
-        "HGNC:1\tBRCA1\tgene with protein product\n"
+
+    cache_path.write_text(
+        json.dumps(
+            {
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "genes": ["STALE_GENE"],
+            }
+        )
     )
+    fake_tsv = "hgnc_id\tsymbol\tlocus_type\nHGNC:1\tBRCA1\tgene with protein product\n"
     with patch("affinage.genes._download_hgnc_tsv", return_value=fake_tsv):
         genes = get_protein_coding_genes(force=True)
     assert "BRCA1" in genes
