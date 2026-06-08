@@ -72,6 +72,14 @@ def test_limit_threads_through():
     assert "--limit" in win.argv and "3" in win.argv
 
 
+def test_workers_threads_into_annotate_steps():
+    plan = rcp.build_plan(workers=8)
+    annotate = [s for s in plan if s.phase == "annotate"]
+    assert annotate, "expected annotate steps"
+    for s in annotate:
+        assert "--workers" in s.argv and "8" in s.argv
+
+
 def test_phase_ordering_is_annotate_audit_eval_aggregate():
     plan = rcp.build_plan(with_fulltext=True)
     seen_order = []

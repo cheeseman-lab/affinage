@@ -58,6 +58,7 @@ def build_plan(
     with_fulltext: bool = False,
     skip_prefetch: bool = False,
     limit: int | None = None,
+    workers: int = 4,
 ) -> list[Step]:
     """Return the ordered list of steps for the full cohort run.
 
@@ -66,6 +67,7 @@ def build_plan(
     from affinage.bucket_manifest import ABLATION_VARIANTS, cohort_manifest
 
     lim = [] if limit is None else ["--limit", str(limit)]
+    wrk = ["--workers", str(workers)]
     steps: list[Step] = []
 
     # ---- Layer 1: annotate → standard dbs --------------------------------
@@ -75,7 +77,7 @@ def build_plan(
         Step(
             "winning (run_cohort, refreshes .prep)",
             "annotate",
-            _py("run_cohort.py", *prefetch_flag, "--db", WINNING_DB, *lim),
+            _py("run_cohort.py", *prefetch_flag, "--db", WINNING_DB, *wrk, *lim),
         )
     )
     # Ablation sweep — 9 judged variants + 2 direct (load-bearing panel),
@@ -85,7 +87,9 @@ def build_plan(
         Step(
             "ablation sweep (9 variants + 2 direct)",
             "annotate",
-            _py("run_ablation.py", "--variants", *variants, *(lim or ["--limit", "100"])),
+            _py(
+                "run_ablation.py", "--variants", *variants, *wrk, *(lim or ["--limit", "100"])
+            ),
         )
     )
     # Memorization probes → winning DB's gene_memorization_probe.
@@ -102,6 +106,7 @@ def build_plan(
                 COHORT_TXT,
                 "--out",
                 "results/memorization",
+                *wrk,
                 *mem_limit,
             ),
         )
@@ -205,6 +210,14 @@ def main() -> None:
         "--refresh-prefetch); ONLY safe if .prep was already refreshed",
     )
     ap.add_argument("--limit", type=int, default=None, help="cap genes per step (smoke test)")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="annotation concurrency per pass, threaded into run_cohort/run_ablation/"
+        "memorization (default 4; 8 is safe given sqlite3's 5s busy-timeout and the "
+        "sub-second write windows amid ~50s API calls)",
+    )
     ap.add_argument("--dry-run", action="store_true", help="print the command plan and exit")
     args = ap.parse_args()
 
@@ -212,6 +225,7 @@ def main() -> None:
         with_fulltext=args.with_fulltext,
         skip_prefetch=args.skip_prefetch,
         limit=args.limit,
+        workers=args.workers,
     )
     rc = run_plan(plan, set(args.phase), args.dry_run)
     sys.exit(rc)
