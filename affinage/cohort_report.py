@@ -118,6 +118,41 @@ def audit_tier_counts(db: Path) -> dict:
     return out
 
 
+def narrative_outcomes(db: Path) -> dict:
+    """Per-bucket narrative outcome counts via the shared discovery-aware classifier
+    (substantive / refusal / parse_fail / api_refusal). A 0-discovery narrative is a
+    refusal even when paraphrased into prose — see affinage.narrative_status."""
+    from .narrative_status import (
+        API_REFUSAL,
+        PARSE_FAIL,
+        REFUSAL,
+        SUBSTANTIVE,
+        classify_narrative,
+    )
+
+    out = {SUBSTANTIVE: 0, REFUSAL: 0, PARSE_FAIL: 0, API_REFUSAL: 0}
+    if not Path(db).exists():
+        return out
+    con = sqlite3.connect(str(db))
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(
+            """SELECT g.gene, g.cost_json, m.mechanistic_narrative AS narr,
+                      (SELECT COUNT(*) FROM gene_discovery d WHERE d.gene=g.gene) AS nd
+               FROM genes g JOIN gene_mechanistic_narrative m ON g.gene=m.gene"""
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return out
+    finally:
+        con.close()
+    for r in rows:
+        cj = json.loads(r["cost_json"]) if r["cost_json"] else {}
+        s1 = (cj.get("stage1") or {}).get("stage1_stop_reason")
+        s2 = (cj.get("stage2") or {}).get("stage2_stop_reason")
+        out[classify_narrative(r["narr"], r["nd"], stage1_stop=s1, stage2_stop=s2)] += 1
+    return out
+
+
 def memorization_summary(db: Path) -> dict:
     """Summarize ``gene_memorization_probe`` rows: empty-corpus refusal count and
     wrong-corpus grounded count + mean grounded fraction. Missing DB/table →
@@ -270,6 +305,7 @@ def write_cohort_report(
         "winning": winning_headline(manifest, cohort_dir),
         "variant_judge": rows,
         "audit_by_bucket": {b.label: audit_tier_counts(b.db) for b in manifest},
+        "outcomes_by_bucket": {b.label: narrative_outcomes(b.db) for b in manifest},
     }
 
     (out_dir / "variant_judge.tex").write_text(variant_judge_latex(rows))

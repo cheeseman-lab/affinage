@@ -200,6 +200,52 @@ def test_audit_tier_counts_missing_db(tmp_path):
     assert c == {"IDENTITY": 0, "GROUNDING": 0, "BEHAVIOR": 0, "total": 0}
 
 
+def test_narrative_outcomes_classifies_prose_refusal(tmp_path):
+    """A 0-discovery prose 'refusal' must count as refusal, not substantive."""
+    from affinage.db import init_db, upsert_record
+    from affinage.schemas import Discovery, GeneRecord, Narrative, Timeline
+
+    db = tmp_path / "v.db"
+    init_db(db)
+
+    def _rec(gene, disc, text):
+        return GeneRecord(
+            gene=gene,
+            timeline=Timeline(discoveries=disc, current_model="m"),
+            narrative=Narrative(mechanistic_narrative=text, teleology=[]),
+            prefetch_data={},
+            corpus_meta=[],
+            cost={"total_usd": 0.0},
+            run_date="2026-06-08",
+            stage1_raw="",
+            stage2_raw="",
+        )
+
+    # substantive: a discovery + a real narrative
+    upsert_record(
+        _rec(
+            "AAA",
+            [Discovery(year=2020, finding="does X", method="WB", confidence="High")],
+            "AAA is a kinase that phosphorylates substrate X to drive mitosis. " * 3,
+        ),
+        db,
+    )
+    # prose refusal: long narrative but ZERO discoveries (weaker model paraphrased the stub)
+    upsert_record(
+        _rec(
+            "BBB",
+            [],
+            "BBB encodes a keratin-associated protein. No mechanistic characterization "
+            "has been reported in the available literature whatsoever here.",
+        ),
+        db,
+    )
+    out = cr.narrative_outcomes(db)
+    assert out["substantive"] == 1  # AAA
+    assert out["refusal"] == 1  # BBB — prose on empty timeline
+    assert out["parse_fail"] == 0
+
+
 def test_memorization_summary(tmp_path):
     db = tmp_path / "100_gene.db"
     _make_db_with_audit_and_probes(db)

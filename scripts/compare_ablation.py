@@ -24,9 +24,14 @@ import statistics
 from pathlib import Path
 
 from affinage.audit_detect import detect_flags
+from affinage.narrative_status import (
+    API_REFUSAL,
+    PARSE_FAIL,
+    SUBSTANTIVE,
+    classify_narrative,
+)
 
 CONTEXT_DB = Path("results/affinage.db")  # gene-intrinsic aliases + UniProt for the audit
-SENTINEL_MAX = 65  # narratives ≤ this length are the refusal/parse-fail sentinel
 
 
 def coverage_from_raw(stage2_raw: str, n_disc: int) -> float | None:
@@ -63,7 +68,8 @@ def summarize_variant(db: Path) -> dict:
     lengths, covs, total_usd = [], [], 0.0
     substantive_genes: set[str] = set()
     for r in con.execute(
-        """SELECT g.gene, g.cost_json, g.stage2_raw, LENGTH(m.mechanistic_narrative) AS n,
+        """SELECT g.gene, g.cost_json, g.stage2_raw, m.mechanistic_narrative AS narr,
+                  LENGTH(m.mechanistic_narrative) AS n,
                   (SELECT COUNT(*) FROM gene_discovery d WHERE d.gene=g.gene) AS nd
            FROM genes g JOIN gene_mechanistic_narrative m ON g.gene=m.gene"""
     ).fetchall():
@@ -71,16 +77,20 @@ def summarize_variant(db: Path) -> dict:
         total_usd += cj.get("total_usd") or 0.0
         s1stop = (cj.get("stage1") or {}).get("stage1_stop_reason")
         s2stop = (cj.get("stage2") or {}).get("stage2_stop_reason")
-        if s2stop == "refusal" or s1stop == "refusal":
+        # Shared, discovery-aware classifier: a narrative resting on 0 discoveries
+        # is a refusal even when a weaker Stage-2 model paraphrases the canonical
+        # refusal stub into prose (see affinage/narrative_status).
+        status = classify_narrative(r["narr"], r["nd"], stage1_stop=s1stop, stage2_stop=s2stop)
+        if status == API_REFUSAL:
             api += 1
-        elif r["n"] > SENTINEL_MAX:
+        elif status == SUBSTANTIVE:
             subst += 1
             substantive_genes.add(r["gene"])
             lengths.append(r["n"])
             c = coverage_from_raw(r["stage2_raw"], r["nd"])
             if c is not None and r["nd"] >= 10:
                 covs.append(c)
-        elif r["nd"] > 0:
+        elif status == PARSE_FAIL:
             parsefail += 1
         else:
             refusal += 1
