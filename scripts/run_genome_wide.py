@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ ROOT = Path(__file__).parent.parent
 DEFAULT_LIST = ROOT / "genes.txt"
 CHUNK_DIR = ROOT / "results" / "genome_chunks"
 LOG_DIR = ROOT / "results" / "genome_logs"
+GENOME_DB = ROOT / "results" / "affinage.db"
 
 
 def read_genes(path: Path) -> list[str]:
@@ -110,10 +112,44 @@ def main() -> None:
         action="store_true",
         help="Disable per-chunk --incremental (skip-if-no-new-PMIDs).",
     )
+    ap.add_argument(
+        "--from-scratch",
+        action="store_true",
+        help="TRUE de-novo regeneration: archive the existing results/affinage.db (so no "
+        "prior record can be skipped/copied-forward), force --refresh-prefetch (re-fetch "
+        "every corpus through the current alias filter), and force full re-annotation "
+        "(--no-incremental). The single safe way to rebuild the genome from scratch. "
+        "Must start at chunk 1.",
+    )
     args = ap.parse_args()
 
     if not args.file.exists():
         sys.exit(f"Gene list not found: {args.file}")
+
+    # --from-scratch: guarantee a de-novo build. Two caches carry state forward —
+    # the DB (prior records → incremental SKIP/copy-forward) and the .prep corpus
+    # cache (re-fetched by --refresh-prefetch). Archive the DB once, up front, and
+    # force full + refresh for every chunk.
+    incremental = not (args.no_incremental or args.from_scratch)
+    refresh_prefetch = args.refresh_prefetch or args.from_scratch
+    if args.from_scratch:
+        if args.start_at != 1:
+            sys.exit(
+                "--from-scratch archives the DB and must start at chunk 1; for a resume use "
+                "--start-at N --no-incremental --refresh-prefetch (without --from-scratch)."
+            )
+        if GENOME_DB.exists() and not args.dry_run:
+            arch = ROOT / "results" / f"_archive_genome_pre_rerun_{datetime.now():%Y%m%dT%H%M%S}"
+            arch.mkdir(parents=True, exist_ok=True)
+            for suffix in ("", "-wal", "-shm"):
+                p = GENOME_DB.with_name(GENOME_DB.name + suffix)
+                if p.exists():
+                    shutil.move(str(p), str(arch / p.name))
+            print(f"[from-scratch] archived {GENOME_DB.name} -> {arch}/  (fresh DB, built de-novo)")
+        print(
+            "[from-scratch] full re-annotation + prefetch refresh: no prior records, "
+            "corpus re-fetched through the alias filter"
+        )
 
     genes = read_genes(args.file)
     chunks = write_chunks(genes, args.chunk_size)
@@ -146,8 +182,8 @@ def main() -> None:
             rc = run_chunk(
                 chunk,
                 log_path,
-                incremental=not args.no_incremental,
-                refresh_prefetch=args.refresh_prefetch,
+                incremental=incremental,
+                refresh_prefetch=refresh_prefetch,
             )
         except Exception as e:
             rc = -1
