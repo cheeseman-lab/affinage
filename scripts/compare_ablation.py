@@ -31,8 +31,6 @@ from affinage.narrative_status import (
     classify_narrative,
 )
 
-CONTEXT_DB = Path("results/affinage.db")  # gene-intrinsic aliases + UniProt for the audit
-
 
 def coverage_from_raw(stage2_raw: str, n_disc: int) -> float | None:
     """Distinct in-range [#idx] discovery citations in the raw Stage-2 output / n_disc.
@@ -96,7 +94,12 @@ def summarize_variant(db: Path) -> dict:
             refusal += 1
     con.close()
 
-    flags = detect_flags(db, context_db=CONTEXT_DB if CONTEXT_DB.exists() else None)
+    # Audit each variant exactly as scripts/detect_audit_flags.py does — prep-based
+    # context only, NO genome UniProt DB. Using the genome DB as context lets R5
+    # (refusal-but-UniProt-rich) fire on the sparse-gene refusals, which inflated
+    # the per-variant flag counts (~12 for the winning combo) far above the real
+    # cohort audit (3) and made fig3 Panel B inconsistent with the audit elsewhere.
+    flags = detect_flags(db)
     rule_counts: collections.Counter = collections.Counter()
     for f in flags:
         for rule in f["Rules_Fired"].split(","):

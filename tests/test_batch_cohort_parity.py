@@ -111,6 +111,31 @@ def test_zero_discovery_retry_resamples_same_corpus(tmp_path, monkeypatch):
     assert "NOTE:" not in cap["corpus"]
 
 
+def test_retry_triggers_on_nonempty_corpus_not_paper_count(tmp_path, monkeypatch):
+    """Trigger parity with run_cohort: retry fires on any non-empty corpus, not a
+    >5-paper threshold; an empty corpus is never retried."""
+    seen = []
+    monkeypatch.setattr(batch, "_alias_owners_cached", lambda: {})
+    monkeypatch.setattr(
+        batch, "mine_timeline",
+        lambda gene, corpus, **kw: (seen.append(gene),
+                                    (Timeline(discoveries=[], current_model="m"),
+                                     {"sonnet_input_tokens": 0, "sonnet_output_tokens": 0,
+                                      "sonnet_usd": 0.0}, "raw"))[1],
+    )
+    sparse = tmp_path / "SPARSE.json"   # only 2 papers, but non-empty corpus -> retried
+    sparse.write_text(json.dumps({"corpus": "one paper", "n_papers": 2,
+                                  "prefetch_data": {"hgnc": {}}}))
+    empty = tmp_path / "EMPTY.json"     # blank corpus -> never retried
+    empty.write_text(json.dumps({"corpus": "   ", "n_papers": 0,
+                                 "prefetch_data": {"hgnc": {}}}))
+    z = (Timeline(discoveries=[], current_model="m"), "raw",
+         {"input_tokens": 0, "output_tokens": 0, "usd": 0.0})
+    batch.retry_zero_discoveries({"SPARSE": z, "EMPTY": z},
+                                 {"SPARSE": sparse, "EMPTY": empty})
+    assert "SPARSE" in seen and "EMPTY" not in seen
+
+
 def test_prompt_aliases_matches_unambiguous_aliases(monkeypatch):
     monkeypatch.setattr(batch, "_alias_owners_cached", lambda: _OWNERS)
     from affinage.alias_filter import unambiguous_aliases

@@ -390,7 +390,10 @@ def retry_zero_discoveries(
     for gene, (timeline, _raw, _usage) in stage1_results.items():
         if len(timeline.discoveries) == 0 and gene in prep_paths:
             prep = json.loads(prep_paths[gene].read_text())
-            if prep["n_papers"] > 5:
+            # Match run_cohort: retry any 0-discovery gene with a non-empty corpus
+            # (not a paper-count threshold), so the genome run resamples exactly
+            # the same set of genes the winning cohort run would.
+            if (prep.get("corpus") or "").strip():
                 to_retry.append(gene)
 
     if not to_retry:
