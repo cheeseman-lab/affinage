@@ -414,6 +414,15 @@ def resolve_index_citations(text: str, timeline: Timeline) -> str:
     return out
 
 
+# Fallback narrative text when Stage-2 output cannot be parsed (malformed JSON).
+PARSE_FAIL_NARRATIVE = "Parse failed — see logs"
+
+
+def _is_parse_failure(narrative: Narrative) -> bool:
+    """True iff a narrative is the parse-failure fallback stub."""
+    return (narrative.mechanistic_narrative or "").startswith("Parse failed")
+
+
 def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None) -> Narrative:
     """Extract Narrative from raw Opus output and validate mechanism_profile."""
     narrative: Narrative | None = None
@@ -442,7 +451,7 @@ def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None)
 
     if narrative is None:
         logger.warning(f"Narrative parse failed for {gene} — using fallback")
-        return Narrative(mechanistic_narrative="Parse failed — see logs", teleology=[])
+        return Narrative(mechanistic_narrative=PARSE_FAIL_NARRATIVE, teleology=[])
 
     if timeline is not None:
         # Resolve discovery-index citation markers → real PMIDs from the timeline.
@@ -516,20 +525,36 @@ def synthesize_narrative(
                 raise
 
         raw_text = "".join(b.text for b in response.content if hasattr(b, "text"))
-        if raw_text.strip():
+        if not raw_text.strip():
+            # Empty 200-OK response — resample (model emitted no text blocks, or
+            # thinking-only output). Treat as transient.
+            if attempt < 2:
+                wait = 5 * (attempt + 1)
+                logger.warning(
+                    f"Stage 2 returned empty text for {gene} (attempt {attempt + 1}, "
+                    f"stop_reason={getattr(response, 'stop_reason', '?')}, "
+                    f"n_content_blocks={len(response.content)}); retrying in {wait}s"
+                )
+                time.sleep(wait)
+                continue
+            logger.error(f"Stage 2 returned empty text after 3 attempts for {gene}")
+            narrative = _parse_narrative(raw_text, gene, timeline=timeline)
             break
-        # Empty 200-OK response — resample (e.g., model emitted no text blocks,
-        # or thinking-only output). Treat as transient.
+        narrative = _parse_narrative(raw_text, gene, timeline=timeline)
+        if not _is_parse_failure(narrative):
+            break
+        # Content present but unparseable (e.g. the model split the record into two
+        # top-level JSON objects). Resample once — minimal spend, a clean object,
+        # no frankenstein merge. On the last attempt we keep the fallback stub.
         if attempt < 2:
             wait = 5 * (attempt + 1)
             logger.warning(
-                f"Stage 2 returned empty text for {gene} (attempt {attempt + 1}, "
-                f"stop_reason={getattr(response, 'stop_reason', '?')}, "
-                f"n_content_blocks={len(response.content)}); retrying in {wait}s"
+                f"Stage 2 parse failed for {gene} (attempt {attempt + 1}, malformed JSON, "
+                f"{len(raw_text)} chars); resampling in {wait}s"
             )
             time.sleep(wait)
             continue
-        logger.error(f"Stage 2 returned empty text after 3 attempts for {gene}")
+        logger.error(f"Stage 2 parse failed for {gene} after 3 attempts")
     elapsed = time.time() - t0
 
     cost_usd = (
@@ -541,8 +566,6 @@ def synthesize_narrative(
         f"Stage 2 done in {elapsed:.1f}s — model: {model}, "
         f"input: {response.usage.input_tokens:,}, output: {response.usage.output_tokens:,}"
     )
-
-    narrative = _parse_narrative(raw_text, gene, timeline=timeline)
 
     cost = {
         "opus_model": model,

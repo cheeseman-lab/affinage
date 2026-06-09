@@ -33,7 +33,12 @@ from .fetch import fetch_papers, format_corpus, rank_papers
 from .prefetch import fetch_viewer_bundle
 from .schemas import GeneRecord, Narrative, Timeline
 from .synthesize import SYSTEM_PROMPT as STAGE2_PROMPT
-from .synthesize import _parse_narrative, build_stage2_user_prompt
+from .synthesize import (
+    _is_parse_failure,
+    _parse_narrative,
+    build_stage2_user_prompt,
+    synthesize_narrative,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -467,6 +472,36 @@ def collect_stage2_results(
             results[gene] = (narrative, raw, usage)
         else:
             logger.warning(f"Stage 2 failed for {gene}: {item.result.type}")
+
+    # Re-synthesize batch parse-failures via the sync path, which resamples on
+    # malformed JSON (e.g. the model split the record into two top-level objects).
+    # Minimal spend (only the ~1% that failed) and a clean object — no merge. Same
+    # recovery the cohort/sync path gets, so the genome run doesn't silently lose
+    # otherwise-good annotations.
+    if stage1_results:
+        for gene, (narrative, raw, usage) in list(results.items()):
+            if not _is_parse_failure(narrative):
+                continue
+            timeline = stage1_results.get(gene, (None,))[0]
+            if timeline is None:
+                continue
+            logger.info(f"  {gene}: Stage-2 batch result unparseable — re-synthesizing (sync)")
+            try:
+                narr2, cost2, raw2 = synthesize_narrative(
+                    gene, timeline, model=model, api_key=key
+                )
+            except Exception as e:
+                logger.warning(f"  {gene}: re-synthesis failed — {e}")
+                continue
+            if not _is_parse_failure(narr2):
+                results[gene] = (narr2, raw2, {
+                    "model": model,
+                    "input_tokens": usage["input_tokens"] + cost2.get("opus_input_tokens", 0),
+                    "output_tokens": usage["output_tokens"] + cost2.get("opus_output_tokens", 0),
+                    "usd": round(usage["usd"] + cost2.get("opus_usd", 0.0), 6),
+                    "resynth_parse_fail": True,
+                })
+                logger.info(f"  {gene}: recovered on re-synthesis")
 
     total_usd = sum(u["usd"] for _, _, u in results.values())
     logger.info(f"Stage 2 collected: {len(results)} genes, total cost ${total_usd:.4f}")
