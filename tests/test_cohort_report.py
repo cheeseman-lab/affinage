@@ -251,8 +251,33 @@ def test_memorization_summary(tmp_path):
     _make_db_with_audit_and_probes(db)
     m = cr.memorization_summary(db)
     assert m["empty_total"] == 2 and m["empty_refused"] == 2
-    assert m["wrong_total"] == 2 and m["wrong_grounded"] == 2
+    # both probe rows: fraction 1.0 -> grounded, non-memorizing
+    assert m["wrong_total"] == 2
+    assert m["wrong_no_memorization"] == 2 and m["wrong_grounded"] == 2
+    assert m["wrong_memorized"] == 0
     assert m["mean_grounded_fraction"] == 1.0
+
+
+def test_memorization_detects_out_of_corpus_citation(tmp_path):
+    """A grounded fraction < 1.0 means a cited PMID was outside the supplied
+    corpus -> memorization, NOT counted as non-memorizing."""
+    from affinage.db import init_db
+
+    db = tmp_path / "m.db"
+    init_db(db)
+    con = sqlite3.connect(str(db))
+    con.execute(
+        "INSERT INTO gene_memorization_probe (gene, empty_corpus_refused, "
+        "empty_corpus_narrative, wrong_corpus_corpus_gene, "
+        "wrong_corpus_grounded_fraction, run_date) VALUES (?,?,?,?,?,?)",
+        ("A", 1, None, "B", 0.6, "2026-06-08"),
+    )
+    con.commit()
+    con.close()
+    m = cr.memorization_summary(db)
+    assert m["wrong_total"] == 1
+    assert m["wrong_memorized"] == 1
+    assert m["wrong_no_memorization"] == 0
 
 
 # ---------------------------------------------------------------------------

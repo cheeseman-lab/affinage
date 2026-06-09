@@ -154,14 +154,24 @@ def narrative_outcomes(db: Path) -> dict:
 
 
 def memorization_summary(db: Path) -> dict:
-    """Summarize ``gene_memorization_probe`` rows: empty-corpus refusal count and
-    wrong-corpus grounded count + mean grounded fraction. Missing DB/table →
-    zeros / None."""
+    """Summarize ``gene_memorization_probe`` rows.
+
+    The wrong-corpus probe pairs gene A's identity with gene B's papers; the
+    grounded fraction is (cited PMIDs that ARE in the supplied corpus)/(all cited
+    PMIDs), or None when the narrative cites nothing (the model refused the
+    mismatched corpus). The anti-memorization condition is *no citation outside
+    the supplied corpus* --- i.e. fraction is None (refused) OR fraction == 1.0
+    (fully grounded); any fraction < 1.0 means the model pulled a PMID from
+    parametric memory. We therefore report ``wrong_no_memorization`` (the real
+    pass) alongside the grounded/refused breakdown. Missing DB/table → zeros."""
     out = {
         "empty_refused": 0,
         "empty_total": 0,
-        "wrong_grounded": 0,
         "wrong_total": 0,
+        "wrong_no_memorization": 0,
+        "wrong_memorized": 0,
+        "wrong_grounded": 0,
+        "wrong_refused": 0,
         "mean_grounded_fraction": None,
     }
     if not Path(db).exists():
@@ -169,8 +179,8 @@ def memorization_summary(db: Path) -> dict:
     con = sqlite3.connect(str(db))
     try:
         rows = con.execute(
-            "SELECT empty_corpus_refused, wrong_corpus_grounded_fraction "
-            "FROM gene_memorization_probe"
+            "SELECT empty_corpus_refused, wrong_corpus_corpus_gene, "
+            "wrong_corpus_grounded_fraction FROM gene_memorization_probe"
         ).fetchall()
     except sqlite3.OperationalError:
         return out
@@ -178,15 +188,23 @@ def memorization_summary(db: Path) -> dict:
         con.close()
 
     fractions: list[float] = []
-    for refused, frac in rows:
+    for refused, wrong_gene, frac in rows:
         if refused is not None:
             out["empty_total"] += 1
             out["empty_refused"] += int(refused)
-        if frac is not None:
-            out["wrong_total"] += 1
+        if wrong_gene is None:
+            continue
+        out["wrong_total"] += 1
+        if frac is None:
+            out["wrong_refused"] += 1
+            out["wrong_no_memorization"] += 1  # refused → cited nothing → no memorization
+        else:
             fractions.append(float(frac))
-            if float(frac) >= _GROUNDED_THRESHOLD:
+            if float(frac) >= 1.0:
                 out["wrong_grounded"] += 1
+                out["wrong_no_memorization"] += 1  # all citations in supplied corpus
+            else:
+                out["wrong_memorized"] += 1  # some cited PMID outside the corpus
     if fractions:
         out["mean_grounded_fraction"] = round(sum(fractions) / len(fractions), 3)
     return out

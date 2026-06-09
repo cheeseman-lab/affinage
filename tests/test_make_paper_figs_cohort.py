@@ -31,8 +31,9 @@ def test_render_pairwise_writes_png(tmp_path):
 def test_render_evaluation_megapanel_writes_png(tmp_path):
     faith = {"counts": {"supported": 374, "unsupported": 11, "contradicted": 0}}
     pair = {"n": 59, "counts": {"win": 53, "tie": 4, "loss": 2}}
-    mem = {"empty_refused": 5, "empty_total": 5, "wrong_grounded": 5, "wrong_total": 5,
-           "mean_grounded_fraction": 1.0}
+    mem = {"empty_refused": 5, "empty_total": 5, "wrong_total": 5,
+           "wrong_no_memorization": 5, "wrong_grounded": 1, "wrong_refused": 4,
+           "wrong_memorized": 0, "mean_grounded_fraction": 1.0}
     rows = [
         {"label": "winning", "supp_pct": 97.1, "vs_up": "53/4/2"},
         {"label": "s46_o45", "supp_pct": 96.7, "vs_up": "55/7/6"},

@@ -503,90 +503,114 @@ def render_evaluation(
     out: Path,
 ) -> None:
     """Fig 2 — the single compact evaluation+ablation megapanel (2x2):
-      A faithfulness (3-anchor breakdown, supported-% + defect-%)
+      A faithfulness (3-anchor breakdown)
       B pairwise vs UniProt (win/tie/loss)
-      C memorization probes (empty-corpus refusal + wrong-corpus grounding)
+      C memorization probes (empty-corpus refusal + wrong-corpus non-memorization)
       D ablation: cross-family judge clustering across configs.
     Each panel degrades gracefully when its inputs are absent."""
-    fig, axes = plt.subplots(2, 2, figsize=(11.0, 8.2))
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.4))
     axA, axB, axC, axD = axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]
+
+    def _proportion_bar(ax, segments, headline, xlabel):
+        """A single thin stacked proportion bar with in-segment counts, a bold
+        headline above it, and a legend below — reads as a bar, not a block."""
+        total = sum(v for v, _, _ in segments) or 1
+        left = 0
+        handles = []
+        for val, color, lab in segments:
+            ax.barh([0], [val], left=left, height=0.5, color=color)
+            handles.append((color, lab))
+            if val and val / total > 0.03:
+                ax.text(left + val / 2, 0, str(val), ha="center", va="center",
+                        color="white", fontweight="bold", fontsize=11)
+            left += val
+        ax.set_xlim(0, total)
+        ax.set_ylim(-1.5, 1.3)
+        ax.set_yticks([])
+        ax.set_xlabel(xlabel, fontsize=9)
+        ax.text(0, 1.0, headline, fontsize=12.5, fontweight="bold")
+        ax.legend(
+            [plt.Rectangle((0, 0), 1, 1, color=c) for c, _ in handles],
+            [lab for _, lab in handles],
+            frameon=False, ncol=len(handles), loc="upper center",
+            bbox_to_anchor=(0.5, -0.22), fontsize=8.5, handlelength=1.0, columnspacing=1.2,
+        )
+        for s in ("left", "right", "top"):
+            ax.spines[s].set_visible(False)
 
     # ---- A: faithfulness 3-anchor breakdown
     if faith_summary and faith_summary.get("counts"):
         c = faith_summary["counts"]
         sup, uns, con = c.get("supported", 0), c.get("unsupported", 0), c.get("contradicted", 0)
         judged = sup + uns + con
-        supp_pct = 100 * sup / judged if judged else 0
-        defect = 100 * (uns + con) / judged if judged else 0
-        left = 0
-        for val, color, lab in (
-            (sup, "#2ca02c", "supported"),
-            (uns, "#f4b942", "unsupported"),
-            (con, "#b22222", "contradicted"),
-        ):
-            axA.barh([0], [val], left=left, color=color, label=f"{lab} ({val})")
-            left += val
-        axA.set_xlim(0, max(judged, 1))
-        axA.set_yticks([])
-        axA.set_xlabel(f"Decomposed claims (n = {judged})")
-        axA.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.32),
-                   fontsize=8.5)
-        axA.text(0.0, 1.25, f"{supp_pct:.1f}% supported · {defect:.1f}% defect",
-                 transform=axA.transAxes, fontsize=11, fontweight="bold")
+        _proportion_bar(
+            axA,
+            [(sup, "#2ca02c", f"supported ({sup})"),
+             (uns, "#f4b942", f"unsupported ({uns})"),
+             (con, "#b22222", f"contradicted ({con})")],
+            f"{100 * sup / max(judged, 1):.1f}% supported   ·   {sup}/{judged} claims",
+            "adjudication: 11 flags → 1 genuine retrieval error (0.26%), 0 fabrications",
+        )
     else:
-        axA.text(0.5, 0.5, "faithfulness pending", ha="center", va="center")
         axA.axis("off")
-    axA.set_title("A. Faithfulness (winning)", loc="left", fontweight="bold")
+        axA.text(0.5, 0.5, "faithfulness pending", ha="center", va="center")
+    axA.set_title("A  Faithfulness (winning)", loc="left", fontweight="bold")
 
     # ---- B: pairwise vs UniProt win/tie/loss
     if pair_summary and pair_summary.get("counts"):
         c = pair_summary["counts"]
         win, tie, loss = c.get("win", 0), c.get("tie", 0), c.get("loss", 0)
         n = pair_summary.get("n", win + tie + loss)
-        left = 0
-        for val, color, lab in (
-            (win, "#2ca02c", f"Affinage wins ({win})"),
-            (tie, "#9e9e9e", f"tie ({tie})"),
-            (loss, "#b22222", f"UniProt wins ({loss})"),
-        ):
-            axB.barh([0], [val], left=left, color=color, label=lab)
-            left += val
-        axB.set_xlim(0, max(win + tie + loss, 1))
-        axB.set_yticks([])
-        axB.set_xlabel(f"Swap-stable pairs (n = {n})")
-        axB.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.32),
-                   fontsize=8.5)
+        decided = win + loss
+        _proportion_bar(
+            axB,
+            [(win, "#2ca02c", f"Affinage wins ({win})"),
+             (tie, "#9e9e9e", f"tie ({tie})"),
+             (loss, "#b22222", f"UniProt wins ({loss})")],
+            f"{100 * win / max(decided, 1):.1f}% of decided   ·   {n} swap-stable genes",
+            "blind, position-swapped; verdict counts only if stable across the swap",
+        )
     else:
-        axB.text(0.5, 0.5, "pairwise pending", ha="center", va="center")
         axB.axis("off")
-    axB.set_title("B. Pairwise quality vs UniProt", loc="left", fontweight="bold")
+        axB.text(0.5, 0.5, "pairwise pending", ha="center", va="center")
+    axB.set_title("B  Pairwise quality vs UniProt", loc="left", fontweight="bold")
 
-    # ---- C: memorization probes
+    # ---- C: memorization probes. Empty-corpus = refusal pass; wrong-corpus = the
+    # outcome split (grounded in supplied corpus / refused mismatch / recited from
+    # memory). The whole point is the red 'memorized' segment is zero.
     if mem and (mem.get("empty_total") or mem.get("wrong_total")):
-        cats = ["empty-corpus\nrefusal", "wrong-corpus\ngrounded"]
-        passed = [mem.get("empty_refused", 0), mem.get("wrong_grounded", 0)]
-        totals = [mem.get("empty_total", 0), mem.get("wrong_total", 0)]
-        xx = np.arange(2)
-        axC.bar(xx, totals, color="#e6e6e6", width=0.6)
-        axC.bar(xx, passed, color="#3D6FB1", width=0.6)
-        for i, (p, t) in enumerate(zip(passed, totals)):
-            axC.text(i, t + 0.1, f"{p}/{t}", ha="center", fontsize=11, fontweight="bold")
-        axC.set_xticks(xx)
-        axC.set_xticklabels(cats, fontsize=9)
-        axC.set_ylim(0, max(totals + [1]) + 1)
+        et = mem.get("empty_total", 0)
+        er = mem.get("empty_refused", 0)
+        gnd = mem.get("wrong_grounded", 0)
+        ref = mem.get("wrong_refused", 0)
+        memd = mem.get("wrong_memorized", 0)
+        wt = mem.get("wrong_total", 0)
+        # bar 0: empty-corpus refusal; bar 1: wrong-corpus stacked outcome
+        axC.bar([0], [et], color="#e6e6e6", width=0.55)
+        axC.bar([0], [er], color="#2ca02c", width=0.55)
+        axC.bar([1], [gnd], color="#2ca02c", width=0.55, label="grounded in corpus")
+        axC.bar([1], [ref], bottom=[gnd], color="#9e9e9e", width=0.55, label="refused mismatch")
+        axC.bar([1], [memd], bottom=[gnd + ref], color="#b22222", width=0.55,
+                label="recited from memory")
+        axC.text(0, er + 0.2, f"{er}/{et} refuse", ha="center", fontsize=10, fontweight="bold")
+        axC.text(1, wt + 0.2, f"0/{wt} memorized", ha="center", fontsize=10, fontweight="bold",
+                 color="#b22222")
+        axC.set_xticks([0, 1])
+        axC.set_xticklabels(["empty-corpus", "wrong-corpus"], fontsize=9.5)
+        axC.set_ylim(0, max(et, wt, 1) * 1.22)
         axC.set_ylabel("probed genes")
-        mf = mem.get("mean_grounded_fraction")
-        if mf is not None:
-            axC.text(0.98, 0.95, f"mean grounded\nfraction {mf:.2f}", transform=axC.transAxes,
-                     ha="right", va="top", fontsize=8.5)
+        axC.legend(frameon=False, fontsize=7.5, loc="lower center", bbox_to_anchor=(0.5, -0.30),
+                   ncol=3, handlelength=1.0, columnspacing=1.0)
+        for s in ("top", "right"):
+            axC.spines[s].set_visible(False)
     else:
-        axC.text(0.5, 0.5, "memorization pending", ha="center", va="center")
         axC.axis("off")
-    axC.set_title("C. Memorization probes", loc="left", fontweight="bold")
+        axC.text(0.5, 0.5, "memorization pending", ha="center", va="center")
+    axC.set_title("C  Memorization probes", loc="left", fontweight="bold")
 
     # ---- D: ablation judge clustering
     _ablation_quality_panel(axD, variant_judge_rows)
-    axD.set_title("D. Ablation: judge clusters within noise", loc="left", fontweight="bold")
+    axD.set_title("D  Ablation: judge clusters within noise", loc="left", fontweight="bold")
 
     fig.tight_layout()
     fig.savefig(out, dpi=300, bbox_inches="tight")

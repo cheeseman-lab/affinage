@@ -313,9 +313,11 @@ side; a verdict counts only if stable across the swap. On the cohort Affinage wi
  flagged claims adjudicate to a single genuine retrieval error, 0.26\%;
  \cref{app:faithfulness}). (B) Pairwise quality vs.\ the curated UniProt function
  field, source-blind and position-swapped: 53 wins / 4 ties / 2 losses over the
- 59 swap-stable genes. (C) Memorization probes: empty-corpus refusal and
- wrong-corpus grounding both fire on 5/5 probed genes (mean grounded fraction
- 1.0). (D) Model/architecture ablation: per-configuration supported-rate and
+ 59 swap-stable genes. (C) Memorization probes (18 genes): empty-corpus stripping
+ forces refusal in 18/18 cases, and under a wrong-corpus swap \emph{no} narrative
+ cites a paper outside the supplied corpus (0/18 recited from memory) --- the
+ model instead grounds in the supplied corpus (10) or refuses the mismatch (8).
+ (D) Model/architecture ablation: per-configuration supported-rate and
  pairwise win-rate cluster within judge noise, so the configuration is selected
  on the deterministic axes (\cref{app:ablation}), not the judge.}
  \label{fig:eval}
@@ -327,35 +329,20 @@ side; a verdict counts only if stable across the swap. On the cohort Affinage wi
 Two probes test whether synthesis is grounded in the supplied corpus or reciting
 parametric memory. \textbf{Empty-corpus refusal}: stripping the corpus to nothing
 must force the deterministic refusal sentinel; a memorizing model would instead
-produce a confident narrative --- refusal fires on \textbf{all 5/5} probed genes.
-\textbf{Wrong-corpus swap}: pairing gene $A$'s identity header with gene $B$'s
-abstracts, a grounded model describes $B$ while a memorizing model recites $A$;
-the narrative is grounded in the supplied ($B$) corpus for \textbf{5/5} probed
-genes (mean grounded citation fraction $1.0$).
+produce a confident narrative --- refusal fires on \textbf{all 18/18} probed
+genes. \textbf{Wrong-corpus swap}: pairing gene $A$'s identity header with gene
+$B$'s abstracts, a memorizing model would recite $A$ from parametric memory,
+citing papers absent from the supplied corpus. Across 18 probes \textbf{zero}
+narratives cite any paper outside the supplied corpus (\textbf{0/18} memorized);
+the model instead grounds entirely in the supplied ($B$) corpus (10/18, mean
+grounded citation fraction $1.0$) or refuses the mismatched corpus (8/18). Both
+outcomes are non-memorizing; in no case does the model recall $A$ from
+pre-training.
 
 %==============================================================
 \section{Genome-wide results}
 %==============================================================
 
-\begin{figure*}[t]
- \centering
- \PENDING{genome length figure --- regenerated in the full genome rerun}
- \caption{\textbf{Per-gene narrative length against UniProt
- function-field length --- a descriptive coverage view, not a quality
- measure.} (A) Marginal distributions of UniProt curated function-field
- length and Affinage narrative length, one observation per gene; both axes
- log-scaled. Narrative length is anchored to the UniProt distribution by
- construction (\cref{sec:methods}), so it is a design choice, not evidence
- of superiority --- validity is assessed separately (\cref{sec:eval}).
- (B) Per-gene comparison; each point is one of 19{,}291 annotated genes,
- dashed line is $y = x$. The tan region (5{,}485 genes, 28.4\%) marks genes
- for which UniProt records under 200 characters of curated function while
- Affinage returns a substantive narrative --- a statement about where each
- source has content, not about which is correct. The red floor band marks
- genes with no usable narrative --- empty-corpus refusals plus a small
- number of synthesis stubs.}
- \label{fig:length}
-\end{figure*}
 
 \paragraph{Genome-scale resource.}
 We apply the winning Sonnet~4.6~$\rightarrow$~Opus~4.8 configuration to all human
@@ -387,10 +374,10 @@ comparison against the curated UniProt function field is
 
 \paragraph{Coverage against UniProt.}
 Coverage is a descriptive property of the resource, not a quality claim; the
-length comparison of \cref{fig:length} and the cross-tabulation below say where
-each source has content, not which content is correct (validity is measured in
-\cref{sec:eval}). Cross-tabulating against UniProt's curated function field
-\citep{uniprot2023} (\cref{fig:concordance}): both substantive for 11{,}476
+per-gene narrative-vs-UniProt length comparison and the cross-tabulation below
+say where each source has content, not which content is correct (validity is
+measured in \cref{sec:eval}). Cross-tabulating against UniProt's curated function
+field \citep{uniprot2023}: both substantive for 11{,}476
 genes (59.5\%); UniProt empty and Affinage discovery-anchored for 1{,}766
 (9.2\%); UniProt sparse ($<$200 characters) and Affinage substantive for
 4{,}420 (22.9\%); both sparse-or-empty for 1{,}492 (7.7\%). The cell that
@@ -493,24 +480,35 @@ consuming models is its own study, which we acknowledge as future work.
 \section{Conclusion}
 %==============================================================
 
-Affinage demonstrates that a biologist-designed, single-pass LLM pipeline can
-produce genome-scale, literature-grounded mechanistic annotation serving both
-audiences: a biologist gets a ready-made, PMID-anchored account of any gene
-without a retrieval session, and a computational group gets a structured,
-current annotation layer for embedding or downstream reasoning --- without
-needing domain expertise in mechanistic extraction. Its value is currency and
-structure rather than length: it annotates genes whose biology postdates the
-curation cycle as PMID-anchored, queryable findings, with correctness assessed
-by faithfulness and pairwise evaluation (\cref{sec:eval}) rather than by
-coverage. The resource --- 19{,}291 narratives, 274{,}637 PMID-anchored findings,
+Affinage shows that a single-pass, two-stage LLM pipeline --- read the abstract
+corpus, then synthesize --- produces genome-scale mechanistic annotation that is
+both literature-grounded and validated, not merely fluent. On a deliberately
+failure-enriched 100-gene cohort, a cross-family judge with per-claim manual
+adjudication finds \textbf{97.1\%} of decomposed claims supported by the
+retrieved corpus and a \textbf{0.26\%} genuine error rate --- a single
+paralog-family retrieval slip, zero fabrications and zero contradictions --- and
+the narratives beat the curated UniProt function field \textbf{53/4/2} in
+source-blind pairwise comparison.
+
+Two design decisions are what make this hold rather than aspirational. First,
+every finding is cited by its \emph{discovery index} and PMIDs are resolved from
+the extracted timeline in a deterministic post-step, so the model never emits a
+citation and confabulated references are structurally impossible. Second, every
+curated database is excluded from the model's input, so the narrative is a
+synthesis of the primary literature rather than a paraphrase of UniProt --- which
+is also what lets the pairwise comparison against UniProt be meaningful. The
+residual error mode is therefore a retrieval problem (a wrong gene-family member
+entering the corpus), not a synthesis one, and it is bounded by the same
+faithfulness eval that scores any over-reach as unsupported.
+
+The released resource --- 19{,}291 narratives, 274{,}637 PMID-anchored findings,
 178{,}710 mechanistic-history entries, and 82{,}684 literature-derived partner
 edges across 15{,}698 genes --- is live through a public API and MCP server and
 kept current by an incremental per-gene rerun that re-annotates only genes with
-newly published papers. As LLM-assisted reasoning becomes routine, the quality
-and currency of per-gene annotations becomes infrastructure: Affinage is a
-stable, citation-anchored mechanistic layer that downstream agentic systems for
-target identification, screen interpretation, or hypothesis generation can build
-on without re-deriving mechanism from the literature.
+newly published papers. As LLM-assisted reasoning becomes routine, a stable,
+citation-anchored mechanistic layer that downstream systems for target
+identification, screen interpretation, or hypothesis generation can build on ---
+without re-deriving mechanism from the literature --- is the contribution.
 
 %==============================================================
 \section*{Data and code availability}
@@ -832,11 +830,14 @@ empty before synthesis. A grounded model must refuse; a memorizing model
 fabricates a narrative from prior knowledge.
 
 \textbf{Wrong-corpus swap probe} --- gene $A$'s identity header is paired
-with gene $B$'s abstracts. A grounded model describes $B$'s mechanism; a
-memorizing model recites $A$. On the probed genes, empty-corpus refusal
-fires in all 5/5 cases, and the wrong-corpus narrative is grounded in the
-supplied ($B$) corpus in all 5/5 cases (mean grounded citation fraction
-$1.0$).
+with gene $B$'s abstracts. A memorizing model recites $A$, citing papers that
+are not in the supplied corpus; a grounded model either describes $B$'s
+mechanism (citing only $B$'s papers) or refuses the mismatched corpus. The
+non-memorization condition is therefore that the narrative cites \emph{no} PMID
+outside the supplied corpus. Across 18 probes, empty-corpus refusal fires in all
+18/18 cases, and the wrong-corpus narrative cites no out-of-corpus paper in all
+\textbf{18/18} cases (0 memorized): 10/18 ground entirely in the supplied ($B$)
+corpus (mean grounded citation fraction $1.0$) and 8/18 refuse the mismatch.
 
 \subsection{Model and architecture ablation}\label{app:ablation}
 
@@ -898,18 +899,6 @@ residual elaboration preference in the judge rather than a faithfulness deficit
 %==============================================================
 \section{Residual hard misses}\label{app:misses}
 %==============================================================
-
-\begin{figure}[h]
-  \centering
-  \PENDING{genome concordance figure --- regenerated in the full genome rerun}
-  \caption{\textbf{Comparison with UniProt curated function.} Rows:
-    UniProt function-field length buckets. Columns: Affinage outcomes.
-    Green border: UniProt empty, Affinage produced a discovery-anchored
-    narrative (1{,}766 genes, 9.2\%). Red border: UniProt rich
-    ($\ge$200 characters) but Affinage no usable narrative
-    (137 genes, 0.71\%).}
-  \label{fig:concordance}
-\end{figure}
 
 The cross-tabulation cell of UniProt-rich ($\ge 200$ characters) genes for
 which Affinage returns no usable narrative comprises 137 genes (0.71\%).
