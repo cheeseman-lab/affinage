@@ -80,8 +80,8 @@
   tripwire, and a cross-family LLM judge (Prometheus-8x7b) that scores
   faithfulness against the retrieved corpus and pairwise quality against
   UniProt on a purpose-built 100-gene cohort (manually audited per-claim
-  error rate 0.75\%, all paralog-level retrieval mis-attribution rather than
-  fabrication; pairwise 48/8/3 win/tie/loss vs UniProt over decided genes).
+  error rate 0.26\%, all paralog/gene-family retrieval mis-attribution rather than
+  fabrication; pairwise 53/4/2 win/tie/loss vs UniProt over decided genes).
   All 19{,}291 human protein-coding gene records
   are available through a public REST API and MCP server at
   \url{https://affinage.wi.mit.edu}, designed as a stackable base layer for
@@ -284,15 +284,16 @@ multi-cited claim against only the first of its abstracts, and it is blind to
 gene synonyms (it reads a paper indexed under an alias as being about a
 ``different gene''). We therefore treat Prometheus as a high-recall \emph{screen}
 and manually adjudicate every flagged claim against its cited abstracts. On the
-100-gene cohort (399 judged claims for the winning configuration) the judge marks
-90.0\% supported and flags 40 claims (10.0\%); adjudication confirms
-\textbf{3 genuine errors (0.75\%)}, all of one class --- a paralog or gene-family
-mis-attribution introduced at retrieval (SLC16A4 described with MCT4/SLC16A3
-biology; NUTM2B with NUTM1 fusion partners), not a fabrication: the synthesis
-faithfully reports the supplied papers, which belong to the wrong family member.
-The remaining 37 flags are judge artifacts --- multi-citation truncation and
-synonym blindness (e.g.\ MEIOK21/BRME1, SLIP-GC/NUGGC). Contradictions are
-\textbf{0.25\%} (1/399). The residual error is thus a Stage-0 retrieval problem,
+100-gene cohort (385 judged claims for the winning configuration) the judge marks
+97.1\% supported and flags 11 claims (2.9\%); adjudication confirms
+\textbf{1 genuine error (0.26\%)}, of one class --- a paralog or gene-family
+mis-attribution introduced at retrieval (SLC16A4 described with SLC16A3/MCT4
+glycolytic biology, the corpus legitimately co-mentioning the SLC16 family), not
+a fabrication: the synthesis faithfully reports the supplied papers, which describe
+the wrong family member. The remaining 10 flags are judge artifacts --- multi-citation
+truncation (the claim is supported across its cited abstracts but not by the first
+alone) and over-cautious scoring of explicit negative/gap statements. Contradictions
+are \textbf{0\%} (0/385). The residual error is thus a Stage-0 retrieval problem,
 not a synthesis one, consistent with the index-resolved citation design that
 makes confabulation structurally impossible (\cref{sec:methods}).
 
@@ -300,8 +301,25 @@ makes confabulation structurally impossible (\cref{sec:methods}).
 the gene's curated UniProt function comment, source-blind (the judge is not told
 which side is Affinage) and position-swapped so order bias cannot favor either
 side; a verdict counts only if stable across the swap. On the cohort Affinage wins
-\textbf{48}, ties \textbf{8}, and loses \textbf{3} of 59 swap-stable genes
-(\cref{fig:pairwise}) --- \textbf{94.1\%} of decided pairs.
+\textbf{53}, ties \textbf{4}, and loses \textbf{2} of 59 swap-stable genes
+(\cref{fig:eval}) --- \textbf{96.4\%} of decided pairs.
+
+\begin{figure}[t]
+ \centering
+ \includegraphics[width=\linewidth]{../fig2_evaluation.png}
+ \caption{\textbf{Cohort evaluation (winning configuration, 100-gene cohort).}
+ (A) Faithfulness: each decomposed narrative claim scored against its retrieved
+ corpus on a three-level rubric --- 97.1\% supported, 0\% contradicted (the 11
+ flagged claims adjudicate to a single genuine retrieval error, 0.26\%;
+ \cref{app:faithfulness}). (B) Pairwise quality vs.\ the curated UniProt function
+ field, source-blind and position-swapped: 53 wins / 4 ties / 2 losses over the
+ 59 swap-stable genes. (C) Memorization probes: empty-corpus refusal and
+ wrong-corpus grounding both fire on 5/5 probed genes (mean grounded fraction
+ 1.0). (D) Model/architecture ablation: per-configuration supported-rate and
+ pairwise win-rate cluster within judge noise, so the configuration is selected
+ on the deterministic axes (\cref{app:ablation}), not the judge.}
+ \label{fig:eval}
+\end{figure}
 
 \subsection{Memorization probes}
 \label{sec:memorization}
@@ -321,7 +339,7 @@ genes (mean grounded citation fraction $1.0$).
 
 \begin{figure*}[t]
  \centering
- \includegraphics[width=\linewidth]{../fig1_length.png}
+ \PENDING{genome length figure --- regenerated in the full genome rerun}
  \caption{\textbf{Per-gene narrative length against UniProt
  function-field length --- a descriptive coverage view, not a quality
  measure.} (A) Marginal distributions of UniProt curated function-field
@@ -435,22 +453,26 @@ scores any claim overreaching the corpus as unsupported, so abstract-only
 reading caps recall but does not silently inflate precision. We quantified the
 recall gap directly with a full-manuscript run on the open-access subset of the
 100-gene cohort (full text retrieved for $\sim$46\% of cited papers via PMC,
-Europe PMC, and Unpaywall, read under a 1M-token context). The gain is marginal:
-full text yields $+1.2\%$ more extracted findings (1{,}051 vs.\ 1{,}039) at
-$\sim$15$\times$ the Stage-1 cost, and a cross-family pairwise judge in fact
-\emph{prefers} the richer full-text narratives over the abstract-only winning
-configuration --- but that preference tracks elaboration, not correctness, and we
-could not establish a faithfulness gain (claim-level scoring of full-text
-narratives is confounded because the retrieved long-document reference resolves
-to a paper's introduction rather than its results). Abstract-only reading is thus
-the right default: full text is a high-cost option with marginal recall benefit
-and no demonstrable faithfulness advantage. A retrieval path that targets the
+Europe PMC, and Unpaywall, read under a 1M-token context). Full text does lift
+recall --- $+16.2\%$ more extracted findings (1{,}071 vs.\ 922 on the 75 genes
+substantively annotated under both corpora) --- but at $\sim$15$\times$ the
+Stage-1 token cost, and the gain does not translate into quality: a cross-family
+pairwise judge rates the full-text and abstract-only narratives a statistical tie
+(23 wins / 29 ties / 24 losses for the abstract-only winner), and we could not
+establish a faithfulness gain (claim-level scoring of full-text narratives is
+confounded because the retrieved long-document reference resolves to a paper's
+introduction rather than its results). Full text also \emph{raises} the
+deterministic identity-flag rate $11\times$ (11 vs.\ 1 genes on the cohort), as a
+manuscript's full body pulls in adjacent genes that the abstract omits. Abstract-only
+reading is thus the right default: full text is a high-cost option whose recall
+benefit comes with no faithfulness advantage and a higher contamination rate. A
+retrieval path that targets the
 specific results sections carrying novel mechanism is the more promising future
 direction.
 
 Validity is established on a deliberately failure-enriched, not
 genome-representative, 100-gene cohort, so the faithfulness and pairwise rates
-it yields (manually audited per-claim error rate 0.75\%; pairwise 48/8/3
+it yields (manually audited per-claim error rate 0.26\%; pairwise 53/4/2
 win/tie/loss vs.\ UniProt over decided genes) are cohort-scoped; a
 genome-wide faithfulness audit is the natural extension, pending a fresh
 full-genome rerun (\PENDING{genome-wide faithfulness, ETA Jun 9}). Semantic
@@ -769,14 +791,15 @@ own database-exclusion invariant. Because an automated judge over-flags this
 task --- it effectively scores a multi-cited claim against only the first of
 its cited abstracts and treats a paper indexed under a gene synonym as a
 ``different gene'' --- we use it as a high-recall screen and manually
-adjudicate every flagged claim. On the cohort (399 judged claims for the
-winning configuration) the screen marks 90.0\% supported and flags 40 claims;
-manual adjudication confirms 3 genuine errors (0.75\%), all paralog or
-gene-family mis-attribution introduced at retrieval (SLC16A4 carrying
-MCT4/SLC16A3 biology; NUTM2B carrying NUTM1 fusion partners), with 0.25\%
-(1/399) contradictions. The remaining 37 flags are judge artifacts
-(multi-citation truncation; synonym blindness, e.g.\ MEIOK21/BRME1,
-SLIP-GC/NUGGC).
+adjudicate every flagged claim. On the cohort (385 judged claims for the
+winning configuration) the screen marks 97.1\% supported and flags 11 claims;
+manual adjudication confirms 1 genuine error (0.26\%), a paralog/gene-family
+mis-attribution introduced at retrieval (SLC16A4 carrying SLC16A3/MCT4 glycolytic
+biology, its corpus legitimately co-mentioning the SLC16 family), with 0\%
+(0/385) contradictions. The remaining 10 flags are judge artifacts: multi-citation
+truncation (the claim is supported by the union of its cited abstracts but not by
+the first abstract the judge scores against, e.g.\ IMP4/Mpp10, SCG2, GTF3C2) and
+over-cautious scoring of explicit negative/gap statements (e.g.\ SMIM7).
 
 \subsection{Pairwise protocol}\label{app:pairwise}
 
@@ -788,17 +811,9 @@ Affinage narrative and UniProt function text. Each pair is
 source-blind (the judge is not told which side is
 Affinage) and is scored under both presentation orders (position swap) to
 control for order bias; a verdict counts only when it is stable across the
-swap. Over the 59 swap-stable pairs, Affinage wins \textbf{48}, ties
-\textbf{8}, and loses \textbf{3} (94.1\% of decided pairs).
-
-\begin{figure}[h]
-  \centering
-  \PENDING{pairwise-quality figure, ETA Jun 9}
-  \caption{\textbf{Pairwise faithfulness.} Prometheus win/tie/loss for
-    Affinage narratives against UniProt, position-swapped, on the
-    59 swap-stable pairs of the 100-gene cohort (48/8/3).}
-  \label{fig:pairwise}
-\end{figure}
+swap. Over the 59 swap-stable pairs, Affinage wins \textbf{53}, ties
+\textbf{4}, and loses \textbf{2} (96.4\% of decided pairs); the win/tie/loss
+breakdown is shown in \cref{fig:eval}B.
 
 \subsection{Memorization-probe protocol}\label{app:memprobe}
 
@@ -866,16 +881,16 @@ residual elaboration preference in the judge rather than a faithfulness deficit
  \toprule
  \textbf{Stage~1 $\to$ Stage~2} & \textbf{Supp.\,\%} & \textbf{vs.\ UP} & \textbf{Win-vs}\\
  \midrule
- S4.6 $\to$ O4.8 (winning) & 90.0 & 48/8/3 & --- \\
- S4.6 $\to$ O4.7 & 85.8 & 49/9/1 & 17/37/23 \\
- S4.6 $\to$ O4.6 & 91.3 & 49/9/1 & 18/37/22 \\
- S4.6 $\to$ O4.5 & 87.9 & 52/11/5 & 29/36/12 \\
- S4.6 $\to$ S4.6 & 89.9 & 50/7/2 & 14/30/33 \\
- S4.6 $\to$ H4.5 & 87.7 & 54/5/1 & 22/40/15 \\
- O4.8 $\to$ S4.6 & 88.2 & 47/9/4 & 18/39/18 \\
- O4.8 $\to$ O4.8 & 88.6 & 57/2/1 & 22/38/16 \\
- S4.5 $\to$ O4.8 & 88.0 & 52/9/0 & 25/32/18 \\
- H4.5 $\to$ O4.8 & 89.3 & 52/6/2 & 24/34/15 \\
+ S4.6 $\to$ O4.8 (winning) & 97.1 & 53/4/2 & --- \\
+ S4.6 $\to$ O4.5 & 96.7 & 55/7/6 & 39/30/8 \\
+ S4.6 $\to$ O4.6 & 96.8 & 51/7/3 & 23/34/21 \\
+ S4.6 $\to$ O4.7 & 97.8 & 50/8/1 & 10/34/33 \\
+ S4.6 $\to$ S4.6 & 96.3 & 48/11/1 & 21/34/23 \\
+ S4.6 $\to$ H4.5 & 97.3 & 53/3/2 & 26/28/21 \\
+ S4.5 $\to$ O4.8 & 97.6 & 37/11/2 & 19/32/12 \\
+ H4.5 $\to$ O4.8 & 97.9 & 50/6/2 & 27/31/15 \\
+ O4.8 $\to$ O4.8 & 98.1 & 54/4/3 & 23/39/15 \\
+ O4.8 $\to$ S4.6 & 96.1 & 53/6/1 & 24/26/26 \\
  \bottomrule
  \end{tabular}
 \end{table}
@@ -886,7 +901,7 @@ residual elaboration preference in the judge rather than a faithfulness deficit
 
 \begin{figure}[h]
   \centering
-  \includegraphics[width=0.7\linewidth]{../fig2_concordance.png}
+  \PENDING{genome concordance figure --- regenerated in the full genome rerun}
   \caption{\textbf{Comparison with UniProt curated function.} Rows:
     UniProt function-field length buckets. Columns: Affinage outcomes.
     Green border: UniProt empty, Affinage produced a discovery-anchored
