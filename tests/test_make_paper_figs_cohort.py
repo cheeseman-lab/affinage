@@ -28,6 +28,27 @@ def test_render_pairwise_writes_png(tmp_path):
     assert out.exists() and out.stat().st_size > 0
 
 
+def test_render_evaluation_megapanel_writes_png(tmp_path):
+    faith = {"counts": {"supported": 374, "unsupported": 11, "contradicted": 0}}
+    pair = {"n": 59, "counts": {"win": 53, "tie": 4, "loss": 2}}
+    mem = {"empty_refused": 5, "empty_total": 5, "wrong_grounded": 5, "wrong_total": 5,
+           "mean_grounded_fraction": 1.0}
+    rows = [
+        {"label": "winning", "supp_pct": 97.1, "vs_up": "53/4/2"},
+        {"label": "s46_o45", "supp_pct": 96.7, "vs_up": "55/7/6"},
+    ]
+    out = tmp_path / "fig2_evaluation.png"
+    mpf.render_evaluation(faith, pair, mem, rows, out)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_render_evaluation_degrades_when_inputs_missing(tmp_path):
+    # all panels None/empty -> still writes a figure with 'pending' placeholders
+    out = tmp_path / "fig2_evaluation.png"
+    mpf.render_evaluation(None, None, None, [], out)
+    assert out.exists()
+
+
 def test_render_ablation_quality_writes_png(tmp_path):
     rows = [
         {"label": "winning", "supp_pct": 97.1, "vs_up": "53/4/2"},

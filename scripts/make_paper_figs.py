@@ -495,6 +495,132 @@ def render_pairwise(summary: dict, out: Path) -> None:
     print(f"wrote {out}  (win/tie/loss = {win}/{tie}/{loss}, n={n})")
 
 
+def render_evaluation(
+    faith_summary: dict | None,
+    pair_summary: dict | None,
+    mem: dict | None,
+    variant_judge_rows: list[dict],
+    out: Path,
+) -> None:
+    """Fig 2 — the single compact evaluation+ablation megapanel (2x2):
+      A faithfulness (3-anchor breakdown, supported-% + defect-%)
+      B pairwise vs UniProt (win/tie/loss)
+      C memorization probes (empty-corpus refusal + wrong-corpus grounding)
+      D ablation: cross-family judge clustering across configs.
+    Each panel degrades gracefully when its inputs are absent."""
+    fig, axes = plt.subplots(2, 2, figsize=(11.0, 8.2))
+    axA, axB, axC, axD = axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]
+
+    # ---- A: faithfulness 3-anchor breakdown
+    if faith_summary and faith_summary.get("counts"):
+        c = faith_summary["counts"]
+        sup, uns, con = c.get("supported", 0), c.get("unsupported", 0), c.get("contradicted", 0)
+        judged = sup + uns + con
+        supp_pct = 100 * sup / judged if judged else 0
+        defect = 100 * (uns + con) / judged if judged else 0
+        left = 0
+        for val, color, lab in (
+            (sup, "#2ca02c", "supported"),
+            (uns, "#f4b942", "unsupported"),
+            (con, "#b22222", "contradicted"),
+        ):
+            axA.barh([0], [val], left=left, color=color, label=f"{lab} ({val})")
+            left += val
+        axA.set_xlim(0, max(judged, 1))
+        axA.set_yticks([])
+        axA.set_xlabel(f"Decomposed claims (n = {judged})")
+        axA.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.32),
+                   fontsize=8.5)
+        axA.text(0.0, 1.25, f"{supp_pct:.1f}% supported · {defect:.1f}% defect",
+                 transform=axA.transAxes, fontsize=11, fontweight="bold")
+    else:
+        axA.text(0.5, 0.5, "faithfulness pending", ha="center", va="center")
+        axA.axis("off")
+    axA.set_title("A. Faithfulness (winning)", loc="left", fontweight="bold")
+
+    # ---- B: pairwise vs UniProt win/tie/loss
+    if pair_summary and pair_summary.get("counts"):
+        c = pair_summary["counts"]
+        win, tie, loss = c.get("win", 0), c.get("tie", 0), c.get("loss", 0)
+        n = pair_summary.get("n", win + tie + loss)
+        left = 0
+        for val, color, lab in (
+            (win, "#2ca02c", f"Affinage wins ({win})"),
+            (tie, "#9e9e9e", f"tie ({tie})"),
+            (loss, "#b22222", f"UniProt wins ({loss})"),
+        ):
+            axB.barh([0], [val], left=left, color=color, label=lab)
+            left += val
+        axB.set_xlim(0, max(win + tie + loss, 1))
+        axB.set_yticks([])
+        axB.set_xlabel(f"Swap-stable pairs (n = {n})")
+        axB.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.32),
+                   fontsize=8.5)
+    else:
+        axB.text(0.5, 0.5, "pairwise pending", ha="center", va="center")
+        axB.axis("off")
+    axB.set_title("B. Pairwise quality vs UniProt", loc="left", fontweight="bold")
+
+    # ---- C: memorization probes
+    if mem and (mem.get("empty_total") or mem.get("wrong_total")):
+        cats = ["empty-corpus\nrefusal", "wrong-corpus\ngrounded"]
+        passed = [mem.get("empty_refused", 0), mem.get("wrong_grounded", 0)]
+        totals = [mem.get("empty_total", 0), mem.get("wrong_total", 0)]
+        xx = np.arange(2)
+        axC.bar(xx, totals, color="#e6e6e6", width=0.6)
+        axC.bar(xx, passed, color="#3D6FB1", width=0.6)
+        for i, (p, t) in enumerate(zip(passed, totals)):
+            axC.text(i, t + 0.1, f"{p}/{t}", ha="center", fontsize=11, fontweight="bold")
+        axC.set_xticks(xx)
+        axC.set_xticklabels(cats, fontsize=9)
+        axC.set_ylim(0, max(totals + [1]) + 1)
+        axC.set_ylabel("probed genes")
+        mf = mem.get("mean_grounded_fraction")
+        if mf is not None:
+            axC.text(0.98, 0.95, f"mean grounded\nfraction {mf:.2f}", transform=axC.transAxes,
+                     ha="right", va="top", fontsize=8.5)
+    else:
+        axC.text(0.5, 0.5, "memorization pending", ha="center", va="center")
+        axC.axis("off")
+    axC.set_title("C. Memorization probes", loc="left", fontweight="bold")
+
+    # ---- D: ablation judge clustering
+    _ablation_quality_panel(axD, variant_judge_rows)
+    axD.set_title("D. Ablation: judge clusters within noise", loc="left", fontweight="bold")
+
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote {out}  (Fig 2 evaluation+ablation megapanel)")
+
+
+def _ablation_quality_panel(ax, variant_judge_rows: list[dict]) -> None:
+    """Shared panel body: per-config supported-% + pairwise win-rate vs UniProt."""
+    rows = [r for r in variant_judge_rows if r.get("supp_pct") is not None and r.get("vs_up")]
+    if not rows:
+        ax.text(0.5, 0.5, "ablation pending", ha="center", va="center")
+        ax.axis("off")
+        return
+    labels, supp, winrate = [], [], []
+    for r in rows:
+        w, _t, ln = (int(x) for x in r["vs_up"].split("/"))
+        labels.append("win*" if r["label"] == "winning" else r["label"])
+        supp.append(r["supp_pct"])
+        winrate.append(100 * w / (w + ln) if (w + ln) else np.nan)
+    x = np.arange(len(labels))
+    for series, color in ((supp, "#3D6FB1"), (winrate, "#2e7d32")):
+        vals = [v for v in series if not np.isnan(v)]
+        if vals:
+            ax.axhspan(min(vals), max(vals), color=color, alpha=0.06)
+    ax.plot(x, supp, "o-", color="#3D6FB1", label="supported-%")
+    ax.plot(x, winrate, "s--", color="#2e7d32", label="pairwise win-rate")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=7.5)
+    ax.set_ylim(80, 100)
+    ax.set_ylabel("%")
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
+
+
 def render_ablation_quality(variant_judge_rows: list[dict], out: Path) -> None:
     """Cross-family judge across the 10 configurations: faithfulness supported-%
     and pairwise win-rate vs UniProt. Visualizes that the configs cluster within
@@ -556,6 +682,7 @@ def render_cohort(
         RESULTS_ROOT,
         cohort_manifest,
         existing_buckets,
+        faithfulness_comparison_name,
         uniprot_comparison_name,
         winning_bucket,
     )
@@ -573,17 +700,17 @@ def render_cohort(
     print(f"wrote cohort tables/stats -> {cdir}/ (variant_judge.{{tex,csv}}, cohort_stats.json)")
 
     w = winning_bucket(manifest)
+    faith = load_summary(cdir / faithfulness_comparison_name(w))
     pair = load_summary(cdir / uniprot_comparison_name(w))
+    mem = stats.get("winning", {}).get("memorization")
+    rows = stats.get("variant_judge", [])
+
+    # Fig 2 — the single compact evaluation+ablation megapanel (camera-ready body figure).
+    render_evaluation(faith, pair, mem, rows, out_dir / "fig2_evaluation.png")
+    # Standalone component figures kept for flexibility / slides.
     if pair:
         render_pairwise(pair, out_dir / "fig_pairwise.png")
-    else:
-        print(
-            "cohort: winning pairwise-vs-UniProt summary absent — skipping fig_pairwise "
-            "(run Prometheus first)."
-        )
-    # Ablation quality figure (the per-config judge view; companion to fig3's
-    # deterministic panels). Uses the same variant_judge rows the table is built from.
-    render_ablation_quality(stats.get("variant_judge", []), out_dir / "fig_ablation_quality.png")
+    render_ablation_quality(rows, out_dir / "fig_ablation_quality.png")
     h = stats.get("winning", {})
     print(
         f"cohort headline: faithfulness={h.get('faithfulness')} "
@@ -603,53 +730,47 @@ def main() -> None:
     ap.add_argument(
         "--only",
         nargs="+",
-        choices=["fig1", "fig2", "fig3", "figS1", "figS2", "cohort"],
+        choices=["cohort", "fig3", "genome_length", "genome_concordance",
+                 "genome_recency", "genome_activities"],
         default=None,
-        help="fig1=length, fig2=concordance, fig3=ablation, figS1=recency, "
-        "figS2=activities, cohort=Layer-3 aggregator (tables+stats+pairwise fig). "
-        "Genome figs (fig1/fig2/figS1/figS2) require the genome figdata CSVs.",
+        help="CAMERA-READY (default): cohort=Fig 2 evaluation+ablation megapanel + "
+        "tables/stats; fig3=deterministic ablation panels (appendix). "
+        "GENOME (Phase 2, opt-in, need figdata CSVs from export_fig_data.py): "
+        "genome_length, genome_concordance, genome_recency, genome_activities.",
     )
     args = ap.parse_args()
 
-    targets = set(args.only or ["fig1", "fig2", "fig3", "figS1", "figS2", "cohort"])
+    # Default is the camera-ready cohort set only — decoupled from the genome DB.
+    targets = set(args.only or ["cohort", "fig3"])
 
-    # Layer-3 cohort aggregator — independent of the genome figdata CSVs.
+    # ---- Camera-ready cohort figures (no genome dependency) ------------------
     if "cohort" in targets:
         render_cohort(args.out_dir)
+    if "fig3" in targets:
+        if ABLATION_CSV.exists():
+            render_ablation(ABLATION_CSV, args.out_dir / "fig3_ablation.png")
+        else:
+            print(f"fig3: missing {ABLATION_CSV} — run compare_ablation.py first; skipping.")
 
+    # ---- Genome-scale figures (Phase 2 — gracefully skip if CSVs absent) -----
     lengths_csv = args.data_dir / "gene_lengths.csv"
     years_csv = args.data_dir / "discovery_years.csv"
     activities_csv = args.data_dir / "top_activities.csv"
 
-    needs_lengths = bool(targets & {"fig1", "fig2"})
-    if needs_lengths and not lengths_csv.exists():
-        sys.exit(f"Missing {lengths_csv}. Run `python scripts/export_fig_data.py` first.")
+    def _need(csv_path: Path, label: str) -> bool:
+        if csv_path.exists():
+            return True
+        print(f"{label}: missing {csv_path} (genome figdata; Phase 2) — skipping.")
+        return False
 
-    rows = load_lengths(lengths_csv) if needs_lengths else None
-
-    if "fig1" in targets:
+    if "genome_length" in targets and _need(lengths_csv, "genome_length"):
         render_length(lengths_csv, args.out_dir / "fig1_length.png")
-    if "fig2" in targets:
-        counts = compute_concordance(rows)
-        bucket_rows = ["empty", "sparse", "rich"]
-        bucket_cols = ["no_disc", "narrative"]
-        print("Concordance crosstab (UniProt length × Affinage outcome):")
-        for r in bucket_rows:
-            for c in bucket_cols:
-                print(f"  {r:>6s} × {c:>10s}: {counts.get((r, c), 0):,}")
-        print(f"  total: {sum(counts.values()):,}")
+    if "genome_concordance" in targets and _need(lengths_csv, "genome_concordance"):
+        counts = compute_concordance(load_lengths(lengths_csv))
         render_concordance(counts, args.out_dir / "fig2_concordance.png")
-    if "fig3" in targets:
-        if not ABLATION_CSV.exists():
-            sys.exit(f"Missing {ABLATION_CSV}. Run `python scripts/compare_ablation.py` first.")
-        render_ablation(ABLATION_CSV, args.out_dir / "fig3_ablation.png")
-    if "figS1" in targets:
-        if not years_csv.exists():
-            sys.exit(f"Missing {years_csv}. Run `python scripts/export_fig_data.py` first.")
+    if "genome_recency" in targets and _need(years_csv, "genome_recency"):
         render_recency(load_discovery_years(years_csv), args.out_dir / "figS1_recency.png")
-    if "figS2" in targets:
-        if not activities_csv.exists():
-            sys.exit(f"Missing {activities_csv}. Run `python scripts/export_fig_data.py` first.")
+    if "genome_activities" in targets and _need(activities_csv, "genome_activities"):
         render_activities(
             load_top_activities(activities_csv), args.out_dir / "figS2_activities.png"
         )
