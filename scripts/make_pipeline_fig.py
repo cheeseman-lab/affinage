@@ -34,7 +34,7 @@ STAGES = [
     ("Stage 1 · Extraction", "Sonnet\ncorpus → timeline", "#ffedd5", "#f97316"),
     ("Stage 2 · Synthesis", "Opus\ntimeline → narrative", "#dcfce7", "#22c55e"),
     (
-        "R1–R6 QC",
+        "R1–R10 audit",
         "deterministic concordance\n(regression tripwire,\nnot a quality gate)",
         "#f3f4f6",
         "#9ca3af",
