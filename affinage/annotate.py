@@ -255,6 +255,27 @@ def _parse_timeline(raw_text: str, gene: str) -> Timeline:
     return Timeline(discoveries=[], current_model="Parse failed")
 
 
+def build_stage1_user_prompt(gene: str, corpus: str, aliases: list[str] | None = None) -> str:
+    """Build the Stage-1 (extraction) user prompt. Shared by the sync path
+    (mine_timeline) and the batch path (batch.submit_stage1_batch) so the genome
+    run is prompt-identical to the cohort run. The caller is responsible for
+    filtering `aliases` (e.g. through unambiguous_aliases) before calling."""
+    alias_block = ""
+    if aliases:
+        alias_list = ", ".join(aliases)
+        alias_block = (
+            f"Gene symbol: {gene}\n"
+            f"HGNC aliases (also-known-as; these refer to the SAME gene as {gene}):\n"
+            f"{alias_list}\n\n"
+        )
+    return (
+        f"{alias_block}"
+        f"Gene: {gene}\n\n"
+        f"{corpus}\n\n"
+        f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
+    )
+
+
 def mine_timeline(
     gene: str,
     corpus: str,
@@ -288,22 +309,7 @@ def mine_timeline(
     client = anthropic.Anthropic(api_key=key)
 
     system = system_prompt or SYSTEM_PROMPT
-
-    alias_block = ""
-    if aliases:
-        alias_list = ", ".join(aliases)
-        alias_block = (
-            f"Gene symbol: {gene}\n"
-            f"HGNC aliases (also-known-as; these refer to the SAME gene as {gene}):\n"
-            f"{alias_list}\n\n"
-        )
-
-    user_prompt = (
-        f"{alias_block}"
-        f"Gene: {gene}\n\n"
-        f"{corpus}\n\n"
-        f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
-    )
+    user_prompt = build_stage1_user_prompt(gene, corpus, aliases)
 
     extra_headers: dict[str, str] = {}
     if betas:

@@ -56,11 +56,18 @@ def write_chunks(genes: list[str], chunk_size: int) -> list[Path]:
     return paths
 
 
-def run_chunk(chunk_path: Path, log_path: Path, incremental: bool = True) -> int:
+def run_chunk(
+    chunk_path: Path,
+    log_path: Path,
+    incremental: bool = True,
+    refresh_prefetch: bool = False,
+) -> int:
     """Invoke run_batch.py --file <chunk>; stream output to log. Returns rc."""
     cmd = [sys.executable, str(ROOT / "scripts" / "run_batch.py"), "--file", str(chunk_path)]
     if incremental:
         cmd.append("--incremental")
+    if refresh_prefetch:
+        cmd.append("--refresh-prefetch")
     print(f"  CMD: {' '.join(cmd)}")
     print(f"  LOG: {log_path}")
     with open(log_path, "w") as logf:
@@ -76,8 +83,16 @@ def main() -> None:
     ap.add_argument(
         "--chunk-size",
         type=int,
-        default=9000,
-        help="Genes per chunk (default: 9000, under Anthropic 10k batch limit)",
+        default=2000,
+        help="Genes per chunk (default: 2000 — the safe operating point under "
+        "Anthropic's 256 MB per-batch payload limit; 9000-gene chunks failed at "
+        "~731 MB).",
+    )
+    ap.add_argument(
+        "--refresh-prefetch",
+        action="store_true",
+        help="Re-fetch every gene's corpus through the current precision/alias filter "
+        "(REQUIRED for a clean rerun — the default reuses the cached, pre-fix corpus).",
     )
     ap.add_argument(
         "--dry-run",
@@ -128,7 +143,12 @@ def main() -> None:
         print(f"[{idx}/{len(chunks)}] {chunk.name} starting at {stamp}")
         t0 = time.time()
         try:
-            rc = run_chunk(chunk, log_path, incremental=not args.no_incremental)
+            rc = run_chunk(
+                chunk,
+                log_path,
+                incremental=not args.no_incremental,
+                refresh_prefetch=args.refresh_prefetch,
+            )
         except Exception as e:
             rc = -1
             print(f"  ERROR invoking run_batch.py: {e}")

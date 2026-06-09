@@ -457,6 +457,20 @@ def _parse_narrative(raw_text: str, gene: str, timeline: Timeline | None = None)
     return narrative
 
 
+def build_stage2_user_prompt(gene: str, timeline: Timeline) -> str:
+    """Build the Stage-2 (synthesis) user prompt. Shared by the sync path
+    (synthesize_narrative) and the batch path (batch.submit_stage2_batch) so the
+    genome run is prompt-identical to the cohort run."""
+    timeline_json = format_timeline_for_synthesis(timeline)
+    return (
+        f"Gene: {gene}\n\n"
+        f"DISCOVERY TIMELINE (each discovery has an 'idx' — cite these as [#idx] in the "
+        f"mechanistic_narrative and as mechanism_profile.supporting_discovery_ids; never "
+        f"write raw PMIDs):\n{timeline_json}\n\n"
+        f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
+    )
+
+
 def synthesize_narrative(
     gene: str,
     timeline: Timeline,
@@ -476,16 +490,7 @@ def synthesize_narrative(
     client = anthropic.Anthropic(api_key=key)
 
     system = system_prompt or SYSTEM_PROMPT
-
-    timeline_json = format_timeline_for_synthesis(timeline)
-
-    user_prompt = (
-        f"Gene: {gene}\n\n"
-        f"DISCOVERY TIMELINE (each discovery has an 'idx' — cite these as [#idx] in the "
-        f"mechanistic_narrative and as mechanism_profile.supporting_discovery_ids; never "
-        f"write raw PMIDs):\n{timeline_json}\n\n"
-        f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
-    )
+    user_prompt = build_stage2_user_prompt(gene, timeline)
 
     t0 = time.time()
     raw_text = ""

@@ -14,6 +14,7 @@ import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
 from pathlib import Path
 
 # Anthropic batch custom_id pattern. Gene symbols that violate it (e.g. cluster
@@ -24,14 +25,15 @@ import anthropic
 from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
 from anthropic.types.messages.batch_create_params import Request
 
-from .annotate import PRICING, _parse_timeline, mine_timeline
+from .alias_filter import unambiguous_aliases
+from .annotate import PRICING, _parse_timeline, build_stage1_user_prompt, mine_timeline
 from .annotate import SYSTEM_PROMPT as STAGE1_PROMPT
-from .corpus_filter import load_precision_inputs
+from .corpus_filter import load_alias_owners, load_precision_inputs
 from .fetch import fetch_papers, format_corpus, rank_papers
 from .prefetch import fetch_viewer_bundle
 from .schemas import GeneRecord, Narrative, Timeline
 from .synthesize import SYSTEM_PROMPT as STAGE2_PROMPT
-from .synthesize import _parse_narrative, format_timeline_for_synthesis
+from .synthesize import _parse_narrative, build_stage2_user_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,23 @@ PREP_DIR = Path("results/.prep")
 
 # Batch API pricing = 50% of standard
 BATCH_DISCOUNT = 0.5
+
+
+@lru_cache(maxsize=1)
+def _alias_owners_cached() -> dict:
+    """HGNC alias-collision map, loaded once. {} if the dump is absent → the
+    ambiguous-alias filter degrades to a no-op (keeps all aliases)."""
+    return load_alias_owners()
+
+
+def _prompt_aliases(gene: str, hgnc: dict) -> list[str]:
+    """The Stage-1 prompt aliases for a gene: HGNC alias+previous symbols filtered
+    through unambiguous_aliases, so an ambiguous alias (claimed by another gene,
+    e.g. MCT4) is never asserted to the model as 'the SAME gene'. Identical to the
+    filtering run_cohort applies before mine_timeline — keeps the genome batch run
+    prompt-identical to the winning cohort run."""
+    raw = list(hgnc.get("alias_symbol", []) or []) + list(hgnc.get("prev_symbol", []) or [])
+    return unambiguous_aliases(gene, raw, _alias_owners_cached())
 
 
 # ---------------------------------------------------------------------------
@@ -220,21 +239,8 @@ def submit_stage1_batch(
             continue
         prep = json.loads(path.read_text())
         hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
-        aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
-        alias_block = ""
-        if aliases:
-            alias_list = ", ".join(aliases)
-            alias_block = (
-                f"Gene symbol: {gene}\n"
-                f"HGNC aliases (also-known-as; these refer to the SAME gene as {gene}):\n"
-                f"{alias_list}\n\n"
-            )
-        user_prompt = (
-            f"{alias_block}"
-            f"Gene: {gene}\n\n"
-            f"{prep['corpus']}\n\n"
-            f"Extract mechanistic discoveries from the abstracts above. Return JSON only."
-        )
+        aliases = _prompt_aliases(gene, hgnc)
+        user_prompt = build_stage1_user_prompt(gene, prep["corpus"], aliases or None)
         requests_list.append(
             Request(
                 custom_id=gene,
@@ -276,14 +282,7 @@ def submit_stage2_batch(
             skipped_no_evidence.append(gene)
             continue
 
-        timeline_json = format_timeline_for_synthesis(timeline)
-
-        user_prompt = (
-            f"Gene: {gene}\n\n"
-            f"DISCOVERY TIMELINE (each discovery has an 'idx' — use these for "
-            f"mechanism_profile.supporting_discovery_ids):\n{timeline_json}\n\n"
-            f"Produce the mechanistic_narrative, teleology, and mechanism_profile. Return JSON only."
-        )
+        user_prompt = build_stage2_user_prompt(gene, timeline)
         requests_list.append(
             Request(
                 custom_id=gene,
@@ -401,16 +400,14 @@ def retry_zero_discoveries(
     for gene in to_retry:
         prep = json.loads(prep_paths[gene].read_text())
         hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
-        aliases = hgnc.get("alias_symbol", []) + hgnc.get("prev_symbol", [])
-        relaxed_corpus = (
-            prep["corpus"] + "\n\nNOTE: If any papers above describe direct experiments about "
-            "this gene's molecular function, binding partners, cellular role, or phenotypic "
-            "consequence of loss-of-function, include them even if mechanistic detail is limited."
-        )
+        aliases = _prompt_aliases(gene, hgnc)
+        # Resample the SAME corpus (no relaxation), identical to run_cohort's
+        # inline zero-discovery retry — keeps the genome run behaviourally
+        # equivalent to the winning cohort run.
         try:
             timeline, sync_cost, raw = mine_timeline(
                 gene=gene,
-                corpus=relaxed_corpus,
+                corpus=prep["corpus"],
                 model=model,
                 max_tokens=max_tokens,
                 aliases=aliases or None,
