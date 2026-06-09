@@ -495,6 +495,50 @@ def render_pairwise(summary: dict, out: Path) -> None:
     print(f"wrote {out}  (win/tie/loss = {win}/{tie}/{loss}, n={n})")
 
 
+def render_ablation_quality(variant_judge_rows: list[dict], out: Path) -> None:
+    """Cross-family judge across the 10 configurations: faithfulness supported-%
+    and pairwise win-rate vs UniProt. Visualizes that the configs cluster within
+    judge noise (so selection rests on the deterministic axes, not the judge) —
+    the quality companion to the deterministic fig3 panels."""
+    rows = [r for r in variant_judge_rows if r.get("supp_pct") is not None and r.get("vs_up")]
+    if not rows:
+        print("ablation-quality: no per-config Prometheus summaries — skipping fig.")
+        return
+    labels, supp, winrate = [], [], []
+    for r in rows:
+        w, _t, ln = (int(x) for x in r["vs_up"].split("/"))
+        labels.append("S4.6→O4.8*" if r["label"] == "winning" else r["label"])
+        supp.append(r["supp_pct"])
+        winrate.append(100 * w / (w + ln) if (w + ln) else np.nan)
+    x = np.arange(len(labels))
+
+    fig, ax = plt.subplots(figsize=(8.4, 4.4))
+    # shaded "within-noise" bands around the spread of each series
+    for series, color in ((supp, "#3D6FB1"), (winrate, "#2e7d32")):
+        vals = [v for v in series if not np.isnan(v)]
+        if vals:
+            ax.axhspan(min(vals), max(vals), color=color, alpha=0.06)
+    ax.plot(x, supp, "o-", color="#3D6FB1", label="Faithfulness supported-%")
+    ax.plot(x, winrate, "s--", color="#2e7d32", label="Pairwise win-rate vs UniProt")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=8.5)
+    ax.set_ylim(80, 100)
+    ax.set_ylabel("%")
+    ax.set_title(
+        "Cross-family judge across configurations (clusters within noise)",
+        loc="left",
+        fontweight="bold",
+    )
+    ax.legend(frameon=False, fontsize=9, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(
+        f"wrote {out}  (supp% {min(supp):.1f}-{max(supp):.1f}, "
+        f"win-rate {np.nanmin(winrate):.1f}-{np.nanmax(winrate):.1f})"
+    )
+
+
 # ---------------------------------------------------------------------------
 # cohort — Layer-3 aggregator: tables + stats + pairwise figure from manifest
 # ---------------------------------------------------------------------------
@@ -537,6 +581,9 @@ def render_cohort(
             "cohort: winning pairwise-vs-UniProt summary absent — skipping fig_pairwise "
             "(run Prometheus first)."
         )
+    # Ablation quality figure (the per-config judge view; companion to fig3's
+    # deterministic panels). Uses the same variant_judge rows the table is built from.
+    render_ablation_quality(stats.get("variant_judge", []), out_dir / "fig_ablation_quality.png")
     h = stats.get("winning", {})
     print(
         f"cohort headline: faithfulness={h.get('faithfulness')} "

@@ -28,6 +28,23 @@ def test_render_pairwise_writes_png(tmp_path):
     assert out.exists() and out.stat().st_size > 0
 
 
+def test_render_ablation_quality_writes_png(tmp_path):
+    rows = [
+        {"label": "winning", "supp_pct": 97.1, "vs_up": "53/4/2"},
+        {"label": "s46_o45", "supp_pct": 96.7, "vs_up": "55/7/6"},
+    ]
+    out = tmp_path / "fig_ablation_quality.png"
+    mpf.render_ablation_quality(rows, out)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_render_ablation_quality_no_data_skips(tmp_path, capsys):
+    out = tmp_path / "fig_ablation_quality.png"
+    mpf.render_ablation_quality([{"label": "x", "supp_pct": None, "vs_up": None}], out)
+    assert not out.exists()
+    assert "no per-config" in capsys.readouterr().out
+
+
 def test_render_cohort_no_dbs_is_graceful(tmp_path, capsys):
     # empty results root → no bucket DBs → skip without raising
     mpf.render_cohort(tmp_path, results_root=tmp_path, cohort_dir=tmp_path / "cohort")
