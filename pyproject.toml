@@ -14,11 +14,11 @@ dependencies = [
     "pydantic>=2.0.0",
     "requests>=2.31.0",
     "python-dotenv>=1.0.0",
-    "tqdm>=4.66.0",
     "numpy>=2.0.0",
     "pandas>=2.0.0",
     "scipy>=1.14.0",
-    "click>=8.0.0",
+    "matplotlib>=3.8.0",
+    "networkx>=3.0",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +26,12 @@ dev = [
     "pytest>=8.0.0",
     "ruff>=0.4.0",
     "ipykernel",
+]
+# Optional full-text PDF parsing (affinage/fulltext.py; lazily imported). Only
+# needed for the --source paperclip / full-text cohort path.
+fulltext = [
+    "PyMuPDF>=1.24.0",
+    "pdfminer.six>=20240706",
 ]
 # GPU eval stack (Prometheus pairwise judge + faithfulness scoring). Heavy and
 # GPU/CUDA-specific — install into a SEPARATE env (see scripts/setup_eval_env.sh),

@@ -22,10 +22,6 @@ docs/paperclip.md
 # Figure data cache (derived from results/affinage.db via scripts/export_fig_data.py)
 paper/.figdata/
 
-# LaTeX build artifacts (keep only the .tex source under version control)
-paper/icml2026/*.aux
-paper/icml2026/*.bbl
-paper/icml2026/*.blg
-paper/icml2026/*.out
-paper/icml2026/*.pdf
-paper/icml2026/*.docx
+# Manuscript source + reviews are kept private (not for the public repo).
+# Figures live one level up in paper/ and stay tracked.
+paper/icml2026/
