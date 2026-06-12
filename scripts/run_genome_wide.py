@@ -201,8 +201,16 @@ def main() -> None:
     print(f"  chunks ok:     {len(chunks) - len(failures) - max(args.start_at - 1, 0)}")
     print(f"  chunks failed: {len(failures)}")
 
-    # Pass 2 (R1∪R2∪R3 retry) is run separately via scripts/run_round2.py
-    # after the genome-wide chunks finish; not invoked inline.
+    # Materialize the web-service projections (gene_uniprot, gene_hgnc_alias)
+    # from prefetch blobs so the served DB doesn't 500. Idempotent.
+    if GENOME_DB.exists():
+        from affinage.db import materialize_web_projections
+
+        proj = materialize_web_projections(GENOME_DB)
+        print(
+            f"  web projections: gene_uniprot={proj['gene_uniprot']:,} "
+            f"gene_hgnc_alias={proj['gene_hgnc_alias']:,}"
+        )
 
     if failures:
         print("  failed chunk files (rerun with run_batch.py --file <path>):")

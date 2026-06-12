@@ -1,6 +1,6 @@
 """TDD tests for init_db creating all 10 denormalized narrative tables.
 
-Bug: init_db only created genes/gene_retry/gene_round2/gene_audit_flag.
+Bug: init_db only created genes/gene_retry/gene_audit_flag.
 The 10 denormalized tables were missing on fresh DBs, causing
 _reindex_gene_narrative_tables to silently swallow OperationalError and
 leave narrative data only in genes.narrative_json. This test suite

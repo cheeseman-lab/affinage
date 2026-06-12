@@ -18,9 +18,7 @@ Run after editing pipeline source:
 
 Outputs:
     web/src/affinage_web/prompts/reading-pass.txt
-    web/src/affinage_web/prompts/reading-pass-round2-aug.txt
     web/src/affinage_web/prompts/synthesis-pass.txt
-    web/src/affinage_web/prompts/synthesis-pass-round2-aug.txt
     web/src/affinage_web/prompts/stage0-search-pubmed.py
     web/src/affinage_web/prompts/stage0-search-biorxiv.py
     web/src/affinage_web/prompts/stage0-fetch-citations.py
@@ -54,10 +52,10 @@ def _module_constants(path: Path) -> dict[str, str]:
         if isinstance(node, ast.Name):
             return consts.get(node.id)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            l, r = _eval(node.left), _eval(node.right)
-            if l is None or r is None:
+            lv, rv = _eval(node.left), _eval(node.right)
+            if lv is None or rv is None:
                 return None
-            return l + r
+            return lv + rv
         return None
 
     for stmt in tree.body:
@@ -70,38 +68,6 @@ def _module_constants(path: Path) -> dict[str, str]:
             if isinstance(tgt, ast.Name):
                 consts[tgt.id] = v
     return consts
-
-
-def _augmentation_only(path: Path, name: str) -> str | None:
-    """Return only the literal-string operand of a BinOp Add at module level.
-
-    For `SYSTEM_PROMPT_ROUND2 = ("...preamble..." + SYSTEM_PROMPT)`, returns
-    just the preamble — the bit that's actually new in Round 2 — so the
-    About page doesn't re-show the full Round 1 text under "Round 2".
-    """
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for stmt in tree.body:
-        if not isinstance(stmt, ast.Assign):
-            continue
-        if not any(isinstance(t, ast.Name) and t.id == name for t in stmt.targets):
-            continue
-        if not (isinstance(stmt.value, ast.BinOp) and isinstance(stmt.value.op, ast.Add)):
-            return None
-        # Walk the BinOp tree and concatenate only the literal-string parts.
-        # Anything that resolves through a Name reference gets dropped.
-        out: list[str] = []
-
-        def walk(node: ast.AST) -> None:
-            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-                walk(node.left)
-                walk(node.right)
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                out.append(node.value)
-            # Name references (e.g. SYSTEM_PROMPT) are intentionally skipped.
-
-        walk(stmt.value)
-        return "".join(out).strip("\n")
-    return None
 
 
 def _extract_function_source(path: Path, func_name: str) -> str:
@@ -130,15 +96,7 @@ def main() -> int:
 
     text_plan = [
         ("reading-pass.txt", annotate_consts.get("SYSTEM_PROMPT", "")),
-        (
-            "reading-pass-round2-aug.txt",
-            _augmentation_only(SRC_DIR / "annotate.py", "SYSTEM_PROMPT_ROUND2") or "",
-        ),
         ("synthesis-pass.txt", synth_consts.get("SYSTEM_PROMPT", "")),
-        (
-            "synthesis-pass-round2-aug.txt",
-            _augmentation_only(SRC_DIR / "synthesize.py", "SYSTEM_PROMPT_ROUND2") or "",
-        ),
     ]
 
     for fname, body in text_plan:

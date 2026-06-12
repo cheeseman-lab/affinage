@@ -11,7 +11,6 @@ def _fixture_db(path: Path):
         CREATE TABLE gene_audit_flag (gene TEXT, tier TEXT, verdict TEXT,
             subtype TEXT, uniprot_band TEXT, rules_fired TEXT, issue TEXT);
         CREATE TABLE gene_mechanistic_narrative (gene TEXT, mechanistic_narrative TEXT);
-        CREATE TABLE gene_round2 (gene TEXT, corpus_v1_size INT);
         CREATE TABLE gene_corpus_paper (gene TEXT, pmid TEXT);
         """
     )
@@ -36,18 +35,20 @@ def _fixture_db(path: Path):
             "INSERT INTO gene_audit_flag VALUES (?,?,?,?,?,?,?)",
             (f"PL{i}", "T", "v", "paralog", "b", "R3", "x"),
         )
-    # over_refusal probes: 6 with rich corpus (eligible), 1 with thin corpus (excluded)
+    # over_refusal probes: 6 with rich corpus (>=20 papers, eligible), 1 thin (excluded)
     for i in range(6):
         g = f"REF{i}"
         con.execute(
             "INSERT INTO gene_mechanistic_narrative VALUES (?,?)",
             (g, "Insufficient on-target evidence."),
         )
-        con.execute("INSERT INTO gene_round2 VALUES (?,?)", (g, 25))
+        for j in range(25):
+            con.execute("INSERT INTO gene_corpus_paper VALUES (?,?)", (g, str(j)))
     con.execute(
         "INSERT INTO gene_mechanistic_narrative VALUES (?,?)", ("REFTHIN", "Insufficient evidence.")
     )
-    con.execute("INSERT INTO gene_round2 VALUES (?,?)", ("REFTHIN", 5))
+    for j in range(5):
+        con.execute("INSERT INTO gene_corpus_paper VALUES (?,?)", ("REFTHIN", str(j)))
     for i in range(200):
         g = f"CLEAN{i}"
         con.execute(
@@ -82,7 +83,7 @@ def test_over_refusal_gate(tmp_path):
     # At least one REF* gene (rich corpus) is selected as an over_refusal probe
     assert any(g.startswith("REF") for g in strata["over_refusal"])
 
-    # REFTHIN has corpus_v1_size=5 < 20, so it must NOT be in over_refusal
+    # REFTHIN has 5 corpus papers < 20, so it must NOT be in over_refusal
     assert "REFTHIN" not in strata["over_refusal"]
     assert "REFTHIN" not in cohort
 

@@ -7,8 +7,10 @@ retrieval precision layer (F1–F4). The rules in this module are the
 deterministic feature columns (`gene_uniprot.function_text`,
 `gene_hgnc_alias`, `gene_discovery`, gene2pubmed cache) and flag
 concordance failures that should not have survived the single-pass
-pipeline. They are numbered R1–R6 (previously R4–R9 in the two-pass
-codebase; R1–R3 of the old numbering are gone).
+pipeline. They are numbered R1–R10 (the unified single-pass audit scheme:
+IDENTITY R1–R4, GROUNDING R5–R8, BEHAVIOR R9–R10). The old two-pass
+structural rules R1–R3 are gone — that logic moved upstream into the
+F1–F4 retrieval precision layer (`corpus_filter.py`).
 
 Every rule is pure-Python regex and SQL. No LLM is invoked. Output is
 fully reproducible from `results/affinage.db` and the gene2pubmed cache
@@ -146,12 +148,14 @@ _ALT_PRODUCT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# R8: citation markers the narrative can carry. Beyond PubMed PMIDs, Stage 2
-# cites preprints by DOI ([bioRxiv:10.1101/...], [medRxiv:...]) — split_claims
-# only sees PMIDs, so a preprint-grounded sentence looks uncited to it. R8 does
-# its own citation check so preprint-cited claims are not miscounted as leakage.
+# R8: citation markers the narrative can carry. Beyond numeric PubMed PMIDs,
+# Stage 2 cites preprints in the `[PMID:bio_10.1101_...]` / `[PMID:med_...]` form
+# (the bioRxiv/medRxiv DOI with '/' rendered as '_'), and occasionally as
+# [bioRxiv:10.1101/...] or [doi:...]. split_claims only sees numeric PMIDs, so a
+# preprint-grounded sentence looks uncited to it. R8 does its own citation check
+# so preprint-cited claims are not miscounted as leakage.
 _CITE_MARKER_RE = re.compile(
-    r"PMID:\s*\d+"
+    r"PMID:\s*(?:\d+|(?:bio|med)_\S+)"
     r"|(?:bio|med)Rxiv:\s*10\.\d{4,}/\S+"
     r"|\bdoi:\s*10\.\d{4,}/\S+",
     re.IGNORECASE,
@@ -454,8 +458,16 @@ def r5_refusal_missed(
     narrative_text: str,
     uniprot_chars: int,
 ) -> Optional[Flag]:
-    """Narrative is a refusal/parse-failure but UniProt has substantive content."""
+    """Genuine refusal (model judged the timeline insufficient) despite UniProt
+    having substantive curated content — a recall miss.
+
+    A parse-failure is deliberately NOT an R5 recall-miss: it is pipeline data
+    loss (Stage 1 had discoveries, the narrative failed to parse), which is
+    R10's BEHAVIOR signal and is recoverable by re-synthesis. Folding it into R5
+    would mislabel it GROUNDING/recall_miss (R5 outranks R10 in assign_tier)."""
     if uniprot_chars < 200:
+        return None
+    if _PARSE_FALLBACK_RE.match(narrative_text):
         return None
     if _REFUSAL_RE.match(narrative_text):
         return Flag(
@@ -607,12 +619,20 @@ def r9_memorization_probe(
     return None
 
 
+# A Stage-2 output at or below this token count means the model produced
+# essentially nothing (a refusal), vs. a genuine parse-failure where it generated
+# a full narrative that failed to parse (hundreds–thousands of tokens). Used to
+# disambiguate R10 when stop_reason was not stored (e.g. the batch path).
+R10_REFUSAL_TOKEN_MAX = 50
+
+
 def r10_generation_failure(
     gene: str,
     stage1_stop_reason: str | None,
     stage2_stop_reason: str | None,
     narrative_text: str = "",
     n_discoveries: int = 0,
+    stage2_output_tokens: int = 0,
 ) -> Optional[Flag]:
     """The pipeline failed to produce a usable narrative. One BEHAVIOR-tier rule
     covering every way generation can come up empty, disambiguated by subtype:
@@ -631,6 +651,13 @@ def r10_generation_failure(
     that is the correct outcome for an empty/contaminated timeline — so R10 stays
     silent there. All stop_reasons None + a substantive narrative → silent.
     """
+    nt = narrative_text or ""
+    # R10 concerns a FAILED generation: no usable FINAL narrative. A substantive
+    # narrative is a success even when stage1_stop_reason='refusal' — that means
+    # Stage 1 initially refused but the zero-discovery retry recovered it. Do not
+    # flag a recovered gene as a refusal just because an earlier attempt refused.
+    if nt.strip() and not _PARSE_FALLBACK_RE.match(nt) and not _REFUSAL_SENTINEL_RE.match(nt):
+        return None
     if stage1_stop_reason == "refusal" or stage2_stop_reason == "refusal":
         fired = [
             s
@@ -643,6 +670,17 @@ def r10_generation_failure(
             detail=f"API stop_reason='refusal' at {', '.join(fired)}",
         )
     if n_discoveries > 0 and _PARSE_FALLBACK_RE.match(narrative_text or ""):
+        # The parse-failure fallback is written for BOTH a true parse error (the
+        # model generated a full narrative that didn't parse) AND a refusal (the
+        # model produced ~nothing). stop_reason isn't always stored, so split on
+        # output volume: near-empty Stage-2 output ⇒ the model declined.
+        if stage2_output_tokens <= R10_REFUSAL_TOKEN_MAX:
+            return Flag(
+                rule="R10",
+                subtype="model_safety_refusal",
+                detail=f"Stage-2 produced ~no output ({stage2_output_tokens} tokens) "
+                f"despite {n_discoveries} Stage-1 discoveries — model declined",
+            )
         return Flag(
             rule="R10",
             subtype="parse_failure",
@@ -714,7 +752,11 @@ def assign_tier(flags: list[Flag]) -> tuple[str, str, str]:
     if "R3" in rules:
         return ("IDENTITY", "Identity concern", "paralog")
     if "R1" in rules:
-        return ("IDENTITY", "Identity concern", "alias_collision")
+        # R1 has two arms; report the arm that actually fired (corpus_ungrounded
+        # vs alias_collision) instead of always labeling it alias_collision.
+        r1_flags = [f for f in flags if f.rule == "R1"]
+        r1_subtype = r1_flags[0].subtype if r1_flags else "alias_collision"
+        return ("IDENTITY", "Identity concern", r1_subtype)
 
     # IDENTITY: cross-species opener (R2 alone, without R1/R3).
     if "R2" in rules:

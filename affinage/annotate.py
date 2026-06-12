@@ -193,14 +193,6 @@ Return a single JSON object:
 """
 
 
-# DEPRECATED — the Round-2 classify-then-extract guard (alias collision,
-# alt-locus product, catalog exclusion) is now folded into SYSTEM_PROMPT above,
-# so the single round handles it and no second round is needed. Kept as an alias
-# only for back-compat with scripts/run_round2.py (superseded). run_round2.py's
-# `.replace("{GENE_PLACEHOLDER}", gene)` becomes a harmless no-op against this.
-SYSTEM_PROMPT_ROUND2 = SYSTEM_PROMPT
-
-
 def _extract_balanced_json(text: str) -> str | None:
     """Extract the first balanced {...} object from text."""
     start = text.find("{")

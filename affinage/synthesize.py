@@ -266,14 +266,6 @@ Return a single JSON object:
 )
 
 
-# DEPRECATED — the Round-2 refusal is now folded into SYSTEM_PROMPT's
-# CONTAMINATION CHECK above, but reframed: refusal is driven by the timeline's
-# own internal coherence/emptiness, NOT by comparison against the canonical
-# UniProt name. The old name-anchor over-refused well-characterized genes whose
-# timelines were perfectly coherent (e.g. ATR). Kept as an alias for back-compat
-# with scripts/run_round2.py (superseded); its {GENE_PLACEHOLDER} replace is a
-# harmless no-op against the unified prompt.
-SYSTEM_PROMPT_ROUND2 = SYSTEM_PROMPT
 
 
 def format_timeline_for_synthesis(timeline: Timeline) -> str:

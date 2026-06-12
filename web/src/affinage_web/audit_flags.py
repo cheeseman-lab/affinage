@@ -1,6 +1,6 @@
 """Audit-flag lookup from the `gene_audit_flag` DB table.
 
-The deterministic post-pass concordance rules R4–R9 (defined in
+The deterministic post-pass concordance rules R1–R10 (defined in
 `affinage/audit_rules.py`) are denormalized into the read-only
 `gene_audit_flag` table by `scripts/detect_audit_flags.py`. The web
 service reads that table once at module import (it changes only when

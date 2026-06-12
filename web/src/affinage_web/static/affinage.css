@@ -670,10 +670,6 @@ code {
   border-radius: 50%;
   background: currentColor;
 }
-/* Round-2 status: green for corrected, red family for refusal per spec §3.3
-   so the audit-flag amber chip stays visually distinct from R2 refusal. */
-.badge-r2-corrected { color: var(--moss); background: var(--moss-bg); }
-.badge-r2-refused   { color: var(--crimson); background: var(--crimson-bg); }
 .badge-audit {
   color: var(--amber-text);
   background: var(--amber-bg);

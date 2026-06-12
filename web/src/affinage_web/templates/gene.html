@@ -26,18 +26,11 @@
         </p>
       {% endif %}
 
-      {% if status_badge or audit_flag %}
+      {% if audit_flag %}
       <div class="gene-chips">
-        {% if status_badge %}
-          <span class="badge {{ status_badge.cls }}">
-            <span class="pip"></span>{{ status_badge.label }}
-          </span>
-        {% endif %}
-        {% if audit_flag %}
-          <span class="badge badge-audit" title="{{ audit_flag.subtype or audit_flag.verdict }}">
-            <span class="pip"></span>Audit flag: {{ audit_flag.chip_text }}
-          </span>
-        {% endif %}
+        <span class="badge badge-audit" title="{{ audit_flag.subtype or audit_flag.verdict }}">
+          <span class="pip"></span>Audit flag: {{ audit_flag.chip_text }}
+        </span>
       </div>
       {% endif %}
     </div>

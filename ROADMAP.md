@@ -135,9 +135,8 @@ The output-side R4–R9 detector adds **\$0** (regex + SQL only).
 
 | Layer | Status | Notes |
 |---|---|---|
-| Two-pass annotation pipeline | DONE | Pass 1 + R1∪R2∪R3-gated Pass 2 |
-| Structural QC rules (R1/R2/R3) | DONE | `affinage/qc_rules.py`; upstream of LLM |
-| Output-side concordance rules (R4–R9) | DONE | `affinage/audit_rules.py`; reproducible from `affinage.db` |
+| Single-pass annotation pipeline | DONE | Stage 1 → Stage 2; structural R1–R3 superseded by the F1–F4 retrieval precision layer (`corpus_filter.py`) |
+| Output-side concordance rules (R1–R10) | DONE | `affinage/audit_rules.py`; reproducible from `affinage.db` (legacy two-pass `qc_rules.py`/`run_round2.py` removed) |
 | Deterministic detector script | DONE | `scripts/detect_audit_flags.py` → `results/audit_flags.csv` |
 | UniProt prefetch fix | DONE | Primary `geneName.value` match in `affinage/prefetch.py`; cache refreshed via one-shot now committed |
 | Live web service (FastAPI + MCP) | DONE | https://affinage.wi.mit.edu |

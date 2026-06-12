@@ -30,11 +30,16 @@ def _subtype(con, subtype: str) -> list[str]:
 
 
 def _over_refusal(con) -> list[str]:
+    # Over-refusal probes: a refusal ("insufficient") narrative despite a
+    # substantial corpus (>= 20 retrieved papers). Corpus size comes from
+    # gene_corpus_paper (single-pass); this previously read the two-pass
+    # gene_round2.corpus_v1_size, now removed.
     rows = con.execute(
         """SELECT n.gene FROM gene_mechanistic_narrative n
-           JOIN gene_round2 r ON r.gene = n.gene
+           JOIN (SELECT gene, COUNT(*) AS n_papers
+                   FROM gene_corpus_paper GROUP BY gene) c ON c.gene = n.gene
            WHERE n.mechanistic_narrative LIKE '%nsufficient%'
-             AND r.corpus_v1_size >= 20"""
+             AND c.n_papers >= 20"""
     ).fetchall()
     return [r[0] for r in rows]
 

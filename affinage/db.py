@@ -46,27 +46,7 @@ CREATE TABLE IF NOT EXISTS gene_retry (
 )
 """
 
-# Round 2: R2/R3-driven retry with augmented corpus (title ∪ g2p) and
-# round-2 prompts (gene-identity check + UniProt name anchor). Parallel to
-# `gene_retry` so R1 retries stay in their own table.
-_CREATE_ROUND2_TABLE = """
-CREATE TABLE IF NOT EXISTS gene_round2 (
-    gene               TEXT PRIMARY KEY,
-    triggered_at       TEXT NOT NULL,
-    rules_fired        TEXT NOT NULL DEFAULT '',  -- e.g. 'R2,R3'
-    corpus_v1_size     INTEGER NOT NULL DEFAULT 0,
-    corpus_v2_size     INTEGER NOT NULL DEFAULT 0,  -- size of augmented corpus
-    corpus_v2_new      INTEGER NOT NULL DEFAULT 0,  -- # of papers added vs v1
-    n_disc_v1          INTEGER NOT NULL DEFAULT 0,
-    n_disc_v2          INTEGER NOT NULL DEFAULT 0,
-    stage1_raw_v2      TEXT NOT NULL DEFAULT '',
-    stage2_raw_v2      TEXT NOT NULL DEFAULT '',
-    cost_usd           REAL NOT NULL DEFAULT 0.0,
-    note               TEXT NOT NULL DEFAULT ''
-)
-"""
-
-# Output-side concordance flags (R1–R6). A denormalized projection of
+# Output-side concordance flags (R1–R10). A denormalized projection of
 # the deterministic detector in affinage/audit_rules.py — re-running
 # scripts/detect_audit_flags.py recomputes this table from the DB. The
 # web service reads it to render audit-flag chips + banners.
@@ -217,7 +197,6 @@ def init_db(db_path: Path = DB_PATH) -> None:
     with sqlite3.connect(db_path) as conn:
         conn.execute(_CREATE_TABLE)
         conn.execute(_CREATE_RETRY_TABLE)
-        conn.execute(_CREATE_ROUND2_TABLE)
         conn.execute(_CREATE_AUDIT_FLAG_TABLE)
         # Denormalized narrative projection tables (populated by upsert_record
         # via _reindex_gene_narrative_tables). IF NOT EXISTS makes this
@@ -244,6 +223,117 @@ def init_db(db_path: Path = DB_PATH) -> None:
         conn.execute(_CREATE_GENE_CORPUS_PAPER_PMID_INDEX)
         conn.execute(_CREATE_GENE_CORPUS_PAPER_CITATIONS_INDEX)
         conn.execute(_CREATE_GENE_MEMORIZATION_PROBE_TABLE)
+
+
+# Web-service projection tables — derived from genes.prefetch_data_json. The
+# pipeline only writes the prefetch blob; the web service reads these flat
+# tables, so freshly-built DBs (genome, ablation variants) must materialize
+# them or gene pages/search/stats 500. Idempotent: drop + rebuild.
+_CREATE_GENE_UNIPROT_TABLE = """
+CREATE TABLE gene_uniprot (
+    gene TEXT PRIMARY KEY,
+    accession TEXT,
+    full_name TEXT,
+    length_aa INTEGER,
+    mass_kda REAL,
+    function_text TEXT,
+    subcellular_location TEXT,
+    url TEXT
+)
+"""
+
+_CREATE_GENE_HGNC_ALIAS_TABLE = """
+CREATE TABLE gene_hgnc_alias (
+    gene TEXT,
+    alias TEXT,
+    kind TEXT
+)
+"""
+
+_CREATE_GENE_OMIM_TABLE = """
+CREATE TABLE gene_omim (
+    gene TEXT,
+    mim_id TEXT,
+    title TEXT,
+    url TEXT
+)
+"""
+
+
+def _subcellular_to_str(val) -> str | None:
+    if val is None or val == "" or val == []:
+        return None
+    if isinstance(val, str):
+        return val
+    if isinstance(val, list):
+        parts = [str(x) for x in val if x]
+        if all(isinstance(x, str) for x in val):
+            return "; ".join(parts) or None
+        return json.dumps(val)
+    return json.dumps(val)
+
+
+def materialize_web_projections(db_path: Path | str = DB_PATH) -> dict:
+    """Build the web-service projection tables (gene_uniprot, gene_hgnc_alias,
+    gene_omim) from genes.prefetch_data_json. Idempotent — drops and rebuilds all.
+
+    Returns row counts {"gene_uniprot": n, "gene_hgnc_alias": n, "gene_omim": n}.
+    """
+    db_path = Path(db_path)
+    n_uniprot = 0
+    seen_alias: set[tuple[str, str, str]] = set()
+    alias_rows: list[tuple[str, str, str]] = []
+    omim_rows: list[tuple[str, str, str, str]] = []
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DROP TABLE IF EXISTS gene_uniprot")
+        conn.execute("DROP TABLE IF EXISTS gene_hgnc_alias")
+        conn.execute("DROP TABLE IF EXISTS gene_omim")
+        conn.execute(_CREATE_GENE_UNIPROT_TABLE)
+        conn.execute(_CREATE_GENE_HGNC_ALIAS_TABLE)
+        conn.execute(_CREATE_GENE_OMIM_TABLE)
+        rows = conn.execute("SELECT gene, prefetch_data_json FROM genes").fetchall()
+        for gene, prefetch_json in rows:
+            data = json.loads(prefetch_json or "{}")
+            for entry in data.get("omim") or []:
+                if isinstance(entry, dict):
+                    omim_rows.append(
+                        (gene, entry.get("mim_id"), entry.get("title"), entry.get("url"))
+                    )
+            up = data.get("uniprot") or {}
+            if up:
+                conn.execute(
+                    "INSERT OR REPLACE INTO gene_uniprot VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        gene,
+                        up.get("accession"),
+                        up.get("full_name"),
+                        _as_int(up.get("length_aa")),
+                        up.get("mass_kda"),
+                        up.get("function"),  # web column: function_text
+                        _subcellular_to_str(up.get("subcellular_location")),
+                        up.get("url"),
+                    ),
+                )
+                n_uniprot += 1
+            hgnc = data.get("hgnc") or {}
+            for kind, key in (("alias", "alias_symbol"), ("prev", "prev_symbol")):
+                for sym in hgnc.get(key) or []:
+                    sym = (sym or "").strip()
+                    if not sym:
+                        continue
+                    k = (gene, sym, kind)
+                    if k in seen_alias:
+                        continue
+                    seen_alias.add(k)
+                    alias_rows.append(k)
+        conn.executemany("INSERT INTO gene_hgnc_alias VALUES (?, ?, ?)", alias_rows)
+        conn.executemany("INSERT INTO gene_omim VALUES (?, ?, ?, ?)", omim_rows)
+        conn.commit()
+    return {
+        "gene_uniprot": n_uniprot,
+        "gene_hgnc_alias": len(alias_rows),
+        "gene_omim": len(omim_rows),
+    }
 
 
 def replace_audit_flags(rows: list[dict], db_path: Path = DB_PATH) -> None:
@@ -341,53 +431,6 @@ def upsert_retry(
 def has_retry(gene: str, db_path: Path = DB_PATH) -> bool:
     with sqlite3.connect(db_path) as conn:
         row = conn.execute("SELECT 1 FROM gene_retry WHERE gene = ?", (gene,)).fetchone()
-    return row is not None
-
-
-def upsert_round2(
-    gene: str,
-    triggered_at: str,
-    rules_fired: str,
-    corpus_v1_size: int,
-    corpus_v2_size: int,
-    corpus_v2_new: int,
-    n_disc_v1: int,
-    n_disc_v2: int,
-    stage1_raw_v2: str,
-    stage2_raw_v2: str,
-    cost_usd: float,
-    note: str = "",
-    db_path: Path = DB_PATH,
-) -> None:
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO gene_round2
-              (gene, triggered_at, rules_fired, corpus_v1_size, corpus_v2_size,
-               corpus_v2_new, n_disc_v1, n_disc_v2,
-               stage1_raw_v2, stage2_raw_v2, cost_usd, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                gene,
-                triggered_at,
-                rules_fired,
-                corpus_v1_size,
-                corpus_v2_size,
-                corpus_v2_new,
-                n_disc_v1,
-                n_disc_v2,
-                stage1_raw_v2,
-                stage2_raw_v2,
-                cost_usd,
-                note,
-            ),
-        )
-
-
-def has_round2(gene: str, db_path: Path = DB_PATH) -> bool:
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute("SELECT 1 FROM gene_round2 WHERE gene = ?", (gene,)).fetchone()
     return row is not None
 
 

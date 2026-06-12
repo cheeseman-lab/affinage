@@ -13,14 +13,13 @@ SQLite database. Public, no auth — Railway-deployable.
 | Full record JSON | `GET /api/gene/{symbol}` |
 | Mechanistic narrative | `GET /api/mechanistic_narrative/{symbol}` |
 | UniProt summary | `GET /api/uniprot/{symbol}` |
-| Audit flag (deterministic R4–R9; null if clean) | `GET /api/audit/{symbol}` |
+| Audit flag (deterministic R1–R10; null if clean) | `GET /api/audit/{symbol}` |
 | Discovery timeline (with PMIDs) | `GET /api/discoveries/{symbol}` |
 | Mechanistic-history teleology | `GET /api/teleology/{symbol}` |
 | Mechanism profile (terms, partners, complexes) | `GET /api/mechanism_profile/{symbol}` |
 | Corpus papers | `GET /api/corpus/{symbol}` |
 | Cross-gene paper lookup by PMID | `GET /api/paper/{pmid}` |
 | Search | `GET /api/search?q=…&limit=20` |
-| Round-2 retry rows | `GET /api/list?round2=true&rule=R3` |
 | Health | `GET /healthz` |
 | MCP transport | `*` under `/mcp` (FastMCP streamable HTTP) |
 
@@ -121,9 +120,9 @@ CLI to push the DB to the volume; everything else flows from git.
    ```bash
    railway login
    railway link              # bind this local repo to the Railway project
-   # If Round 2 is still running, deploy with the snapshot:
+   # If the pipeline is still running, deploy with a snapshot:
    railway volume push results/.snapshot_for_web.db /data/affinage.db
-   # Or once Round 2 has finished and persisted:
+   # Or once the run has finished and persisted:
    railway volume push results/affinage.db /data/affinage.db
    ```
 
@@ -133,7 +132,7 @@ CLI to push the DB to the volume; everything else flows from git.
 
 **Updating after a code change:** `git push` — Railway rebuilds + redeploys.
 
-**Updating after a DB change** (e.g., post-Round-2):
+**Updating after a DB change** (e.g., a pipeline re-run):
 ```bash
 railway volume push results/affinage.db /data/affinage.db
 railway redeploy           # forces the running pod to remount the volume
@@ -173,5 +172,3 @@ Dockerfile pins `AFFINAGE_DB_PATH=/data/affinage.db`.
   pipeline at the repo root.
 - **No FTS.** Search uses SQL `LIKE` over `gene_mechanistic_narrative.mechanistic_narrative`
   and `gene_uniprot.full_name`. Adding FTS5 is a follow-up if needed.
-- **`gene_round2` may be empty** in fresh DB snapshots until the Round 2
-  retry batch finishes persisting; the endpoint still works (returns []).

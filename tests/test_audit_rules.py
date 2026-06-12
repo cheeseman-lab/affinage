@@ -527,6 +527,23 @@ def test_r8_recognizes_preprint_citations():
     assert r8_uncited_synthesis("OXSR1", narrative) is None
 
 
+def test_r8_recognizes_pmid_bio_preprint_form():
+    """The pipeline actually emits preprints as [PMID:bio_10.1101_...] (DOI '/'→'_'),
+    NOT [bioRxiv:10.1101/...]. R8 must count that form as a citation, else
+    preprint-grounded narratives (e.g. SLC6A1) are false-positive uncited."""
+    from affinage.audit_rules import r8_uncited_synthesis
+
+    narrative = (
+        "SLC6A1 is the GAT-1 GABA transporter [PMID:bio_10.1101_2025.11.06.687003]. "
+        "Loss-of-function variants cause a developmental epileptic encephalopathy "
+        "[PMID:bio_10.1101_2025.04.01.24316792]. "
+        "Surface trafficking of GAT-1 is regulated by ubiquitination "
+        "[PMID:bio_10.1101_2024.09.27.24314092]. "
+        "Astrocytic GAT-1 shapes tonic inhibition [PMID:bio_10.1101_2025.07.01.662594]."
+    )
+    assert r8_uncited_synthesis("SLC6A1", narrative) is None
+
+
 def test_r8_gap_exemption_does_not_rescue_genuine_leakage():
     """A trailing gap statement must NOT mask uncited leakage in the body: the PC
     case (2 uncited mechanistic claims + 1 cited + 1 gap) still fires."""
@@ -576,6 +593,61 @@ def test_r3_still_fires_on_genuine_paralog_drift():
     flag = r3_paralog_opener("RHBDL3", "RHBDL4 is a rhomboid protease...", [], {"RHBDL3", "RHBDL4"})
     assert flag is not None
     assert flag.rule == "R3"
+
+
+def test_r3_suppresses_prev_symbol_or_protein_name_opener():
+    """A renamed/aliased gene whose narrative opens with its PREVIOUS symbol or
+    protein name (TIMCC→FAM136A, FMR1→FMRP) must NOT fire when that symbol is in
+    the gene's alias list and is not itself a current gene. The genome's 7 R3
+    false positives came from the alias list arriving empty (missing DB table);
+    the detector now passes the .prep alias_symbol+prev_symbol list."""
+    from affinage.audit_rules import r3_paralog_opener
+
+    # FAM136A is TIMCC's previous symbol (same gene), not a current universe entry.
+    assert (
+        r3_paralog_opener(
+            "TIMCC",
+            "FAM136A is a mitochondrial intermembrane-space proteostasis factor...",
+            ["FLJ14668", "FAM136A"],
+            {"TIMCC"},
+        )
+        is None
+    )
+    # FMRP is FMR1's protein-name alias (same gene).
+    assert (
+        r3_paralog_opener(
+            "FMR1",
+            "FMRP is a polyribosome-associated RNA-binding protein...",
+            ["FMRP", "FRAXA"],
+            {"FMR1"},
+        )
+        is None
+    )
+
+
+def test_assign_tier_reports_r1_corpus_ungrounded_subtype():
+    """R1's corpus-grounding arm must surface as subtype 'corpus_ungrounded',
+    not be flattened to 'alias_collision'."""
+    from affinage.audit_rules import Flag, assign_tier
+
+    tier, _, subtype = assign_tier([Flag(rule="R1", subtype="corpus_ungrounded", detail="x")])
+    assert tier == "IDENTITY"
+    assert subtype == "corpus_ungrounded"
+
+
+def test_r5_skips_parse_failure_but_fires_on_genuine_refusal():
+    """R5 (recall-miss) fires on a GENUINE refusal with rich UniProt, but NOT on a
+    parse-failure — that is R10's pipeline-data-loss signal, not an over-refusal,
+    and R5 outranks R10 in assign_tier so it would mislabel it GROUNDING."""
+    from affinage.audit_rules import r5_refusal_missed
+
+    # genuine refusal + rich UniProt → R5 fires
+    f = r5_refusal_missed("G", "Insufficient on-target evidence to synthesize a narrative.", 400)
+    assert f is not None and f.rule == "R5"
+    # parse-failure + rich UniProt → R5 must NOT fire (R10's job)
+    assert r5_refusal_missed("G", "Parse failed — see logs", 400) is None
+    # genuine refusal but thin UniProt → no fire
+    assert r5_refusal_missed("G", "Insufficient on-target evidence.", 50) is None
 
 
 def test_r4_suppressed_for_noncoding_gene_symbol():
@@ -676,8 +748,8 @@ def test_r10_fires_when_stage2_is_refusal():
 
 
 def test_r10_fires_on_parse_failure_with_discoveries():
-    """Narrative is the parse-fail fallback AND Stage 1 found discoveries → R10 fires
-    with subtype parse_failure (silent data loss: a real timeline produced no narrative)."""
+    """Parse-fail fallback + discoveries + SUBSTANTIAL Stage-2 output (the model
+    generated a full narrative that didn't parse) → subtype parse_failure."""
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
@@ -686,11 +758,58 @@ def test_r10_fires_on_parse_failure_with_discoveries():
         "end_turn",
         narrative_text="Parse failed — see logs",
         n_discoveries=17,
+        stage2_output_tokens=1293,  # generated content → genuine parse failure
     )
     assert flag is not None
     assert flag.rule == "R10"
     assert flag.subtype == "parse_failure"
     assert "17" in flag.detail
+
+
+def test_r10_parse_fallback_with_near_zero_output_is_refusal():
+    """The same 'Parse failed' fallback but with ~0 Stage-2 output means the model
+    produced nothing → it's a refusal, not a parse-failure (the batch path didn't
+    store stop_reason, so output volume disambiguates — the genome LRP1/ABCA2 case)."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE",
+        "end_turn",
+        "end_turn",
+        narrative_text="Parse failed — see logs",
+        n_discoveries=42,
+        stage2_output_tokens=1,  # model declined
+    )
+    assert flag is not None
+    assert flag.rule == "R10"
+    assert flag.subtype == "model_safety_refusal"
+
+
+def test_r10_stop_reason_refusal_wins_over_output_tokens():
+    """When stop_reason IS stored, it is authoritative regardless of output volume."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE", "end_turn", "refusal", narrative_text="Parse failed — see logs",
+        n_discoveries=5, stage2_output_tokens=1293,
+    )
+    assert flag is not None and flag.subtype == "model_safety_refusal"
+
+
+def test_r10_silent_on_recovered_narrative_despite_stage1_refusal():
+    """A recovered gene (substantive final narrative) with stage1_stop='refusal'
+    — Stage 1 refused, the zero-discovery retry recovered it — must NOT fire R10."""
+    from affinage.audit_rules import r10_generation_failure
+
+    flag = r10_generation_failure(
+        "GENE",
+        "refusal",
+        "end_turn",
+        narrative_text="GENE is a kinase that phosphorylates substrate X [PMID:123].",
+        n_discoveries=12,
+        stage2_output_tokens=1500,
+    )
+    assert flag is None
 
 
 def test_r10_fires_on_unexpected_refusal_with_discoveries():

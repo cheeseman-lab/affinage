@@ -10,8 +10,8 @@ The DB has both:
     which we use for full-record reads and to mirror Affinage's `get_record()`
     JSON shape, and
   - normalized projection tables (`gene_mechanistic_narrative`, `gene_uniprot`,
-    `gene_corpus_paper`, `gene_discovery`, `gene_round2`) which are far
-    cheaper to query for search/listing endpoints.
+    `gene_corpus_paper`, `gene_discovery`) which are far cheaper to query for
+    search/listing endpoints.
 
 Both come from the same source-of-truth pipeline, so they should agree.
 """
@@ -176,37 +176,22 @@ def get_site_stats() -> dict[str, Any]:
         with cursor() as cur:
             n_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
             n_disc = cur.execute("SELECT COUNT(*) FROM gene_discovery").fetchone()[0]
-            n_round2 = cur.execute("SELECT COUNT(*) FROM gene_round2").fetchone()[0]
             n_papers = cur.execute("SELECT COUNT(DISTINCT pmid) FROM gene_corpus_paper").fetchone()[
                 0
             ]
-            r2_cost = cur.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM gene_round2").fetchone()[
-                0
-            ]
-            # Latest annotation timestamp across both passes. Round 2 writes
-            # gene_round2.triggered_at when it re-annotates a gene, so we
-            # take MAX of that and genes.run_date and use whichever is later.
-            r1 = cur.execute("SELECT MAX(run_date) FROM genes").fetchone()[0] or ""
-            r2 = (
-                cur.execute("SELECT MAX(triggered_at) FROM gene_round2").fetchone()[0]
-                or ""
-            )
-            last_run_iso = max(r1, r2)
+            last_run_iso = cur.execute("SELECT MAX(run_date) FROM genes").fetchone()[0] or ""
         # Format YYYY-MM-DD... → MM/YYYY for the public-facing run-date label.
         last_run_short = ""
         if len(last_run_iso) >= 7 and last_run_iso[4] == "-":
             last_run_short = f"{last_run_iso[5:7]}/{last_run_iso[:4]}"
 
-        # Round 1 cost is from the public paper. Round 2 cost is recorded.
         cost_v1 = 3886.71
-        cost_total = cost_v1 + (r2_cost or 0)
+        cost_total = cost_v1
         _stats_cache = {
             "genes": n_genes,
             "discoveries": n_disc,
-            "round2": n_round2,
             "papers": n_papers,
             "cost_v1": cost_v1,
-            "cost_round2": r2_cost or 0.0,
             "cost_total": cost_total,
             "last_run_iso": last_run_iso,
             "last_run_short": last_run_short,
@@ -232,31 +217,6 @@ def get_year_histogram(min_year: int = 1980, max_year: int = 2026) -> list[dict[
             (min_year, max_year),
         ).fetchall()
     return [{"year": r["year"], "count": r["n"]} for r in rows]
-
-
-def get_round2_rule_distribution() -> list[dict[str, Any]]:
-    """Return rule frequency + recovery rate from gene_round2."""
-    with cursor() as cur:
-        rows = cur.execute(
-            "SELECT rules_fired, COUNT(*) AS n, "
-            "SUM(CASE WHEN n_disc_v2 > 0 THEN 1 ELSE 0 END) AS recovered "
-            "FROM gene_round2 GROUP BY rules_fired ORDER BY n DESC"
-        ).fetchall()
-    return [
-        {"rules_fired": r["rules_fired"], "count": r["n"], "recovered": r["recovered"] or 0}
-        for r in rows
-    ]
-
-
-def get_round2_status(gene: str) -> Optional[dict[str, Any]]:
-    """Return one row of gene_round2 for the given gene, or None."""
-    gene = _canon(gene)
-    with cursor() as cur:
-        row = cur.execute(
-            "SELECT gene, rules_fired, n_disc_v1, n_disc_v2, note FROM gene_round2 WHERE gene = ?",
-            (gene,),
-        ).fetchone()
-    return dict(row) if row else None
 
 
 def get_omim_entries(gene: str) -> list[dict[str, Any]]:
@@ -316,7 +276,7 @@ def get_full_record(gene: str) -> Optional[dict[str, Any]]:
 
 
 def get_audit_flag(gene: str) -> Optional[dict[str, Any]]:
-    """Return the deterministic R4–R9 audit flag for a gene, or None.
+    """Return the deterministic R1–R10 audit flag for a gene, or None.
 
     Sourced from `gene_audit_flag` (written by scripts/detect_audit_flags.py):
     output-side concordance flags carrying tier, verdict, subtype, the rules
@@ -768,26 +728,3 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
         "n_nodes": len(nodes_payload),
         "n_edges": len(edges_payload),
     }
-
-
-def list_round2_genes(rule: Optional[str] = None, limit: int = 100) -> list[dict[str, Any]]:
-    """List genes in `gene_round2`, optionally filtered to a rule (R1/R2/R3)."""
-    limit = max(1, min(int(limit), 1000))
-    with cursor() as cur:
-        if rule:
-            rule_like = f"%{rule}%"
-            rows = cur.execute(
-                "SELECT gene, triggered_at, rules_fired, n_disc_v1, n_disc_v2, "
-                "corpus_v1_size, corpus_v2_size, corpus_v2_new, cost_usd, note "
-                "FROM gene_round2 WHERE rules_fired LIKE ? "
-                "ORDER BY gene LIMIT ?",
-                (rule_like, limit),
-            ).fetchall()
-        else:
-            rows = cur.execute(
-                "SELECT gene, triggered_at, rules_fired, n_disc_v1, n_disc_v2, "
-                "corpus_v1_size, corpus_v2_size, corpus_v2_new, cost_usd, note "
-                "FROM gene_round2 ORDER BY gene LIMIT ?",
-                (limit,),
-            ).fetchall()
-    return [dict(r) for r in rows]

@@ -52,7 +52,7 @@ Use `search_genes(query)` to find genes whose narratives mention a process or te
 Use `get_corpus(symbol)` to see the citation-ranked source papers Stage 1 read.
 Use `get_paper(pmid)` for cross-gene lookup: which Affinage genes cite this PubMed paper.
 Use `get_uniprot(symbol)` for an independent UniProt reference (the LLM never sees this).
-Use `get_audit_flag(symbol)` to check whether a narrative was held by the deterministic R4–R9 QC rules (wrong-gene, refusal, alt-product); null means unflagged.
+Use `get_audit_flag(symbol)` to check whether a narrative was held by the deterministic R1–R10 QC rules (wrong-gene, refusal, alt-product); null means unflagged.
 Use `get_gene(symbol)` for the full record, including prefetch_data for
 panels not exposed by the smaller tools.
 
@@ -287,9 +287,9 @@ def get_paper(pmid: str) -> str:
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False), structured_output=False
 )
 def get_audit_flag(symbol: str) -> str:
-    """Return the deterministic R4–R9 audit flag for a gene, or null if clean.
+    """Return the deterministic R1–R10 audit flag for a gene, or null if clean.
 
-    Affinage runs deterministic post-pass concordance rules (R4–R9) over every
+    Affinage runs deterministic post-pass concordance rules (R1–R10) over every
     narrative; a flag means it was held for review. The flag carries `tier`
     (1_REWRITE wrong-gene / 2_RERUN refusal / 3_ALT_PRODUCT / 5_MIXED), the
     `rules_fired`, and a one-line `issue`. Unflagged genes return

@@ -19,6 +19,8 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -71,7 +73,30 @@ def backfill_db(db: Path, dry_run: bool = False) -> dict:
     for gene in recoverable:
         row = _load_record_row(db, gene)
         timeline = Timeline.model_validate_json(row["timeline_json"])
-        narrative, cost2, raw2 = synthesize_narrative(gene, timeline, model=OPUS_MODEL)
+        # Re-synthesis hits the live API; a transient 500/overloaded must not
+        # crash the whole pass (it previously did, recovering 0). Retry a few
+        # times, then leave the gene as a parse-failure stub for a later re-run
+        # (the backfill is idempotent — find_recoverable re-selects it).
+        narrative = cost2 = raw2 = None
+        for attempt in range(3):
+            try:
+                narrative, cost2, raw2 = synthesize_narrative(gene, timeline, model=OPUS_MODEL)
+                break
+            except Exception as e:  # noqa: BLE001 — transient API error; retry then skip
+                wait = 5 * (attempt + 1)
+                print(
+                    f"  {gene}: re-synthesis error ({type(e).__name__}); "
+                    f"retry {attempt + 1}/3 in {wait}s",
+                    file=sys.stderr,
+                )
+                time.sleep(wait)
+        if narrative is None:
+            print(
+                f"  {gene}: re-synthesis failed after retries; left as parse-failure",
+                file=sys.stderr,
+            )
+            out["still_failed"].append(gene)
+            continue
         if _is_parse_failure(narrative):
             out["still_failed"].append(gene)
             continue

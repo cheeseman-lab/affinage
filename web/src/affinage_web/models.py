@@ -89,19 +89,6 @@ class SearchHit(BaseModel):
     snippet: str = ""
 
 
-class Round2Row(BaseModel):
-    gene: str
-    triggered_at: str
-    rules_fired: str = ""
-    n_disc_v1: int = 0
-    n_disc_v2: int = 0
-    corpus_v1_size: int = 0
-    corpus_v2_size: int = 0
-    corpus_v2_new: int = 0
-    cost_usd: float = 0.0
-    note: str = ""
-
-
 class Health(BaseModel):
     status: str
     db_path: str

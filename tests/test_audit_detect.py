@@ -134,6 +134,83 @@ def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
     assert with_ctx["XGENE"]["UniProt_Band"] == "medium"  # 500 chars from context
 
 
+def test_r5_fires_from_prefetch_data_json_without_gene_uniprot(tmp_path):
+    """Genome/freshly-built DBs have NO gene_uniprot table, but every record's
+    prefetch_data_json carries uniprot.function. R5 (and UniProt_Band) must read
+    that fallback so the rule is not silently dead — the data is on the record,
+    just not denormalized into gene_uniprot."""
+    import json as _json
+    import sqlite3 as _sqlite3
+
+    from affinage import audit_detect
+
+    db = tmp_path / "genome_like.db"
+    con = _sqlite3.connect(db)
+    con.executescript(
+        """
+        CREATE TABLE gene_mechanistic_narrative (gene TEXT PRIMARY KEY, mechanistic_narrative TEXT);
+        CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT, cost_json TEXT);
+        CREATE TABLE discovery_pmid (gene TEXT, idx INT, pmid TEXT);
+        """
+    )
+    con.execute(
+        "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)",
+        ("REFGENE", "No on-target evidence was found in the retrieved corpus."),
+    )
+    con.execute(
+        "INSERT INTO genes (gene, prefetch_data_json, cost_json) VALUES (?, ?, NULL)",
+        ("REFGENE", _json.dumps({"uniprot": {"function": "X" * 400}})),
+    )
+    con.commit()
+    con.close()
+
+    by_gene = {r["Gene"]: r for r in audit_detect.detect_flags(db)}
+    assert "REFGENE" in by_gene, "R5 must fire from prefetch_data_json when gene_uniprot is absent"
+    assert "R5" in by_gene["REFGENE"]["Rules_Fired"]
+    assert by_gene["REFGENE"]["UniProt_Band"] == "medium"  # 400 chars (>=200 sparse, <1000)
+
+
+def test_r10_generation_failure_excludes_other_rules(tmp_path):
+    """A generation-failure gene (R10) must be reported as ONLY R10. Its refusal
+    stub would otherwise also trip R5 (refusal + rich UniProt); but the other
+    rules are meaningless on a non-narrative, so detect_flags drops them."""
+    import json as _json
+    import sqlite3 as _sqlite3
+
+    from affinage import audit_detect
+
+    db = tmp_path / "r10excl.db"
+    con = _sqlite3.connect(db)
+    con.executescript(
+        """
+        CREATE TABLE gene_mechanistic_narrative (gene TEXT PRIMARY KEY, mechanistic_narrative TEXT);
+        CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT, cost_json TEXT);
+        CREATE TABLE gene_discovery (gene TEXT, idx INT);
+        """
+    )
+    con.execute(
+        "INSERT INTO gene_mechanistic_narrative VALUES (?, ?)",
+        ("REFGENE", "Insufficient on-target evidence to synthesize a narrative."),
+    )
+    con.execute(
+        "INSERT INTO genes VALUES (?, ?, ?)",
+        (
+            "REFGENE",
+            _json.dumps({"uniprot": {"function": "X" * 400}}),  # would trip R5 alone
+            _json.dumps({"stage2": {"stage2_stop_reason": "refusal", "output_tokens": 1}}),
+        ),
+    )
+    con.execute("INSERT INTO gene_discovery VALUES ('REFGENE', 0)")  # 1 discovery → R10 fires
+    con.commit()
+    con.close()
+
+    by_gene = {r["Gene"]: r for r in audit_detect.detect_flags(db)}
+    assert "REFGENE" in by_gene
+    assert by_gene["REFGENE"]["Rules_Fired"] == "R10", "R10 gene must be R10-only, not R5,R10"
+    assert by_gene["REFGENE"]["Tier"] == "BEHAVIOR"
+    assert by_gene["REFGENE"]["Subtype"] == "model_safety_refusal"
+
+
 def _make_db_with_probe(
     path: "Path",
     narratives: dict,
@@ -398,27 +475,41 @@ def test_detect_flags_r8_silent_for_well_cited_narrative(tmp_path):
 
 
 def test_detect_flags_fires_r10_when_cost_json_has_refusal(tmp_path):
-    """A gene whose cost_json has stage1_stop_reason='refusal' fires R10."""
+    """A stored stage1_stop_reason='refusal' fires R10 — but only when there is no
+    usable final narrative (a failure stub). A recovered gene (substantive
+    narrative) is NOT a failure even if Stage 1 initially refused."""
     db = tmp_path / "narr.db"
     _make_db_with_cost(
         db,
-        narratives={"REFUSALGENE": "REFUSALGENE phosphorylates CDK1 [PMID:11111]."},
+        narratives={
+            # refused + failure-stub narrative → R10 fires (model_safety_refusal)
+            "REFUSALGENE": "Insufficient on-target evidence to synthesize a narrative.",
+            # refused at Stage 1 but the retry recovered → substantive → NOT R10
+            "RECOVEREDGENE": "RECOVEREDGENE phosphorylates CDK1 at G2/M [PMID:11111].",
+        },
         cost_json_by_gene={
             "REFUSALGENE": {
                 "sonnet_usd": 0.05,
                 "stage1_stop_reason": "refusal",
                 "opus_usd": 0.20,
+                "stage2_stop_reason": "refusal",
+            },
+            "RECOVEREDGENE": {
+                "sonnet_usd": 0.05,
+                "stage1_stop_reason": "refusal",
+                "opus_usd": 0.20,
                 "stage2_stop_reason": "end_turn",
-            }
+            },
         },
     )
 
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "REFUSALGENE" in by_gene, "stage1 refusal must fire R10"
+    assert "REFUSALGENE" in by_gene, "stage refusal + failure stub must fire R10"
     assert "R10" in by_gene["REFUSALGENE"]["Rules_Fired"]
     assert by_gene["REFUSALGENE"]["Tier"] == "BEHAVIOR"
+    assert "RECOVEREDGENE" not in by_gene, "a recovered (substantive) narrative must NOT fire R10"
 
 
 def test_detect_flags_r10_silent_when_cost_json_has_no_stop_reason_keys(tmp_path):

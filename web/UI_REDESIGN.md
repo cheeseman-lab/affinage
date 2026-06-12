@@ -60,14 +60,13 @@ A minimal footer on every page: just the wordmark `Affinage`, four small links (
 
 ### 3.3 Audit-flag chip
 
-A new visual element representing the deterministic R4–R9 detector's flags.
+A new visual element representing the deterministic R1–R10 detector's flags.
 
-- **Color:** warm amber/ochre. Distinct from Round-2's existing colors (Round 2 corrected = green family, Round 2 refusal = red family). Chip background is a tinted amber (e.g. `#fdf3e1`), border or text in a deeper amber (`#a07a1f`).
-- **Shape:** identical chip treatment to existing Round-2 status badges — small, rounded, inline.
+- **Color:** warm amber/ochre. Chip background is a tinted amber (e.g. `#fdf3e1`), border or text in a deeper amber (`#a07a1f`).
+- **Shape:** small, rounded, inline chip treatment.
 - **Single color across all three tiers.** The tier is encoded in the chip's text, not in its color.
 - **Chip text:** `Audit flag: wrong gene` (Tier 1) / `Audit flag: rerun needed` (Tier 2) / `Audit flag: alt product` (Tier 3).
-- **Coexistence:** an audit-flag chip can sit alongside a Round-2-corrected chip. Both are valid simultaneously. Order: Round-2 chip first (status), audit-flag chip second (concern).
-- **Where it appears:** on the per-gene page, in the header area beside any Round-2 chip. Not on the home page, not in stats.
+- **Where it appears:** on the per-gene page, in the header area. Not on the home page, not in stats.
 - **Banner-style explanation:** below the chip, the existing inline banner (the longer prose explanation pulled from `audit_flag.issue`) remains. Same amber palette as the chip. The banner explains *why* the gene was flagged; the chip is the at-a-glance marker.
 
 ### 3.4 Search behaviour
@@ -150,7 +149,7 @@ The substantive page of the resource. Reader walks top-down from synthesized cla
 [ Breadcrumb: Search / GENE_SYMBOL ]
 
 [ Header block ]
-GENE_SYMBOL                              [Round-2 chip if applicable]
+GENE_SYMBOL
 UniProt full name (plain, not italic)    [Audit-flag chip if applicable]
                                          Annotated 2026-04-29
 
@@ -269,7 +268,7 @@ surfaced exclusively on their own per-gene page via:
 2. The audit-flag banner below the header (§3.3)
 
 Both are populated from `web/src/affinage_web/audit_flags.py:get_flag(gene)`,
-which reads `results/audit_flags.csv` (the deterministic R4–R9 detector's
+which reads `results/audit_flags.csv` (the deterministic R1–R10 detector's
 output).
 
 ### 4.4 Graph viewer `/graph/{symbol}`
@@ -293,9 +292,9 @@ Stats
 and compute spend for the genome-wide run.]
 
 [Headline numbers — 4 cells in one row]
-  19,291                 274,637                 6,049           $4,934
-  Genes annotated        Discoveries             Round 2 retried Total spend
-  (99.97% of 19,296)     (avg 14.2 / gene)       (31.4% of genome) ($0.256/gene)
+  19,291                 274,637                 N               $3,887
+  Genes annotated        Discoveries             Source papers   Total spend
+  (99.97% of 19,296)     (avg 14.2 / gene)       (distinct PMIDs) ($0.201/gene)
 
 [Two-column row]
   AUDIT FLAGS                       DISCOVERY CONFIDENCE
@@ -308,12 +307,10 @@ and compute spend for the genome-wide run.]
   Bars 1990–2026, post-2020 in red, with annotation: "≥2020: 79,748 (29%)"
 
 [Full-width: Cost ledger]
-  Round 1 (genome run)          $3,886.71  (19,291 genes, ~$0.20/gene)
-  Round 2 (R1∪R2∪R3 retry)      $1,047.27  (6,049 genes flagged)
+  Full-genome annotation        $3,886.71  (19,291 genes, ~$0.20/gene)
 ```
 
 **Dropped from current /stats:**
-- Round-2 outcomes by rule (in the paper; not interesting to a casual reader)
 - "Internal QC measurements" eyebrow
 
 ### 4.6 About page `/about`
@@ -344,24 +341,7 @@ Round 1 — genome-wide annotation (every gene)
                   ▸ View system prompt
                     (full text of affinage/synthesize.py:SYSTEM_PROMPT)
 
-Structural QC layer (R1, R2, R3)
-  Three deterministic rules computed from the database alone:
-  R1 — zero-discovery
-  R2 — symmetric alias
-  R3 — corpus-disjointness
-  Genes that fire any of these enter Round 2.
-
-Round 2 — flagged-gene re-annotation (6,049 genes)
-  Augmented corpus    Title-search ∪ NCBI gene2pubmed, deduplicated.
-  Reading pass (Round 2)  Adds a KEEP/EXCLUDE classifier upfront.
-                          ▸ View system prompt
-                            (affinage/annotate.py:SYSTEM_PROMPT_ROUND2)
-  Synthesis pass (Round 2)  Identity-anchored on UniProt full-name, with
-                            explicit refusal instructions if mismatch.
-                            ▸ View system prompt
-                              (affinage/synthesize.py:SYSTEM_PROMPT_ROUND2)
-
-Concordance detector (R4–R9)
+Concordance detector (R1–R10)
   Six deterministic rules on the synthesized narrative — no LLM, no API.
   Flags 199 narratives (1.0% of the genome) across three tiers.
   Re-run reproduces the same set from affinage.db alone.
@@ -430,7 +410,6 @@ GET /api/uniprot/{symbol}                    UniProt prefetch slice
 GET /api/corpus/{symbol}                     Source papers (citation-ranked)
 GET /api/paper/{pmid}                        Paper lookup by PMID
 GET /api/search?q={term}                     Full-text search across narratives
-GET /api/list?round2=true                    Filtered gene listing
 GET /api/neighborhood/{symbol}?hops=N        Graph neighborhood (cytoscape JSON)
 
 [ MCP tool pill row — 9 tools ]
@@ -509,8 +488,8 @@ The redesign does not change any data shapes. It reads from:
 
 - `results/affinage.db` (read-only, via `web/src/affinage_web/db.py`)
 - `results/audit_flags.csv` (via `web/src/affinage_web/audit_flags.py`)
-- `affinage/annotate.py:SYSTEM_PROMPT` and `SYSTEM_PROMPT_ROUND2` (for the About page prompt dropdowns)
-- `affinage/synthesize.py:SYSTEM_PROMPT` and `SYSTEM_PROMPT_ROUND2` (same)
+- `affinage/annotate.py:SYSTEM_PROMPT` (for the About page prompt dropdowns)
+- `affinage/synthesize.py:SYSTEM_PROMPT` (same)
 
 Reading the prompts at request-time (rather than baking them at build-time)
 means the About page's dropdowns automatically stay in sync with the

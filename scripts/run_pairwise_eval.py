@@ -56,11 +56,17 @@ from affinage.eval_pairwise import (
     aggregate,
     build_pairs,
 )
+from affinage.uniprot_text import load_uniprot_function_text
 
 # Affinage narratives that are refusals are not annotations — exclude them.
 _REFUSAL = re.compile(r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I)
 
 DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
+
+
+def _load_uniprot_text(uni_path: Path) -> dict[str, str]:
+    """UniProt function text by gene, length > 60 (gene_uniprot or prefetch fallback)."""
+    return load_uniprot_function_text(uni_path, min_len=61)
 
 
 def load_cohort(
@@ -112,22 +118,16 @@ def load_cohort(
         finally:
             ref_con.close()
     else:
-        # "uniprot": read gene_uniprot.function_text from uniprot_db (or reference_db_path)
+        # "uniprot": function text from uniprot_db (or reference_db_path),
+        # gene_uniprot table preferred, prefetch_data_json fallback.
         uni_path = uniprot_db if uniprot_db is not None else reference_db_path
-        uni_con = sqlite3.connect(f"file:{uni_path}?mode=ro", uri=True)
-        try:
-            ref_rows = uni_con.execute(
-                "SELECT gene, function_text FROM gene_uniprot WHERE length(function_text) > 60"
-            ).fetchall()
-            opponents = dict(ref_rows)
-        except sqlite3.OperationalError as exc:
+        opponents = _load_uniprot_text(uni_path)
+        if not opponents:
             sys.exit(
-                f"reference DB {uni_path} missing required table "
-                f"(--reference={reference}) — pass --reference-db pointing at a DB "
-                f"that has it (e.g. results/affinage.db). underlying error: {exc}"
+                f"reference DB {uni_path} has no UniProt text (no gene_uniprot table "
+                "and no prefetch_data_json -> uniprot.function) — pass --reference-db "
+                "pointing at a DB that has it (e.g. results/affinage.db)."
             )
-        finally:
-            uni_con.close()
 
     cohort = [(g, candidates[g], opponents[g]) for g in candidates if g in opponents]
     if limit and limit < len(cohort):
@@ -136,53 +136,17 @@ def load_cohort(
     return cohort
 
 
-def run_pairwise(
-    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
-    db: Path,
-    out: Path,
-    reference: str = "uniprot",
-    reference_db: Path | None = None,
-    limit: int | None = 500,
-    seed: int = 0,
-    uniprot_db: Path | None = None,
-) -> dict:
-    """Score pairwise comparisons for all genes in *db* using a pre-built *judge*.
+def _judge_chunk(judge, chunk: list[tuple[str, str, str]]) -> list[dict]:
+    """Grade one list of (gene, aff, uni) -> per-gene result dicts.
 
-    Separating data-prep and scoring from model construction lets the
-    consolidated runner load VLLM once and call this for each comparison.
-
-    *reference* is "uniprot" (opponent from gene_uniprot.function_text) or
-    "baseline" (opponent from gene_mechanistic_narrative in *reference_db*).
-    When *reference_db* is None it defaults to *db* (single-DB invocation).
-
-    *uniprot_db* overrides where gene_uniprot.function_text is read from when
-    reference="uniprot".  Useful when the candidate DB (e.g. an ablation variant)
-    lacks a gene_uniprot table and the text must come from the main genome-wide DB
-    (e.g. results/affinage.db).  When None, falls back to reference_db (or db).
-
-    Returns the aggregate summary dict (also written to *out*/summary.json).
+    Shared by the chunked and non-chunked paths so adjudication never diverges.
     """
-    ref_db = reference_db if reference_db is not None else db
-    cohort = load_cohort(db, reference, ref_db, limit, seed, uniprot_db=uniprot_db)
-    if not cohort:
-        if reference == "baseline":
-            raise ValueError(
-                f"empty cohort — check {db} has narratives and "
-                f"{ref_db} has baseline narratives (gene_mechanistic_narrative)"
-            )
-        else:
-            raise ValueError(
-                f"empty cohort — check {db} has narratives and "
-                f"{ref_db} has gene_uniprot.function_text"
-            )
-    print(f"cohort: {len(cohort)} genes ({len(cohort) * 2} judgements, both orderings)")
-
     pairs_by_gene: dict[str, tuple] = {}
     instructions: list[str] = []
     resp_a: list[str] = []
     resp_b: list[str] = []
     index: list[tuple[str, str]] = []
-    for gene, aff, uni in cohort:
+    for gene, aff, uni in chunk:
         ab, ba = build_pairs(gene, aff, uni)
         pairs_by_gene[gene] = (ab, ba)
         for tag, p in (("ab", ab), ("ba", ba)):
@@ -218,7 +182,11 @@ def run_pairwise(
                 "feedback_ba": fb[gene]["ba"],
             }
         )
+    return results
 
+
+def _write_outputs(out: Path, results: list[dict]) -> dict:
+    """Write summary.json/verdicts.csv/feedbacks.json; return the aggregate."""
     agg = aggregate(results)
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(agg, indent=2))
@@ -228,7 +196,86 @@ def run_pairwise(
         for r in results:
             w.writerow([r["gene"], r["verdict"], r["pick_ab"], r["pick_ba"]])
     (out / "feedbacks.json").write_text(json.dumps(results, indent=2))
+    return agg
 
+
+def run_pairwise(
+    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    db: Path,
+    out: Path,
+    reference: str = "uniprot",
+    reference_db: Path | None = None,
+    limit: int | None = 500,
+    seed: int = 0,
+    uniprot_db: Path | None = None,
+    chunk_size: int = 0,
+) -> dict:
+    """Score pairwise comparisons for all genes in *db* using a pre-built *judge*.
+
+    Separating data-prep and scoring from model construction lets the
+    consolidated runner load VLLM once and call this for each comparison.
+
+    *reference* is "uniprot" (opponent from gene_uniprot.function_text) or
+    "baseline" (opponent from gene_mechanistic_narrative in *reference_db*).
+    When *reference_db* is None it defaults to *db* (single-DB invocation).
+
+    *uniprot_db* overrides where gene_uniprot.function_text is read from when
+    reference="uniprot".  Useful when the candidate DB (e.g. an ablation variant)
+    lacks a gene_uniprot table and the text must come from the main genome-wide DB
+    (e.g. results/affinage.db).  When None, falls back to reference_db (or db).
+
+    *chunk_size* > 0 enables resumable mode: the cohort is sorted by gene and
+    judged in chunks, checkpointing all three output files after each chunk and
+    skipping genes already present in *out*/feedbacks.json on entry. chunk_size=0
+    keeps the single-batch path (byte-for-byte identical output).
+
+    Returns the aggregate summary dict (also written to *out*/summary.json).
+    """
+    ref_db = reference_db if reference_db is not None else db
+    cohort = load_cohort(db, reference, ref_db, limit, seed, uniprot_db=uniprot_db)
+    if not cohort:
+        if reference == "baseline":
+            raise ValueError(
+                f"empty cohort — check {db} has narratives and "
+                f"{ref_db} has baseline narratives (gene_mechanistic_narrative)"
+            )
+        else:
+            raise ValueError(
+                f"empty cohort — check {db} has narratives and "
+                f"{ref_db} has gene_uniprot.function_text"
+            )
+    print(f"cohort: {len(cohort)} genes ({len(cohort) * 2} judgements, both orderings)")
+
+    if chunk_size <= 0:
+        results = _judge_chunk(judge, cohort)
+        agg = _write_outputs(out, results)
+        print(json.dumps(agg, indent=2))
+        print(f"wrote -> {out}/ (summary.json, verdicts.csv, feedbacks.json)")
+        return agg
+
+    # Resumable: stable order, recover prior results, judge the rest per chunk.
+    cohort = sorted(cohort, key=lambda t: t[0])
+    results: list[dict] = []
+    done: set[str] = set()
+    fb_path = out / "feedbacks.json"
+    if fb_path.exists():
+        try:
+            prior = json.loads(fb_path.read_text())
+            results = [r for r in prior if isinstance(r, dict) and "gene" in r]
+            done = {r["gene"] for r in results}
+        except (json.JSONDecodeError, OSError):
+            results, done = [], set()
+    if done:
+        print(f"resume: {len(done)} genes already judged, skipping")
+
+    remaining = [t for t in cohort if t[0] not in done]
+    chunks = [remaining[i : i + chunk_size] for i in range(0, len(remaining), chunk_size)]
+    for k, chunk in enumerate(chunks, 1):
+        results.extend(_judge_chunk(judge, chunk))
+        agg = _write_outputs(out, results)
+        print(f"chunk {k}/{len(chunks)}: +{len(chunk)} genes, total {len(results)}/{len(cohort)}")
+
+    agg = _write_outputs(out, results)
     print(json.dumps(agg, indent=2))
     print(f"wrote -> {out}/ (summary.json, verdicts.csv, feedbacks.json)")
     return agg
@@ -245,6 +292,12 @@ def main() -> None:
     ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
     ap.add_argument("--reference-db", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("results/pairwise_eval"))
+    ap.add_argument(
+        "--chunk-size",
+        type=int,
+        default=0,
+        help="resumable mode: judge in chunks of N genes, checkpointing each (0 = single batch)",
+    )
     args = ap.parse_args()
 
     limit = None if args.all else (args.limit or None)
@@ -267,6 +320,7 @@ def main() -> None:
             reference_db=args.reference_db,
             limit=limit,
             seed=args.seed,
+            chunk_size=args.chunk_size,
         )
     except ValueError as exc:
         sys.exit(str(exc))

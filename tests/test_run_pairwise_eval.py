@@ -181,6 +181,69 @@ def test_load_cohort_limit_respected(tmp_path):
     assert len(cohort) == 5
 
 
+def _make_genome_db(tmp_path: Path, uniprot_fn: dict[str, str], suffix: str = "genome") -> Path:
+    """DB shaped like a freshly-built genome/variant DB: gene_mechanistic_narrative
+    plus a genes table carrying prefetch_data_json, but NO gene_uniprot table."""
+    import json
+
+    db = tmp_path / f"{suffix}.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        "CREATE TABLE gene_mechanistic_narrative "
+        "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
+    )
+    con.execute("CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT)")
+    for gene, fn in uniprot_fn.items():
+        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (gene, _LONG_NARRATIVE))
+        con.execute(
+            "INSERT INTO genes VALUES (?, ?)",
+            (gene, json.dumps({"uniprot": {"function": fn}})),
+        )
+    con.commit()
+    con.close()
+    return db
+
+
+def test_load_uniprot_text_falls_back_to_prefetch_data_json(tmp_path):
+    """A DB with no gene_uniprot table reads function text from
+    genes.prefetch_data_json -> uniprot.function (the genome/variant DB shape)."""
+    rpe = _import()
+    db = _make_genome_db(tmp_path, {"TP53": "U" * 200, "SHORT": "x" * 30})
+    text = rpe._load_uniprot_text(db)
+    assert text["TP53"] == "U" * 200
+    assert "SHORT" not in text  # length <= 60 filtered out
+
+
+def test_load_cohort_uniprot_mode_works_without_gene_uniprot(tmp_path):
+    """Full load_cohort uniprot path on a genome-shaped DB (no gene_uniprot)."""
+    rpe = _import()
+    db = _make_genome_db(tmp_path, {"TP53": "U" * 200})
+    cohort = rpe.load_cohort(db, "uniprot", db, None, 0, uniprot_db=db)
+    assert [g for g, _, _ in cohort] == ["TP53"]
+    assert cohort[0][2] == "U" * 200
+
+
+def test_load_uniprot_text_falls_back_when_table_empty(tmp_path):
+    """An EMPTY gene_uniprot table (e.g. mid-rebuild by materialize_web_projections)
+    must fall back to prefetch_data_json, not return {} — guards the race that
+    killed a genome eval mid-run."""
+    import json
+
+    rpe = _import()
+    db = tmp_path / "empty_uniprot.db"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)")  # empty
+    con.execute("CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT)")
+    con.execute(
+        "INSERT INTO genes VALUES (?, ?)",
+        ("TP53", json.dumps({"uniprot": {"function": "U" * 200}})),
+    )
+    con.commit()
+    con.close()
+    text = rpe._load_uniprot_text(db)
+    assert text["TP53"] == "U" * 200  # fell back to prefetch despite the empty table
+
+
 def test_load_cohort_missing_uniprot_table_exits_with_hint(tmp_path):
     """uniprot mode: reference DB without gene_uniprot raises SystemExit with
     a --reference-db hint, not a raw OperationalError traceback."""
@@ -215,3 +278,117 @@ def test_load_cohort_missing_narrative_table_baseline_mode_exits_with_hint(tmp_p
         rpe.load_cohort(candidate_db, "baseline", reference_db, None, 0)
 
     assert "--reference-db" in str(exc_info.value.code)
+
+
+# ---------------------------------------------------------------------------
+# Chunked / resumable run_pairwise (fake judge — no GPU)
+# ---------------------------------------------------------------------------
+
+
+class _FakeJudge:
+    """relative_grade that always picks "A"; records each call's instructions."""
+
+    def __init__(self):
+        self.calls: list[list[str]] = []
+
+    def relative_grade(self, instructions, responses_A, responses_B, rubric, reference_answers):
+        self.calls.append(list(instructions))
+        n = len(instructions)
+        return ["feedback"] * n, ["A"] * n
+
+
+def _pairwise_db(tmp_path: Path, genes: list[str]) -> Path:
+    """Candidate + uniprot in one DB so a single --db path drives run_pairwise."""
+    db = tmp_path / "pairwise.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        "CREATE TABLE gene_mechanistic_narrative "
+        "(gene TEXT PRIMARY KEY, mechanistic_narrative TEXT)"
+    )
+    con.execute("CREATE TABLE gene_uniprot (gene TEXT PRIMARY KEY, function_text TEXT)")
+    for g in genes:
+        con.execute("INSERT INTO gene_mechanistic_narrative VALUES (?, ?)", (g, _LONG_NARRATIVE))
+        con.execute("INSERT INTO gene_uniprot VALUES (?, ?)", (g, "U" * 70))
+    con.commit()
+    con.close()
+    return db
+
+
+def test_chunked_run_matches_single_batch(tmp_path):
+    """chunk_size=2 over 5 genes yields the same summary/verdicts as chunk_size=0."""
+    rpe = _import()
+    genes = ["E", "A", "C", "B", "D"]
+    db = _pairwise_db(tmp_path, genes)
+
+    out0 = tmp_path / "out0"
+    rpe.run_pairwise(_FakeJudge(), db, out0, reference="uniprot", limit=None, chunk_size=0)
+    outc = tmp_path / "outc"
+    rpe.run_pairwise(_FakeJudge(), db, outc, reference="uniprot", limit=None, chunk_size=2)
+
+    import json
+
+    s0 = json.loads((out0 / "summary.json").read_text())
+    sc = json.loads((outc / "summary.json").read_text())
+    assert s0 == sc
+
+    v0 = sorted((out0 / "verdicts.csv").read_text().splitlines()[1:])
+    vc = sorted((outc / "verdicts.csv").read_text().splitlines()[1:])
+    assert v0 == vc
+
+
+def test_chunked_run_resumes_from_checkpoint(tmp_path):
+    """Pre-populating feedbacks.json with 2 genes makes a resumed run judge only
+    the remaining 3, while the final summary still covers all 5."""
+    rpe = _import()
+    import json
+
+    genes = ["GENE1", "GENE2", "GENE3", "GENE4", "GENE5"]
+    db = _pairwise_db(tmp_path, genes)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    # Crash after first chunk: GENE1, GENE2 already done (sorted order).
+    prior = [
+        {
+            "gene": g,
+            "verdict": "win",
+            "pick_ab": "A",
+            "pick_ba": "B",
+            "feedback_ab": "f",
+            "feedback_ba": "f",
+        }
+        for g in ("GENE1", "GENE2")
+    ]
+    (out / "feedbacks.json").write_text(json.dumps(prior))
+
+    judge = _FakeJudge()
+    agg = rpe.run_pairwise(judge, db, out, reference="uniprot", limit=None, chunk_size=2)
+
+    judged_instructions = "\n".join(i for call in judge.calls for i in call)
+    for g in ("GENE3", "GENE4", "GENE5"):
+        assert g in judged_instructions
+    for g in ("GENE1", "GENE2"):
+        assert g not in judged_instructions
+
+    final = json.loads((out / "feedbacks.json").read_text())
+    assert sorted(r["gene"] for r in final) == genes
+    assert agg["n"] == 5
+
+
+def test_chunked_run_corrupt_checkpoint_starts_fresh(tmp_path):
+    """A corrupt feedbacks.json is ignored; the run judges the full cohort."""
+    rpe = _import()
+    import json
+
+    genes = ["A", "B", "C"]
+    db = _pairwise_db(tmp_path, genes)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "feedbacks.json").write_text("{ not valid json")
+
+    judge = _FakeJudge()
+    agg = rpe.run_pairwise(judge, db, out, reference="uniprot", limit=None, chunk_size=2)
+
+    assert agg["n"] == 3
+    final = json.loads((out / "feedbacks.json").read_text())
+    assert sorted(r["gene"] for r in final) == genes

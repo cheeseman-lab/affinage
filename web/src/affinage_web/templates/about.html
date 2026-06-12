@@ -29,7 +29,7 @@
 
     <article class="pipeline-stage">
       <header class="pipeline-stage-head">
-        <span class="pipeline-stage-num">Round 1</span>
+        <span class="pipeline-stage-num">Annotation</span>
         <h3 class="pipeline-stage-h">Genome-wide annotation</h3>
         <span class="pipeline-stage-meta">every gene</span>
       </header>
@@ -119,59 +119,7 @@
 
     <article class="pipeline-stage">
       <header class="pipeline-stage-head">
-        <span class="pipeline-stage-num">QC</span>
-        <h3 class="pipeline-stage-h">Structural QC layer (R1, R2, R3)</h3>
-        <span class="pipeline-stage-meta">no LLM</span>
-      </header>
-      <p>
-        Three deterministic rules computed from the database alone:
-      </p>
-      <ul class="rule-list">
-        <li><strong>R1</strong> — zero-discovery (non-empty corpus, zero findings extracted).</li>
-        <li><strong>R2</strong> — symmetric alias (paper-subject vs. requested symbol).</li>
-        <li><strong>R3</strong> — corpus-disjointness (UniProt name anchor mismatch).</li>
-      </ul>
-      <p>Genes that fire any of these enter Round 2.</p>
-    </article>
-
-    <article class="pipeline-stage">
-      <header class="pipeline-stage-head">
-        <span class="pipeline-stage-num">Round 2</span>
-        <h3 class="pipeline-stage-h">Flagged-gene re-annotation</h3>
-        <span class="pipeline-stage-meta">{{ "{:,}".format(stats.round2) }} genes</span>
-      </header>
-
-      <div class="pipeline-substage">
-        <div class="pipeline-substage-h">Augmented corpus</div>
-        <p>Title-search ∪ NCBI gene2pubmed, deduplicated.</p>
-      </div>
-
-      <div class="pipeline-substage">
-        <div class="pipeline-substage-h">Reading pass (Round 2)</div>
-        <p>Same Round 1 reading-pass prompt, plus a KEEP/EXCLUDE classifier prepended upfront.</p>
-        {% if prompts.reading_pass_round2 %}
-        <details class="prompt-block">
-          <summary>View Round 2 augmentation</summary>
-          <pre class="prompt-text">{{ prompts.reading_pass_round2 }}</pre>
-        </details>
-        {% endif %}
-      </div>
-
-      <div class="pipeline-substage">
-        <div class="pipeline-substage-h">Synthesis pass (Round 2)</div>
-        <p>Same Round 1 synthesis-pass prompt, plus a UniProt full-name identity anchor and refusal instructions prepended.</p>
-        {% if prompts.synthesis_pass_round2 %}
-        <details class="prompt-block">
-          <summary>View Round 2 augmentation</summary>
-          <pre class="prompt-text">{{ prompts.synthesis_pass_round2 }}</pre>
-        </details>
-        {% endif %}
-      </div>
-    </article>
-
-    <article class="pipeline-stage">
-      <header class="pipeline-stage-head">
-        <span class="pipeline-stage-num">R4–R9</span>
+        <span class="pipeline-stage-num">R1–R10</span>
         <h3 class="pipeline-stage-h">Concordance detector</h3>
         <span class="pipeline-stage-meta">no LLM, no API</span>
       </header>

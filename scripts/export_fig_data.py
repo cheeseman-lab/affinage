@@ -23,6 +23,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from affinage.uniprot_text import load_uniprot_function_text
+
 # CSV uniprot_text fields can run >10k chars on a few well-studied genes
 # (e.g. TP53). Lift the per-field limit so readers don't choke.
 csv.field_size_limit(sys.maxsize)
@@ -45,17 +47,17 @@ def export_lengths(db_path: Path, out_path: Path) -> int:
         con.execute(
             """SELECT g.gene,
                       COALESCE(g.n_discoveries, 0)                  AS n_discoveries,
-                      COALESCE(u.function_text, '')                 AS uniprot_text,
-                      COALESCE(LENGTH(u.function_text), 0)          AS uniprot_len,
                       COALESCE(m.mechanistic_narrative, '')         AS affinage_text,
                       COALESCE(LENGTH(m.mechanistic_narrative), 0)  AS affinage_len
                  FROM genes g
-            LEFT JOIN gene_uniprot u                ON u.gene = g.gene
             LEFT JOIN gene_mechanistic_narrative m  ON m.gene = g.gene
              ORDER BY g.gene"""
         )
     )
     con.close()
+    # UniProt text via the shared loader (gene_uniprot table or prefetch fallback),
+    # so the concordance crosstab is correct on freshly-built genome/variant DBs.
+    uniprot = load_uniprot_function_text(db_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh)
@@ -70,12 +72,13 @@ def export_lengths(db_path: Path, out_path: Path) -> int:
             ]
         )
         for r in rows:
+            uni_text = uniprot.get(r["gene"], "")
             w.writerow(
                 [
                     r["gene"],
                     r["n_discoveries"],
-                    r["uniprot_len"],
-                    r["uniprot_text"],
+                    len(uni_text),
+                    uni_text,
                     r["affinage_len"],
                     r["affinage_text"],
                 ]

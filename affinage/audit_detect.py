@@ -145,14 +145,31 @@ def detect_flags(
         except sqlite3.OperationalError:
             pass
 
-        # UniProt function length per gene (gene-intrinsic) — used for R5.
-        # Missing table = graceful degradation.
+        # UniProt function length per gene (gene-intrinsic) — used for R5 and the
+        # UniProt_Band. Prefer the denormalized gene_uniprot table when present
+        # (cohort/variant DBs); otherwise fall back to the uniprot.function string
+        # inside each record's prefetch_data_json, which upsert_record always
+        # writes. The genome/freshly-built DBs have no gene_uniprot table, so
+        # without this fallback R5 silently never fires and every UniProt_Band is
+        # wrong — the data is present on the record, just not denormalized.
         up_chars_by_gene: dict[str, int] = {}
         try:
             for r in ccon.execute(
                 "SELECT gene, COALESCE(LENGTH(function_text), 0) AS up_chars FROM gene_uniprot"
             ).fetchall():
                 up_chars_by_gene[r["gene"]] = r["up_chars"]
+        except sqlite3.OperationalError:
+            pass
+        try:
+            for r in ncon.execute("SELECT gene, prefetch_data_json FROM genes").fetchall():
+                if up_chars_by_gene.get(r["gene"]) or not r["prefetch_data_json"]:
+                    continue
+                try:
+                    fn = (json.loads(r["prefetch_data_json"]).get("uniprot") or {}).get("function")
+                except Exception:
+                    fn = None
+                if fn:
+                    up_chars_by_gene[r["gene"]] = len(fn)
         except sqlite3.OperationalError:
             pass
 
@@ -219,6 +236,14 @@ def detect_flags(
             # symbol and false-flag genes known by a protein-name, e.g. SLC25A5→ANT2).
             corpus_text = load_corpus(gene, prep_dir=_prep_dir)
             corpus_aliases = _load_prep_aliases(gene, _prep_dir)
+            # R1's alias arm and R3 suppress same-gene synonyms (protein names,
+            # previous symbols) using the gene's HGNC alias list. The DB
+            # gene_hgnc_alias table is absent in genome/variant DBs (graceful
+            # degradation → empty aliases_by_gene), which silently disables that
+            # suppression and false-flags renamed genes (FMR1→FMRP, TIMCC→FAM136A).
+            # Merge in the .prep aliases (alias_symbol + prev_symbol) — the same
+            # source R1's corpus-grounding arm already uses.
+            gene_aliases = list(aliases_by_gene.get(gene, [])) + corpus_aliases
             probe_result = probe_by_gene.get(gene)
 
             # R10: stop_reason keys from cost_json. Production batch.py nests under
@@ -231,20 +256,24 @@ def detect_flags(
             stage2_stop_reason = (cost_dict.get("stage2") or {}).get(
                 "stage2_stop_reason"
             ) or cost_dict.get("stage2_stop_reason")
+            # Fallback signal for R10 when stop_reason was not stored: a near-empty
+            # Stage-2 output means the model declined (refusal) vs. a real
+            # parse-failure that generated a full (unparseable) narrative.
+            stage2_output_tokens = (cost_dict.get("stage2") or {}).get("output_tokens", 0) or 0
 
             flags: list[audit_rules.Flag] = []
             for f in (
                 audit_rules.r1_alias_collision(
                     gene,
                     text,
-                    aliases_by_gene.get(gene, []),
+                    gene_aliases,
                     hgnc,
                     corpus=corpus_text,
                     alias_owners=alias_owners,
                     corpus_aliases=corpus_aliases,
                 ),
                 audit_rules.r2_cross_species(gene, text),
-                audit_rules.r3_paralog_opener(gene, text, aliases_by_gene.get(gene, []), hgnc),
+                audit_rules.r3_paralog_opener(gene, text, gene_aliases, hgnc),
                 audit_rules.r4_alt_product(gene, text),
                 audit_rules.r5_refusal_missed(gene, text, up_chars),
                 audit_rules.r6_narrative_corpus_disjoint(
@@ -263,10 +292,19 @@ def detect_flags(
                     stage2_stop_reason,
                     narrative_text=text,
                     n_discoveries=ndisc_by_gene.get(gene, 0),
+                    stage2_output_tokens=stage2_output_tokens,
                 ),
             ):
                 if f is not None:
                     flags.append(f)
+
+            # A generation failure (R10: refusal / parse-failure) has no usable
+            # narrative, so every other rule would be analysing a stub ("Parse
+            # failed", a refusal sentinel). If R10 fired it is the ONLY meaningful
+            # flag — drop the rest so refusals/parse-failures are never
+            # double-labelled into IDENTITY/GROUNDING categories.
+            if any(f.rule == "R10" for f in flags):
+                flags = [f for f in flags if f.rule == "R10"]
 
             tier, label, subtype = audit_rules.assign_tier(flags)
             if not tier:

@@ -370,6 +370,10 @@ def collect_stage1_results(
                 "input_tokens": msg.usage.input_tokens,
                 "output_tokens": msg.usage.output_tokens,
                 "usd": _compute_cost(model, msg.usage.input_tokens, msg.usage.output_tokens),
+                # Persist stop_reason so the audit (R10) / narrative_status can
+                # classify refusals from stored data — the sync path stored this,
+                # the batch path previously dropped it (cohort↔genome divergence).
+                "stage1_stop_reason": msg.stop_reason,
             }
             results[gene] = (timeline, raw, usage)
         else:
@@ -468,6 +472,9 @@ def collect_stage2_results(
                 "input_tokens": msg.usage.input_tokens,
                 "output_tokens": msg.usage.output_tokens,
                 "usd": _compute_cost(model, msg.usage.input_tokens, msg.usage.output_tokens),
+                # See Stage-1 note: persist stop_reason so refusals are classifiable
+                # from stored data (batch path used to drop it vs the sync path).
+                "stage2_stop_reason": msg.stop_reason,
             }
             results[gene] = (narrative, raw, usage)
         else:

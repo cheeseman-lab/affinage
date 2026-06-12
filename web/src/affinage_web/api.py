@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from html import escape
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -24,7 +24,6 @@ from affinage_web.models import (
     Health,
     MechanismProfile,
     PaperLookup,
-    Round2Row,
     SearchHit,
     TeleologyStep,
     UniProtSummary,
@@ -95,26 +94,6 @@ def _linkify_pmids(text: str) -> str:
     return out
 
 
-def _round2_badge(gene: str, mechanistic_narrative: str) -> Optional[dict[str, str]]:
-    """Determine status badge from the round2 table.
-
-    - "Round 2 corrected" if gene is in gene_round2 with n_disc_v2 > 0
-    - "Round 2 refusal" if n_disc_v2 == 0 and mechanistic_narrative starts with
-      "No mechanistic" / "Insufficient"
-    - None otherwise
-    """
-    row = db.get_round2_status(gene)
-    if not row:
-        return None
-    if row.get("n_disc_v2", 0) > 0:
-        return {"label": "Round 2 corrected", "cls": "badge-r2-corrected"}
-    if mechanistic_narrative and (
-        mechanistic_narrative.startswith("No mechanistic") or mechanistic_narrative.startswith("Insufficient")
-    ):
-        return {"label": "Round 2 refusal", "cls": "badge-r2-refused"}
-    return None
-
-
 # Featured genes shown on the home page (curated demos of the pipeline).
 # Blurbs are short hand-written annotations; titles fall back to UniProt.
 _FEATURED = [
@@ -125,12 +104,12 @@ _FEATURED = [
     ),
     (
         "GPI",
-        "Glucose-6-phosphate isomerase, second step of glycolysis. Round 2 rescued the narrative from a wrong-protein collision.",
+        "Glucose-6-phosphate isomerase; catalyzes the second step of glycolysis and moonlights as a secreted cytokine.",
         "glycolysis · enzyme",
     ),
     (
         "NTN1",
-        "Netrin-1, the prototypical axon guidance cue. Round 2 corrected an off-target paper-set from a paralog conflation.",
+        "Netrin-1, the prototypical axon guidance cue, signaling through DCC and UNC5 receptors.",
         "guidance · secreted",
     ),
     (
@@ -465,8 +444,6 @@ def about_page(request: Request) -> Any:
     prompts = {
         "reading_pass": _load_prompt("reading-pass"),
         "synthesis_pass": _load_prompt("synthesis-pass"),
-        "reading_pass_round2": _load_prompt("reading-pass-round2-aug"),
-        "synthesis_pass_round2": _load_prompt("synthesis-pass-round2-aug"),
         "stage0_search_pubmed": _load_prompt("stage0-search-pubmed"),
         "stage0_search_biorxiv": _load_prompt("stage0-search-biorxiv"),
         "stage0_fetch_citations": _load_prompt("stage0-fetch-citations"),
@@ -520,42 +497,6 @@ def stats_page(request: Request) -> Any:
             }
         )
 
-    # Round 2 rules — collapse multi-rule rows into individual rule buckets
-    r2_rules_raw = db.get_round2_rule_distribution()
-    rule_counts: dict[str, dict[str, int]] = {
-        "R1": {"count": 0, "recovered": 0},
-        "R2": {"count": 0, "recovered": 0},
-        "R3": {"count": 0, "recovered": 0},
-    }
-    for row in r2_rules_raw:
-        rules = [r.strip() for r in (row["rules_fired"] or "").split(",") if r.strip()]
-        for r in rules:
-            if r in rule_counts:
-                rule_counts[r]["count"] += row["count"]
-                rule_counts[r]["recovered"] += row["recovered"]
-    rule_descs = {
-        "R1": "Zero-discovery retry",
-        "R2": "Identity check (subject mismatch)",
-        "R3": "UniProt name anchor",
-    }
-    rule_classes = {"R1": "r1", "R2": "r2", "R3": "r3"}
-    max_count = max((d["count"] for d in rule_counts.values()), default=1)
-    round2_rules = []
-    for key in ("R1", "R2", "R3"):
-        d = rule_counts[key]
-        n = d["count"]
-        recov = (d["recovered"] / n * 100) if n else 0
-        round2_rules.append(
-            {
-                "rule": key,
-                "desc": rule_descs[key],
-                "count": n,
-                "recovery": recov,
-                "pct": (n / max_count * 100) if max_count else 0,
-                "cls": rule_classes[key],
-            }
-        )
-
     # Year histogram
     yh = db.get_year_histogram()
     if yh:
@@ -591,7 +532,6 @@ def stats_page(request: Request) -> Any:
             "flag_total": flag_total,
             "audit_flag_rows": audit_flag_rows,
             "confidences": confidences,
-            "round2_rules": round2_rules,
             "year_bins": bins,
             "year_min": year_min,
             "year_max": year_max,
@@ -658,7 +598,6 @@ def gene_page(request: Request, symbol: str) -> Any:
     mech = db.get_mechanism_profile(symbol)
     omim_entries = db.get_omim_entries(symbol)
     prefetch = record.get("prefetch_data") or {}
-    badge = _round2_badge(record["gene"], mechanistic_narrative)
     audit_flag = _enrich_audit_flag(audit_flags.get_flag(record["gene"]))
 
     # Per spec §4.2: Mechanistic history shows ONLY year-backed teleology;
@@ -697,7 +636,6 @@ def gene_page(request: Request, symbol: str) -> Any:
             "hpa": prefetch.get("hpa") or {},
             "alphafold": prefetch.get("alphafold") or {},
             "omim_entries": omim_entries,
-            "status_badge": badge,
             "audit_flag": audit_flag,
             "run_date": record.get("run_date", ""),
             "n_corpus": n_corpus,
@@ -741,7 +679,7 @@ def api_mechanistic_narrative(symbol: str) -> dict[str, Any]:
 
 @router.get("/api/audit/{symbol}")
 def api_audit(symbol: str) -> dict[str, Any]:
-    """Return the deterministic R4–R9 audit flag for a gene (null if unflagged).
+    """Return the deterministic R1–R10 audit flag for a gene (null if unflagged).
 
     404 only when the symbol resolves to no Affinage record. Alias-resolved
     (e.g. ZNRD1 -> POLR1H), with the original carried back in `resolved_from`.
@@ -815,21 +753,6 @@ def api_search(
     limit: int = Query(20, ge=1, le=100),
 ) -> list[SearchHit]:
     return [SearchHit(**r) for r in db.search_genes(q, limit=limit)]
-
-
-@router.get("/api/list", response_model=list[Round2Row])
-def api_list(
-    round2: bool = Query(False, description="If true, list rows from gene_round2"),
-    rule: Optional[str] = Query(None, description="Filter rules_fired LIKE %rule%"),
-    limit: int = Query(100, ge=1, le=1000),
-) -> list[Round2Row]:
-    if not round2:
-        # v1: only round2 listing is supported. A future pass can add full-DB pagination.
-        raise HTTPException(
-            status_code=400,
-            detail="Pass round2=true; full-genome listing endpoint is not yet implemented.",
-        )
-    return [Round2Row(**r) for r in db.list_round2_genes(rule=rule, limit=limit)]
 
 
 # ---------------------------------------------------------------------------
