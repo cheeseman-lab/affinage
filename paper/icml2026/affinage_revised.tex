@@ -74,15 +74,16 @@
   with open questions, and a structured mechanism profile. Synthesis cites
   each finding by its discovery \emph{index}; a deterministic step resolves
   indices to the PMIDs of the extracted timeline, so the model never emits
-  a PMID and confabulated citations are eliminated by construction rather
-  than reduced statistically. We validate the resource along two axes: a
+  a PMID along the index path and confabulation is made rare by construction ---
+  the residual raw-PMID slips (0.34\% genome-wide) are caught deterministically.
+  We validate the resource along two axes: a
   deterministic audit layer (R1--R10) that acts as a structural regression
   tripwire, and a cross-family LLM judge (Prometheus-8x7b) that scores
   faithfulness against the retrieved corpus and pairwise quality against
   UniProt on a purpose-built 100-gene cohort (manually audited per-claim
   error rate 0.26\%, all paralog/gene-family retrieval mis-attribution rather than
   fabrication; pairwise 52/7/1 win/tie/loss vs UniProt over decided genes).
-  All 19{,}291 human protein-coding gene records
+  All 19{,}293 human protein-coding gene records
   are available through a public REST API and MCP server at
   \url{https://affinage.wi.mit.edu}, designed as a stackable base layer for
   downstream reasoning systems.
@@ -123,8 +124,9 @@ separates reading from synthesis: a reading pass extracts only direct
 experimental evidence as dated, PMID-supported findings, and a synthesis pass
 reasons over those findings alone, referencing them by discovery index rather
 than PMID so that a deterministic resolution step recovers the true citations
-and confabulated PMIDs become structurally impossible rather than merely
-infrequent. A deterministic audit layer (R1--R10) acts as a structural
+and confabulated PMIDs become rare-by-construction rather than merely
+statistically infrequent --- the residual raw-PMID slips that bypass the index
+are caught deterministically. A deterministic audit layer (R1--R10) acts as a structural
 regression tripwire with no LLM in the evidentiary chain, while a cross-family
 LLM judge measures semantic faithfulness and comparative quality separately.
 The resulting resource is a stackable base layer: downstream systems for target
@@ -221,9 +223,10 @@ narrative length anchored to the empirical length distribution of UniProt's
 function field rather than a fixed cap, so dense genes get more text and sparse
 ones are not padded. Each claim is cited by the integer \emph{index}
 of the finding it rests on, and a deterministic step resolves indices to the
-recorded PMIDs, so the model never emits a citation token and a confabulated
-PMID is structurally impossible rather than statistically rare (full detail in
-\cref{app:methods}).
+recorded PMIDs, so the model never emits a citation token along this path and
+confabulation is rare-by-construction rather than merely statistically reduced;
+the residual mode is a raw PMID emitted outside the index, which the audit catches
+(\cref{app:methods}).
 
 %==============================================================
 \section{Model selection and evaluation}\label{sec:eval}
@@ -251,9 +254,12 @@ feeding the raw corpus directly to synthesis collapses the pipeline --- a direct
 corpus$\rightarrow$narrative Sonnet variant produces 2/100 substantive
 narratives and a direct Opus~4.8 variant 14/100 (vs.\ 77/100 for the winning
 configuration), confirming a structural collapse rather than a length artifact.
-(2)~\emph{The index-citation guarantee holds when the model obeys the contract}:
-R7 is 0 for every strong two-stage configuration and $>0$ only for weaker
-Stage-1 models that emit raw PMIDs. (3)~\emph{Evidence-grounded refusal is a
+(2)~\emph{Index citation makes confabulation rare, not impossible}: every strong
+two-stage configuration carries a low residual R7 (2--3 of 100; 66/19{,}293 =
+0.34\% genome-wide) --- raw-PMID slips that bypass the discovery index --- and the
+degenerate single-stage variants read R7${=}0$ only because they emit almost no
+narratives to flag. R7 is a low-rate residual monitor, not a guarantee.
+(3)~\emph{Evidence-grounded refusal is a
 model-capability axis}: re-synthesizing the 20 disputed genes through every Opus
 model on the identical Stage-1 timeline reproduced a sharp refusal gap (19/20
 vs.\ 1/20), a genuine difference in refusal discipline on empty evidence rather
@@ -295,7 +301,7 @@ truncation (the claim is supported across its cited abstracts but not by the fir
 alone) and over-cautious scoring of explicit negative/gap statements. Contradictions
 are \textbf{0\%} (0/388). The residual error is thus a Stage-0 retrieval problem,
 not a synthesis one, consistent with the index-resolved citation design that
-makes confabulation structurally impossible (\cref{sec:methods}).
+makes confabulation rare rather than statistically common (\cref{sec:methods}).
 
 \emph{Pairwise vs.\ UniProt} compares each Affinage narrative head-to-head against
 the gene's curated UniProt function comment, source-blind (the judge is not told
@@ -346,45 +352,57 @@ pre-training.
 
 \paragraph{Genome-scale resource.}
 We apply the winning Sonnet~4.6~$\rightarrow$~Opus~4.8 configuration to all human
-protein-coding genes. The released database covers 19{,}291 of 19{,}296 HGNC
-protein-coding genes (99.97\%): it contains 274{,}637 extracted mechanism
-findings (median 11 per gene), 178{,}710 mechanistic-history entries with open
-questions, 17{,}065 structured mechanism profiles (88.5\% of annotated genes),
-and 82{,}684 literature-derived partner edges across 15{,}698 genes; 29\% of
+protein-coding genes. The released database covers 19{,}293 of 19{,}296 HGNC
+protein-coding genes (99.98\%): it contains 269{,}146 extracted mechanism
+findings (median 11 per gene), open mechanistic questions attached to each
+history step, 17{,}296 structured mechanism profiles (89.6\% of annotated genes),
+and 82{,}903 literature-derived partner edges across 14{,}366 genes; 33\% of
 findings cite literature from 2020 or later. Every finding carries an
 experimental method, a two-axis confidence (method tier $\times$ evidence
-preponderance), and supporting PMIDs; every narrative citation is index-resolved
-against the timeline, so the confabulated-citation rate over the database is
-exactly zero by construction (\cref{sec:methods}). The resource is served as a
+preponderance), and supporting PMIDs; every narrative citation routed through the
+discovery index is resolved against the timeline, so confabulation is rare by
+construction rather than statistically common --- the residual raw-PMID slips
+that bypass the index surface as 66 R7 flags (0.34\%) genome-wide
+(\cref{sec:methods}). The resource is served as a
 live REST API and MCP endpoint at \url{https://affinage.wi.mit.edu}.
 
 \paragraph{Deterministic audit tripwire.}
 Every released annotation passes the deterministic audit layer (R1--R10), pure
 regex and SQL over the database with no LLM in the evidentiary chain, so every
 flag is reproducible from the DB; it is a structural tripwire, not a validity
-measure (full definitions in \cref{app:audit}). Genome-wide flag counts are
-\PENDING{R1--R10 genome-wide flag counts, ETA Jun 9}.
+measure (full definitions in \cref{app:audit}). Genome-wide, 289 of 19{,}293
+records (1.50\%) raise at least one flag: by rule R1=120, R2=0, R3=0, R4=18,
+R5=2, R6=23, R7=66, R8=29, R9=0, R10=55; by tier IDENTITY=138, GROUNDING=96,
+BEHAVIOR=55. R7 (66; 0.34\%) is the residual raw-PMID confabulation rate
+(\cref{sec:methods}); R10 (55; 0.29\%) is dominated by 53 model-safety refusals
+enriched for host--pathogen and viral-entry genes.
 
-\paragraph{Faithfulness and pairwise vs.\ UniProt.}
-Re-running the cross-family Prometheus judge on the winning combination across
-the genome gives a faithfulness rate of
-\PENDING{genome faithfulness rate, ETA Jun 9}; the genome-wide pairwise
-comparison against the curated UniProt function field is
-\PENDING{pairwise win/tie/loss vs UniProt, ETA Jun 9}.
+\paragraph{Pairwise vs.\ UniProt at genome scale.}
+Faithfulness is established on the failure-enriched 100-gene gold-standard cohort
+(95.6\% of claims supported, adjudicated 0.26\% genuine-error rate;
+\cref{sec:eval}); per-claim manual adjudication does not scale to 19{,}293 genes,
+so we do not report a genome-wide faithfulness rate. As a genome-scale quality
+signal we instead run the cross-family Prometheus pairwise judge on the winning
+combination against the curated UniProt function field across every annotated
+gene: over the 14{,}509 genes with both a narrative and a UniProt function field,
+Affinage wins 13{,}158, ties 1{,}234, and loses 117 --- a 99.1\% win rate over
+decided pairs, consistent with the failure-enriched cohort result (52/7/1).
 
 \paragraph{Coverage against UniProt.}
 Coverage is a descriptive property of the resource, not a quality claim; the
 per-gene narrative-vs-UniProt length comparison and the cross-tabulation below
 say where each source has content, not which content is correct (validity is
 measured in \cref{sec:eval}). Cross-tabulating against UniProt's curated function
-field \citep{uniprot2023}: both substantive for 11{,}476
-genes (59.5\%); UniProt empty and Affinage discovery-anchored for 1{,}766
-(9.2\%); UniProt sparse ($<$200 characters) and Affinage substantive for
-4{,}420 (22.9\%); both sparse-or-empty for 1{,}492 (7.7\%). The cell that
+field \citep{uniprot2023}: both substantive for 11{,}311
+genes (58.6\%); UniProt empty and Affinage discovery-anchored for 1{,}674
+(8.7\%); UniProt sparse ($<$200 characters) and Affinage substantive for
+4{,}312 (22.4\%); both sparse-or-empty for 1{,}693 (8.8\%). The cell that
 warrants examination is UniProt-rich with Affinage no usable narrative ---
-\textbf{137 genes (0.71\%)}, the resource's hard misses (\cref{app:misses}),
-predominantly empty- or off-target-corpus refusals where synthesis correctly
-declines to write rather than extraction failures. That Affinage returns text
+\textbf{303 genes (1.57\%)}, the resource's hard misses (\cref{app:misses}):
+265 are genes with no mechanistic literature in the assembled corpus, where
+synthesis correctly declines to write, and 38 are model-safety refusals
+concentrated on viral-entry and toxin-receptor genes (\cref{sec:eval}) --- both
+correct non-writes rather than extraction failures. That Affinage returns text
 where UniProt is sparse is a coverage observation only; whether that text is
 faithful is settled by \cref{sec:eval}, not by these counts.
 
@@ -460,9 +478,11 @@ direction.
 Validity is established on a deliberately failure-enriched, not
 genome-representative, 100-gene cohort, so the faithfulness and pairwise rates
 it yields (manually audited per-claim error rate 0.26\%; pairwise 52/7/1
-win/tie/loss vs.\ UniProt over decided genes) are cohort-scoped; a
-genome-wide faithfulness audit is the natural extension, pending a fresh
-full-genome rerun (\PENDING{genome-wide faithfulness, ETA Jun 9}). Semantic
+win/tie/loss vs.\ UniProt over decided genes) are cohort-scoped. A genome-wide
+per-claim faithfulness audit is left to future work, as manual per-claim
+adjudication does not scale to 19{,}293 genes; the cohort remains the
+faithfulness gold standard, while genome-scale quality is tracked by the
+pairwise-vs-UniProt comparison (\cref{sec:eval}). Semantic
 correctness is the province of the LLM judge, not the deterministic audit:
 R1--R10 are a structural tripwire (\cref{app:audit}), and a correct-sounding
 narrative that omits a key mechanism or over-weights a single paper is invisible
@@ -493,7 +513,9 @@ source-blind pairwise comparison.
 Two design decisions are what make this hold rather than aspirational. First,
 every finding is cited by its \emph{discovery index} and PMIDs are resolved from
 the extracted timeline in a deterministic post-step, so the model never emits a
-citation and confabulated references are structurally impossible. Second, every
+citation along this path and confabulated references are rare by construction ---
+the residual raw-PMID slips (0.34\% genome-wide) are caught deterministically.
+Second, every
 curated database is excluded from the model's input, so the narrative is a
 synthesis of the primary literature rather than a paraphrase of UniProt --- which
 is also what lets the pairwise comparison against UniProt be meaningful. The
@@ -501,9 +523,10 @@ residual error mode is therefore a retrieval problem (a wrong gene-family member
 entering the corpus), not a synthesis one, and it is bounded by the same
 faithfulness eval that scores any over-reach as unsupported.
 
-The released resource --- 19{,}291 narratives, 274{,}637 PMID-anchored findings,
-178{,}710 mechanistic-history entries, and 82{,}684 literature-derived partner
-edges across 15{,}698 genes --- is live through a public API and MCP server and
+The released resource --- 19{,}293 narratives, 269{,}146 PMID-anchored findings
+with per-step mechanistic history and open questions, and 82{,}903
+literature-derived partner edges across 14{,}366 genes --- is live through a
+public API and MCP server and
 kept current by an incremental per-gene rerun that re-annotates only genes with
 newly published papers. As LLM-assisted reasoning becomes routine, a stable,
 citation-anchored mechanistic layer that downstream systems for target
@@ -600,12 +623,14 @@ without touching prompts or invalidating any cached LLM output.
 cite each claim by the integer \emph{index} of the finding it rests on, never
 by a PMID; a deterministic post-processing step then resolves each index to the
 real PMIDs recorded for that finding. Because the model never emits a citation
-token, a confabulated or truncated PMID is structurally impossible: there is no
-point at which an invented identifier could be written. This eliminates by
-construction the dominant failure mode of literature-grounded generation ---
-producing a plausible but nonexistent reference --- so the corresponding
-deterministic check (\cref{app:audit}) is a should-always-pass tripwire on the
-resolver rather than a statistical bound.
+token \emph{along the index path}, a confabulated or truncated PMID cannot arise
+from index resolution. This removes the dominant failure mode of
+literature-grounded generation --- a plausible but nonexistent reference --- for
+every citation routed through the index. The residual mode is a model that emits
+a raw PMID directly, bypassing the index; when that PMID is absent from the
+corpus the corresponding deterministic check (\cref{app:audit}, R7) catches it.
+R7 is therefore a low-rate residual monitor --- 66/19{,}293 (0.34\%) genome-wide
+--- not a should-always-pass tripwire.
 
 \paragraph{Synthesis contract.} Hedging language (``may,'' ``might,'' ``remains
 to be confirmed,'' ``suggested to'') is banned; claims are stated as facts with
@@ -621,10 +646,10 @@ than a list of abstracts.
 
 Costs are reported at Anthropic's batch rate (50\% of on-demand;
 \citealt{anthropic2025claude}). The released genome-scale resource contains
-$19{,}291$ annotated protein-coding genes. Synthesis dominates spend:
+$19{,}293$ annotated protein-coding genes. Synthesis dominates spend:
 Stage~2 (Opus) is $\sim$2.4$\times$ the per-gene cost of Stage~1 (Sonnet),
-with per-gene total amortizing to $\sim$\$0.20 and total genome-scale spend
-of \PENDING{full-genome cost under current single-pass pipeline, ETA Jun 9}.
+with per-gene total amortizing to a mean of \$0.13 (median \$0.11) and total
+genome-scale spend of \$2{,}491 at batch rates.
 The deterministic audit layer (R1--R10, \cref{app:audit}) is regex- and
 SQL-only, invokes no API, and runs in $\sim$30~seconds against the
 read-only database.
@@ -714,12 +739,14 @@ subtyped \texttt{model\_safety\_refusal} (an API call ended with
 fallback despite Stage~1 finding $\ge 1$ finding --- silent data loss), or
 \texttt{unexpected\_refusal} (the refusal sentinel despite a non-empty
 timeline). A placeholder with \emph{zero} findings is the correct outcome
-for an empty timeline and is never flagged. Two BEHAVIOR-tier modes change
-status by construction: because Stage~2 cites by discovery index and a resolver
-maps indices to timeline PMIDs (\cref{sec:methods}), R7's fabrication and
-truncation modes are structurally impossible, so R7 is a should-always-pass
-tripwire on the resolver and the genome-wide confabulated-citation rate is
-\emph{zero by construction}. On the current single-pass pipeline the IDENTITY
+for an empty timeline and is never flagged. Because Stage~2 cites by discovery
+index and a resolver maps indices to timeline PMIDs (\cref{sec:methods}),
+confabulation \emph{via the index path} is eliminated; R7 therefore catches only
+the residual cases where a model emits a raw PMID directly, bypassing the index
+--- 66 genome-wide (0.34\%), each a real PMID absent from or misattributed
+against the corpus and verified against PubMed. R7 is thus a low-rate residual
+monitor, not a should-always-pass tripwire, and the genome-wide confabulation
+rate is small but non-zero. On the current single-pass pipeline the IDENTITY
 and GROUNDING tiers are designed to read near zero --- their upstream causes are
 removed by the retrieval-precision layer and the Stage-1/Stage-2 contract.
 
@@ -767,11 +794,11 @@ removed by the retrieval-precision layer and the Stage-1/Stage-2 contract.
  \toprule
  \textbf{Tier} & \textbf{Catches} & \textbf{Genes}\\
  \midrule
- IDENTITY  & wrong gene / wrong product & \PENDING{IDENTITY flag count, ETA Jun 9}\\
- GROUNDING & under-extraction / evidence misuse & \PENDING{GROUNDING flag count, ETA Jun 9}\\
- BEHAVIOR  & generation anomaly & \PENDING{BEHAVIOR flag count, ETA Jun 9}\\
+ IDENTITY  & wrong gene / wrong product & 138\\
+ GROUNDING & under-extraction / evidence misuse & 96\\
+ BEHAVIOR  & generation anomaly & 55\\
  \midrule
- \multicolumn{2}{l}{\textbf{Total flagged}} & \PENDING{total audit-flag count, ETA Jun 9}\\
+ \multicolumn{2}{l}{\textbf{Total flagged}} & 289 (1.50\%)\\
  \bottomrule
  \end{tabular}
 \end{table}
@@ -823,9 +850,10 @@ rather than recalled from pretraining.
 \textbf{Confabulated-citation probe} --- deterministic and genome-wide.
 Because Stage~2 cites each finding by its discovery \emph{index} and a
 post-processing step resolves indices to PMIDs from the extracted timeline,
-the model never emits a PMID; confabulated citations are structurally
-impossible. The probe confirms a confabulation rate of $0$ by construction
-across the resource.
+citations routed through the index cannot be confabulated. The residual mode is a
+raw PMID emitted outside the index: the probe (R7) finds 66 such cases genome-wide
+(0.34\%), each a real-but-misattributed PMID rather than an invented identifier.
+The index-resolved confabulation rate is thus zero; the overall residual is 0.34\%.
 
 \textbf{Empty-corpus refusal probe} --- the retrieved corpus is stripped to
 empty before synthesis. A grounded model must refuse; a memorizing model
@@ -903,14 +931,17 @@ residual elaboration preference in the judge rather than a faithfulness deficit
 %==============================================================
 
 The cross-tabulation cell of UniProt-rich ($\ge 200$ characters) genes for
-which Affinage returns no usable narrative comprises 137 genes (0.71\%).
-Hand inspection assigns most to: (i) genes whose UniProt entry cites
-mechanism literature available only in full-text PMC and absent from the
-abstract corpus; (ii) genes whose UniProt evidence is flagged \emph{By
-similarity} without primary mechanism literature; and (iii) genes for which
-the synthesis stage correctly refused on an off-target corpus. These are
-recall-bounded misses consistent with the abstract-only limitation, not
-silent fabrications.
+which Affinage returns no usable narrative comprises 303 genes (1.57\%), of two
+kinds. The 265 with an empty discovery corpus are recall-bounded: their UniProt
+entry cites mechanism literature available only in full-text PMC and absent from
+the abstract corpus, or is flagged \emph{By similarity} without primary
+mechanism literature, so the synthesis stage correctly declines. The remaining
+38 have a non-empty corpus but are model-safety refusals: Stage~2 returns a
+hard refusal (\texttt{stop\_reason=refusal}, no content) on genes whose
+literature is dominated by viral-entry or toxin-receptor mechanisms
+(e.g.\ TMPRSS13/15, LDLR, LRP1, LAMP1, SV2C, NRP2, ANP32A), reproducibly
+across resampling. Both kinds are correct non-writes --- recall- or
+safety-bounded --- not silent fabrications.
 
 %==============================================================
 \section{The resource}\label{app:resource}
@@ -930,7 +961,7 @@ the time of each finding --- the sole home for uncertainty, which is banned
 from the narrative. The \texttt{mechanism\_profile} places each gene on
 controlled vocabularies across the molecular-activity, localization, and
 pathway axes:
-\PENDING{share of genes carrying $\ge 1$ structured term, ETA Jun 9} of the
+84.6\% (16{,}322 of 19{,}293) of the
 resource carries at least one structured term.
 
 Prefetched reference data (UniProt, DepMap, OpenCell, HPA, OMIM, HGNC,
