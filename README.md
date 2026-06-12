@@ -92,7 +92,7 @@ cp .env.example .env          # add ANTHROPIC_API_KEY (and NCBI_API_KEY for 10 r
 One-time data builds:
 
 ```bash
-python scripts/build_gene_universe.py     # HGNC → genes.txt (~20k protein-coding genes)
+python scripts/build_gene_universe.py     # refresh HGNC cache (.cache/); data/genes.txt is the tracked ~20k seed list
 python scripts/build_depmap_summary.py    # DepMap essentiality summary
 python scripts/build_vocabularies.py      # controlled-vocabulary seed for Stage 2
 ```
@@ -108,7 +108,7 @@ python scripts/annotate_gene.py TP53
 
 # A batch of genes (Batch API, 50% cost)
 python scripts/run_batch.py CDCA3 CKAP2L
-python scripts/run_batch.py --file genes.txt
+python scripts/run_batch.py --file data/genes.txt
 
 # Genome-wide (chunked, resumable orchestrator)
 python scripts/run_genome_wide.py

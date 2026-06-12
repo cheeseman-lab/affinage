@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Genome-wide orchestrator.
 
-Splits a gene list (default: genes.txt, 19,296 HGNC protein-coding) into
+Splits a gene list (default: data/genes.txt, 19,296 HGNC protein-coding) into
 chunks under Anthropic's batch-request limit and sequentially invokes
 scripts/run_batch.py per chunk. Fail-forward: a chunk that errors is logged
 and skipped; the human can rerun it later from the written chunk file.
 
 Usage:
-    python scripts/run_genome_wide.py                    # default genes.txt, 9000/chunk
+    python scripts/run_genome_wide.py                    # default data/genes.txt, 9000/chunk
     python scripts/run_genome_wide.py --chunk-size 5000  # smaller chunks
-    python scripts/run_genome_wide.py --file genes.txt --dry-run
+    python scripts/run_genome_wide.py --file data/genes.txt --dry-run
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-DEFAULT_LIST = ROOT / "genes.txt"
+DEFAULT_LIST = ROOT / "data" / "genes.txt"
 CHUNK_DIR = ROOT / "results" / "genome_chunks"
 LOG_DIR = ROOT / "results" / "genome_logs"
 GENOME_DB = ROOT / "results" / "affinage.db"

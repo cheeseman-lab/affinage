@@ -30,7 +30,7 @@ from affinage.eval_faithfulness import corpus_pmids as parse_corpus_pmids
 
 REPO = Path(__file__).resolve().parents[1]
 G2P_DIR = REPO / "results" / ".g2p_pmids"
-HGNC_LIST = REPO / "genes.txt"
+HGNC_LIST = REPO / "data" / "genes.txt"
 PREP_DIR = REPO / "results" / ".prep"
 
 
@@ -116,7 +116,7 @@ def detect_flags(
     try:
         # Two universes:
         #   `annotated`  — genes Affinage produced a mechanistic_narrative for
-        #   `hgnc`       — full HGNC protein-coding symbol list (genes.txt)
+        #   `hgnc`       — full HGNC protein-coding symbol list (data/genes.txt)
         # R1/R3 use `hgnc` so we can tell whether a "named" symbol denotes
         # a real different gene (paralog drift) or a non-canonical synonym
         # of the same gene (e.g. previous symbol).

@@ -5,7 +5,7 @@ Default annotation entry point — uses Anthropic Message Batches API (50% cheap
 Usage:
     python scripts/run_batch.py CDCA3 CKAP2L RHOA           # specific genes
     python scripts/run_batch.py                              # re-annotate all in results/
-    python scripts/run_batch.py --file genes.txt              # from file
+    python scripts/run_batch.py --file data/genes.txt        # from file
     python scripts/run_batch.py --poll-s1 BATCH_ID            # resume Stage 1 polling
     python scripts/run_batch.py --poll-s2 BATCH_ID --s1 S1_ID # resume Stage 2 polling
 """
