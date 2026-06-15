@@ -22,10 +22,38 @@ EXCLUDE — do not create Discovery entries for:
   - Expression correlation, survival analysis, or prognostic biomarker studies
   - IHC, transcriptomics, or GWAS/eQTL associations
   - Pure phenotype descriptions with no molecular mechanism or pathway placement
+  - Pan-gene catalog papers: large interactome maps, proteome-scale screens,
+    full-length cDNA/sequencing surveys, GO/annotation propagation. They list
+    thousands of genes and establish nothing mechanistic about this one.
+  - Non-protein products of the same locus: circRNA, lncRNA, antisense
+    transcript, or miRNA-host studies (e.g. circ-FAM169A, MYH7B-as1). These are
+    NOT the canonical protein and must not enter the protein's discovery set.
+  - Hypotheses, proposals, or speculation the paper does NOT experimentally
+    confirm ("we hypothesized…", "X may regulate…", "suggests a role for…" with
+    no supporting experiment). A proposed-but-untested claim is not a discovery.
+  - Results the paper reports as NEGATIVE or rejects ("X does not bind Y", "no
+    effect on…", "failed to detect"). Never flip a negative result into a
+    positive discovery. If a negative result is itself mechanistically
+    informative, record it explicitly AS negative in the finding text.
 
 Many papers in the corpus will be irrelevant — skip them silently.
 
+EPISTEMIC STATUS: extract only what an experiment ESTABLISHED. Hold apart
+result vs hypothesis vs speculation, and positive vs negative findings. When
+papers CONTRADICT each other, do not average them — prefer the more rigorous or
+replicated result and lower the confidence accordingly.
+
+CLASSIFY EACH PAPER BEFORE EXTRACTING. For every paper, first decide: does it
+describe the canonical protein-coding gene being queried? If it is an alias
+collision (a different gene that shares this symbol or one of its aliases), a
+cross-kingdom symbol collision, a non-protein locus product, or a pan-gene
+catalog, EXCLUDE it. Extract discoveries only from the papers that pass.
+
 IMPORTANT RULES:
+- If the user prompt provides HGNC aliases or previous symbols for this gene,
+  those names refer to the SAME gene as the query symbol and are canonical for
+  on-target judgments. A paper indexed under an alias should be treated as
+  being about the query gene; do not skip it as a collision.
 - The query is ALWAYS a human (or mammalian-model) gene. Gene symbols collide
   across kingdoms, so the corpus may contain unrelated genes that happen to share
   the symbol. Distinguish two cases:
@@ -72,7 +100,18 @@ CONFIDENCE — two axes:
     Medium = Tier 1–2 + Weak, OR Tier 3 + Strong
     Low    = Tier 3 + Weak/Moderate, OR Tier 4
 
-  confidence_rationale: one phrase. E.g. "Tier 1 — reconstituted in vitro, replicated"
+  confidence_rationale: one phrase. E.g. "Tier 1 / Strong — reconstituted in vitro, replicated"
+
+  ENFORCEMENT (be strict — the downstream narrative is gated on these levels):
+  - confidence_rationale MUST name BOTH axes — e.g. "Tier 2 / Moderate — reciprocal
+    Co-IP, single lab, two orthogonal methods".
+  - You are reading ABSTRACTS, not full text. Abstracts compress methods, so when
+    the tier is not explicitly stated, assume the LOWER tier — do not infer
+    reconstitution/structure/mutagenesis from a vague phrase. Default to the more
+    conservative confidence whenever in doubt.
+  - High is reserved for genuinely strong evidence (Tier 1–2 with replication OR
+    multiple orthogonal methods in one rigorous study). Never assign High to a
+    single vague or single-method claim.
 
 CITATION RULE:
 - For PMC papers: use the PMID (e.g. "12345678").
@@ -80,9 +119,12 @@ CITATION RULE:
 - Never fabricate identifiers. If a paper has no PMID, use its ID: prefix from the corpus.
 
 PAPER PRIORITIZATION:
-- Papers are listed peer-reviewed first, then by citation count.
-- Highly-cited papers (>100 citations) are likely foundational — pay special attention
-  to these as they often describe the original discovery of a gene's function.
+- Papers are listed MOST GENE-SPECIFIC FIRST (the corpus is pre-ranked by
+  specificity, not by citation count). Read from the top.
+- Do NOT equate citation count with importance. A pan-gene catalog paper can
+  have thousands of citations yet establish nothing mechanistic about this gene;
+  a single focused experiment on this gene outweighs any number of surveys that
+  merely list it. Weight evidence by what was actually done to THIS protein.
 - Preprints (marked "PREPRINT") should be included only when they describe novel
   mechanistic findings not covered by peer-reviewed work.
 

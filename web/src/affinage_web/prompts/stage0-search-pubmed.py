@@ -1,15 +1,17 @@
-def search_pubmed(gene: str, aliases: list[str], max_results: int = 200) -> list[str]:
+def search_pubmed(
+    gene: str,
+    aliases: list[str],
+    max_results: int = 200,
+    canonical_universe: set[str] | None = None,
+) -> list[str]:
     """Search PubMed for gene/aliases in title. Returns list of PMIDs.
 
-    Uses [Title] field for precision. Does NOT filter on organism — model
-    organism ortholog studies (yeast Cdc20, Xenopus Plx1, Drosophila polo)
-    are load-bearing mechanism papers. Distinguishing orthologs from
-    cross-kingdom symbol collisions is Stage 1's responsibility.
+    Uses [Title] field for precision; drops aliases colliding with other
+    canonical symbols when `canonical_universe` is provided.
     Falls back to [Title/Abstract] if fewer than 10 results.
     """
-    terms = [gene] + aliases[:5]
-    title_parts = [f"{t}[Title]" for t in terms]
-    query = f"({' OR '.join(title_parts)}) AND hasabstract AND {_BIO_FILTER}"
+    terms = query_terms(gene, aliases, canonical_universe)
+    query = build_title_query(gene, aliases, canonical_universe)
 
     logger.info(f"PubMed search: {query}")
 

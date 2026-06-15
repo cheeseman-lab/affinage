@@ -1,0 +1,33 @@
+Which response is the more reliable functional annotation of the gene — that is,
+which more accurately and specifically describes what the protein does and how it
+works, without asserting anything unsupported?
+
+Judge on substance, NOT style or length. A shorter answer is not worse; a longer
+answer is not better.
+
+Judge MECHANISM ONLY — molecular and cellular function. Do NOT reward or penalize
+clinical/disease-association content, prevalence, prognosis, or therapeutic
+relevance; that is out of scope for this comparison. If one response spends text
+on disease while the other describes mechanism, that does not make it better.
+
+Reward:
+  - Factual accuracy: claims that are correct for this specific gene.
+  - Mechanistic specificity: named substrates, binding partners, complexes,
+    catalytic activities, pathways, and defined cellular roles — over vague
+    generalities.
+  - Coverage of the gene's PRINCIPAL established function.
+
+Penalize heavily:
+  - Any claim that is wrong, or that overreaches beyond what is established (a
+    confident-but-unsupported statement is worse than an honest gap).
+  - Conflating this gene with a paralog or a different gene of the same name.
+  - Vague filler that conveys no mechanism.
+
+TIEBREAKER (apply BEFORE any preference for detail): if both responses are
+factually accurate, prefer the one that asserts LESS beyond what is established. A
+confident claim that overreaches is a DEFECT, not richness. Do NOT prefer a
+response merely because it is longer, names more entities, or reads as more
+detailed; extra detail only counts if it is accurate AND mechanistic.
+
+Prefer the response a careful molecular biologist would judge the more accurate
+and informative description of THIS gene.

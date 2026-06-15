@@ -12,10 +12,10 @@ but is no longer the source of truth for the live service — that way
 the deploy story is just "push the DB → everything works."
 
 Tiers:
-  1_REWRITE          — narrative names a different gene (paralog or alias collision)
-  2_RERUN            — refusal/parse failure where UniProt has substantive content
-  3_ALT_PRODUCT      — narrative dominated by lncRNA/circRNA/antisense product
-  5_MIXED            — narrative frames protein in a non-human organism
+  IDENTITY   — narrative concerns the wrong gene (paralog/alias collision,
+               alt product, or a corpus ungrounded in the target symbol)
+  GROUNDING  — narrative makes an uncited/fabricated claim not in the corpus
+  BEHAVIOR   — model-behavior fault (e.g. API refusal at a synthesis stage)
 """
 
 from __future__ import annotations
@@ -39,10 +39,9 @@ class AuditFlag(TypedDict):
 
 
 _TIER_LABELS = {
-    "1_REWRITE": ("Wrong gene", "high"),
-    "2_RERUN": ("Refusal — re-run", "medium"),
-    "3_ALT_PRODUCT": ("Alt product", "high"),
-    "5_MIXED": ("Cross-species focus", "medium"),
+    "IDENTITY": ("Wrong gene", "high"),
+    "GROUNDING": ("Ungrounded claim", "medium"),
+    "BEHAVIOR": ("Model behavior", "medium"),
 }
 
 _FLAGS: dict[str, AuditFlag] = {}
@@ -70,12 +69,14 @@ def _load() -> None:
     n = 0
     for r in rows:
         tier = (r["tier"] or "").strip()
-        if tier not in _TIER_LABELS:
+        if not tier:
             continue
         gene = (r["gene"] or "").strip().upper()
         if not gene:
             continue
-        label, severity = _TIER_LABELS[tier]
+        # Unknown tiers still render — fall back to the raw tier string so a
+        # taxonomy change in the detector never silently drops a flag.
+        label, severity = _TIER_LABELS.get(tier, (tier, "medium"))
         _FLAGS[gene] = {
             "tier": tier,
             "label": label,

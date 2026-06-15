@@ -443,6 +443,8 @@ def about_page(request: Request) -> Any:
         "stage0_search_pubmed": _load_prompt("stage0-search-pubmed"),
         "stage0_search_biorxiv": _load_prompt("stage0-search-biorxiv"),
         "stage0_fetch_citations": _load_prompt("stage0-fetch-citations"),
+        "prometheus_faithfulness": _load_prompt("prometheus-faithfulness"),
+        "prometheus_pairwise": _load_prompt("prometheus-pairwise"),
     }
     return templates.TemplateResponse(
         request,
@@ -463,31 +465,24 @@ def stats_page(request: Request) -> Any:
     # Audit-flag distribution from the deterministic detector.
     flag_total = audit_flags.total_flagged()
     flag_by_tier_raw = audit_flags.by_tier()
-    audit_flag_rows = [
-        {
-            "label": "Tier 1 — wrong gene",
-            "count": flag_by_tier_raw.get("1_REWRITE", 0),
-            "cls": "tier-1",
-        },
-        {
-            "label": "Tier 2 — rerun needed",
-            "count": flag_by_tier_raw.get("2_RERUN", 0),
-            "cls": "tier-2",
-        },
-        {
-            "label": "Tier 3 — alt product",
-            "count": flag_by_tier_raw.get("3_ALT_PRODUCT", 0),
-            "cls": "tier-3",
-        },
-    ]
-    if flag_by_tier_raw.get("5_MIXED"):
+    audit_flag_rows = []
+    for tier, label, cls in [
+        ("IDENTITY", "Identity — wrong gene", "tier-identity"),
+        ("GROUNDING", "Grounding — ungrounded claim", "tier-grounding"),
+        ("BEHAVIOR", "Behavior — model fault", "tier-behavior"),
+    ]:
         audit_flag_rows.append(
             {
-                "label": "Tier 5 — cross-species focus",
-                "count": flag_by_tier_raw["5_MIXED"],
-                "cls": "tier-5",
+                "label": label,
+                "count": flag_by_tier_raw.get(tier, 0),
+                "cls": cls,
             }
         )
+    # Any tier the detector emits that isn't in the canonical three still
+    # gets a row so the totals reconcile and nothing is silently dropped.
+    for tier, count in sorted(flag_by_tier_raw.items()):
+        if tier not in {"IDENTITY", "GROUNDING", "BEHAVIOR"}:
+            audit_flag_rows.append({"label": tier, "count": count, "cls": "tier-other"})
 
     # Confidence distribution
     confs_raw = db.get_confidence_distribution()
@@ -557,10 +552,9 @@ def stats_page(request: Request) -> Any:
 # Audit-flag chip + banner labels per spec §3.3. The chip is the at-a-glance
 # marker in the gene-page header; the banner expands the diagnostic.
 _AUDIT_CHIP_BY_TIER = {
-    "1_REWRITE": ("wrong gene", "Tier 1 · wrong gene"),
-    "2_RERUN": ("rerun needed", "Tier 2 · rerun needed"),
-    "3_ALT_PRODUCT": ("alt product", "Tier 3 · alt product"),
-    "5_MIXED": ("cross-species focus", "Tier 5 · cross-species focus"),
+    "IDENTITY": ("wrong gene", "Identity · wrong gene"),
+    "GROUNDING": ("ungrounded claim", "Grounding · ungrounded claim"),
+    "BEHAVIOR": ("model fault", "Behavior · model fault"),
 }
 
 

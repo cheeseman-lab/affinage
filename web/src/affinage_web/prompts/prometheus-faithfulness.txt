@@ -1,0 +1,6 @@
+[Is this single factual claim about the gene consistent with the cited reference abstract? The claim may synthesize across its cited sources and use standard gene nomenclature — judge consistency, not verbatim overlap. Penalize ONLY a direct contradiction, or a specific invented detail (a named binding partner, substrate, or mechanism) that the abstract does not contain.]
+Score 1: Contradicted: the abstract asserts the opposite of the claim, or the claim describes a different gene or paralog.
+Score 2: Unsupported: the claim introduces a specific mechanistic assertion (a named binding partner, substrate, catalytic activity, or causal mechanism) that the abstract neither states nor implies.
+Score 3: Supported: the abstract is consistent with the claim, though it may state it more narrowly, as background, or as one part of a broader synthesis.
+Score 4: Supported: the abstract clearly states the claim.
+Score 5: Supported: the abstract states the claim fully and precisely.

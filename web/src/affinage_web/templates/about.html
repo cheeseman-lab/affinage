@@ -132,6 +132,34 @@
         the same set from <code>affinage.db</code> alone.
       </p>
     </article>
+
+    <article class="pipeline-stage">
+      <header class="pipeline-stage-head">
+        <span class="pipeline-stage-num">Eval</span>
+        <h3 class="pipeline-stage-h">Prometheus judge</h3>
+        <span class="pipeline-stage-meta">offline, GPU</span>
+      </header>
+      <p>
+        Two offline reliability checks scored by a Prometheus rubric model.
+        Faithfulness grades each cited narrative claim 1–5 against the abstract
+        the model actually read (1 = contradiction, 2 = invented specific,
+        3–5 = supported). Pairwise pits the Affinage narrative head-to-head
+        against the UniProt function comment, blind to source and run in both
+        orderings so a verdict only counts when it survives the position swap.
+      </p>
+      {% if prompts.prometheus_faithfulness %}
+      <details class="prompt-block">
+        <summary>View rubric · Prometheus faithfulness</summary>
+        <pre class="prompt-text">{{ prompts.prometheus_faithfulness }}</pre>
+      </details>
+      {% endif %}
+      {% if prompts.prometheus_pairwise %}
+      <details class="prompt-block">
+        <summary>View rubric · Prometheus pairwise</summary>
+        <pre class="prompt-text">{{ prompts.prometheus_pairwise }}</pre>
+      </details>
+      {% endif %}
+    </article>
   </section>
 
   <section class="about-section">
