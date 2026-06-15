@@ -31,11 +31,11 @@ log = logging.getLogger(__name__)
 
 class AuditFlag(TypedDict):
     tier: str
-    label: str       # short human-readable, e.g. "Wrong gene"
-    severity: str    # "high" | "medium" — drives styling
-    verdict: str     # adjudicated tier label
-    subtype: str     # e.g. "alias_collision", "cross_species_homonym"
-    issue: str       # one-line diagnostic
+    label: str  # short human-readable, e.g. "Wrong gene"
+    severity: str  # "high" | "medium" — drives styling
+    verdict: str  # adjudicated tier label
+    subtype: str  # e.g. "alias_collision", "cross_species_homonym"
+    issue: str  # one-line diagnostic
 
 
 _TIER_LABELS = {
@@ -57,8 +57,7 @@ def _load() -> None:
         with _db.cursor() as cur:
             try:
                 rows = cur.execute(
-                    "SELECT gene, tier, verdict, subtype, issue "
-                    "FROM gene_audit_flag"
+                    "SELECT gene, tier, verdict, subtype, issue FROM gene_audit_flag"
                 ).fetchall()
             except sqlite3.OperationalError as e:
                 # Table absent on older DB snapshots — leave _FLAGS empty.

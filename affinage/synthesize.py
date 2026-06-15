@@ -266,8 +266,6 @@ Return a single JSON object:
 )
 
 
-
-
 def format_timeline_for_synthesis(timeline: Timeline) -> str:
     """Serialize Timeline with explicit 0-based `idx` on each discovery so Opus can
     cite supporting_discovery_ids into mechanism_profile.

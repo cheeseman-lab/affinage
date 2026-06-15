@@ -31,6 +31,7 @@ from .annotate import SYSTEM_PROMPT as STAGE1_PROMPT
 from .corpus_filter import load_alias_owners, load_precision_inputs
 from .fetch import fetch_papers, format_corpus, rank_papers
 from .prefetch import fetch_viewer_bundle
+from .pubmed import fetch_abstracts, search_pubmed
 from .schemas import GeneRecord, Narrative, Timeline
 from .synthesize import SYSTEM_PROMPT as STAGE2_PROMPT
 from .synthesize import (
@@ -229,7 +230,7 @@ def prefetch_all(
 def submit_stage1_batch(
     prep_paths: dict[str, Path],
     model: str = "claude-sonnet-4-6",
-    max_tokens: int = 16000,
+    max_tokens: int = 32000,
     api_key: str | None = None,
 ) -> str:
     """Submit Stage 1 batch. Returns batch_id."""
@@ -384,63 +385,177 @@ def collect_stage1_results(
     return results
 
 
+def _is_generic_name(gene: str, name: str | None) -> bool:
+    """A UniProt full_name carrying no retrieval signal beyond the symbol itself —
+    missing, 'Uncharacterized…'/'Putative uncharacterized…', or just the symbol
+    (optionally 'Protein {GENE}'). Such a name cannot seed a useful re-retrieval."""
+    if not name:
+        return True
+    nm = name.strip()
+    if re.fullmatch(r"(protein )?" + re.escape(gene), nm, re.I):
+        return True
+    return nm.lower().startswith(("uncharacterized", "putative uncharacterized"))
+
+
+def _name_corpus(gene: str, full_name: str) -> tuple[str, list[dict]]:
+    """Retrieve a fresh corpus by UniProt protein NAME, bypassing the symbol.
+
+    Returns (corpus_text, corpus_meta) in the same shape _prefetch_one_gene
+    produces, so a recovery can overwrite a gene's prep provenance cleanly.
+    """
+    pmids = search_pubmed(full_name, [], max_results=40)
+    papers = fetch_abstracts(pmids) if pmids else []
+    papers = rank_papers(papers, gene)
+    corpus = format_corpus(papers, gene)
+    corpus_meta = [
+        {
+            "pmid": p.get("pmid", ""),
+            "id": p.get("id", ""),
+            "title": p.get("title", ""),
+            "date": str(p.get("date", ""))[:10],
+            "source": p.get("source", ""),
+            "url": p.get("url", ""),
+            "citation_count": p.get("citation_count", 0),
+            "is_preprint": p.get("is_preprint", False),
+        }
+        for p in papers
+    ]
+    return corpus, corpus_meta
+
+
+def _combine_usage(orig_usage: dict, sync_cost: dict, model: str) -> dict:
+    """Fold a synchronous Stage-1 retry's usage into the original batch usage."""
+    return {
+        "model": model,
+        "input_tokens": orig_usage.get("input_tokens", 0) + sync_cost.get("sonnet_input_tokens", 0),
+        "output_tokens": orig_usage.get("output_tokens", 0)
+        + sync_cost.get("sonnet_output_tokens", 0),
+        "usd": round(orig_usage.get("usd", 0.0) + sync_cost.get("sonnet_usd", 0.0), 6),
+        "retried_sync": True,
+    }
+
+
 def retry_zero_discoveries(
     stage1_results: dict[str, tuple[Timeline, str, dict]],
     prep_paths: dict[str, Path],
     model: str = "claude-sonnet-4-6",
     max_tokens: int = 16000,
 ) -> None:
-    """Re-run Stage 1 synchronously for genes with 0 discoveries but non-empty corpus.
+    """Rescue Stage-1 genes that returned 0 discoveries, in two escalating steps.
 
-    Mutates stage1_results in place, replacing entries that improve on retry.
-    Sync retries pay full (non-batch) rates; the usage dict reflects that.
+    Step 1 (same corpus): resample Stage 1 once on the existing corpus — a single
+    Sonnet sample can miss an on-target paper in a noisy corpus. Behaviourally
+    identical to run_cohort's inline retry, so the genome run resamples exactly the
+    set the winning cohort run would.
+
+    Step 2 (re-retrieval by name): a gene still at 0 with a distinctive UniProt
+    full_name had its literature missed by the *symbol* search (off-target or empty
+    corpus); resampling the same bad corpus cannot fix that. Retrieve a fresh corpus
+    BY PROTEIN NAME, inject the name into the Stage-1 aliases, and re-run. The
+    canonical symbol stays the prompt subject, so off-target name hits are still
+    rejected. On success the gene's prep corpus/corpus_meta are rewritten so the
+    final record's provenance matches the corpus the discoveries came from.
+
+    Mutates stage1_results (and, for name recoveries, the on-disk prep) in place.
+    Sync retries pay full (non-batch) rates; usage dicts reflect that.
     """
-    to_retry = []
+    # ---- Step 1: same-corpus resample (non-empty corpora only) ----
+    same_corpus = []
     for gene, (timeline, _raw, _usage) in stage1_results.items():
         if len(timeline.discoveries) == 0 and gene in prep_paths:
             prep = json.loads(prep_paths[gene].read_text())
-            # Match run_cohort: retry any 0-discovery gene with a non-empty corpus
-            # (not a paper-count threshold), so the genome run resamples exactly
-            # the same set of genes the winning cohort run would.
             if (prep.get("corpus") or "").strip():
-                to_retry.append(gene)
+                same_corpus.append(gene)
 
-    if not to_retry:
+    if same_corpus:
+        logger.info(
+            f"Retrying {len(same_corpus)} genes with 0 discoveries (same corpus): {same_corpus}"
+        )
+        for gene in same_corpus:
+            prep = json.loads(prep_paths[gene].read_text())
+            hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
+            aliases = _prompt_aliases(gene, hgnc)
+            try:
+                timeline, sync_cost, raw = mine_timeline(
+                    gene=gene,
+                    corpus=prep["corpus"],
+                    model=model,
+                    max_tokens=max_tokens,
+                    aliases=aliases or None,
+                )
+                if len(timeline.discoveries) > 0:
+                    logger.info(
+                        f"  {gene}: same-corpus retry found {len(timeline.discoveries)} discoveries"
+                    )
+                    _t, _r, orig_usage = stage1_results[gene]
+                    stage1_results[gene] = (
+                        timeline,
+                        raw,
+                        _combine_usage(orig_usage, sync_cost, model),
+                    )
+                else:
+                    logger.info(f"  {gene}: same-corpus retry still 0 discoveries")
+            except Exception as e:
+                logger.warning(f"  {gene}: same-corpus retry failed — {e}")
+
+    # ---- Step 2: re-retrieval by UniProt name (genes still at 0) ----
+    name_candidates = []
+    for gene, (timeline, _raw, _usage) in stage1_results.items():
+        if len(timeline.discoveries) > 0 or gene not in prep_paths:
+            continue
+        prep = json.loads(prep_paths[gene].read_text())
+        full_name = (prep.get("prefetch_data", {}).get("uniprot") or {}).get("full_name")
+        if not _is_generic_name(gene, full_name):
+            name_candidates.append((gene, full_name))
+
+    if not name_candidates:
         return
 
-    logger.info(f"Retrying {len(to_retry)} genes with 0 discoveries: {to_retry}")
-    for gene in to_retry:
+    logger.info(
+        f"Re-retrieving {len(name_candidates)} still-0 genes by UniProt name: "
+        f"{[g for g, _ in name_candidates]}"
+    )
+    for gene, full_name in name_candidates:
         prep = json.loads(prep_paths[gene].read_text())
         hgnc = prep.get("prefetch_data", {}).get("hgnc", {})
-        aliases = _prompt_aliases(gene, hgnc)
-        # Resample the SAME corpus (no relaxation), identical to run_cohort's
-        # inline zero-discovery retry — keeps the genome run behaviourally
-        # equivalent to the winning cohort run.
+        # Inject the protein name so Stage 1 accepts on-target name-retrieved papers;
+        # the symbol is still the subject, so off-target hits are rejected.
+        aliases = [full_name] + _prompt_aliases(gene, hgnc)
         try:
+            corpus, corpus_meta = _name_corpus(gene, full_name)
+            if not corpus.strip():
+                logger.info(f"  {gene}: name search returned no corpus")
+                continue
             timeline, sync_cost, raw = mine_timeline(
                 gene=gene,
-                corpus=prep["corpus"],
+                corpus=corpus,
                 model=model,
                 max_tokens=max_tokens,
-                aliases=aliases or None,
+                aliases=aliases,
             )
-            if len(timeline.discoveries) > 0:
-                logger.info(f"  {gene}: retry found {len(timeline.discoveries)} discoveries")
-                # Combine original batch usage with sync retry usage
-                _orig_timeline, _orig_raw, orig_usage = stage1_results[gene]
-                retry_usage = {
-                    "model": model,
-                    "input_tokens": orig_usage["input_tokens"] + sync_cost["sonnet_input_tokens"],
-                    "output_tokens": orig_usage["output_tokens"]
-                    + sync_cost["sonnet_output_tokens"],
-                    "usd": round(orig_usage["usd"] + sync_cost["sonnet_usd"], 6),
-                    "retried_sync": True,
-                }
-                stage1_results[gene] = (timeline, raw, retry_usage)
-            else:
-                logger.info(f"  {gene}: retry still 0 discoveries")
+            if len(timeline.discoveries) == 0:
+                logger.info(
+                    f"  {gene}: still 0 discoveries after name re-retrieval ({len(corpus_meta)} papers)"
+                )
+                continue
+            logger.info(
+                f"  {gene}: name re-retrieval recovered {len(timeline.discoveries)} discoveries "
+                f"from {len(corpus_meta)} papers"
+            )
+            _t, _r, orig_usage = stage1_results[gene]
+            usage = _combine_usage(orig_usage, sync_cost, model)
+            usage["name_recovered"] = True
+            stage1_results[gene] = (timeline, raw, usage)
+            # Rewrite prep provenance so the record's corpus_meta matches the corpus
+            # these discoveries came from (collect_stage2_results reads it from disk).
+            prep["corpus"] = corpus
+            prep["corpus_meta"] = corpus_meta
+            prep["n_papers"] = len(corpus_meta)
+            prep["n_pmids"] = sum(1 for m in corpus_meta if m.get("pmid"))
+            prep["name_recovery"] = {"query": full_name}
+            prep_paths[gene].write_text(json.dumps(prep))
         except Exception as e:
-            logger.warning(f"  {gene}: retry failed — {e}")
+            logger.warning(f"  {gene}: name re-retrieval failed — {e}")
 
 
 def collect_stage2_results(
@@ -494,20 +609,23 @@ def collect_stage2_results(
                 continue
             logger.info(f"  {gene}: Stage-2 batch result unparseable — re-synthesizing (sync)")
             try:
-                narr2, cost2, raw2 = synthesize_narrative(
-                    gene, timeline, model=model, api_key=key
-                )
+                narr2, cost2, raw2 = synthesize_narrative(gene, timeline, model=model, api_key=key)
             except Exception as e:
                 logger.warning(f"  {gene}: re-synthesis failed — {e}")
                 continue
             if not _is_parse_failure(narr2):
-                results[gene] = (narr2, raw2, {
-                    "model": model,
-                    "input_tokens": usage["input_tokens"] + cost2.get("opus_input_tokens", 0),
-                    "output_tokens": usage["output_tokens"] + cost2.get("opus_output_tokens", 0),
-                    "usd": round(usage["usd"] + cost2.get("opus_usd", 0.0), 6),
-                    "resynth_parse_fail": True,
-                })
+                results[gene] = (
+                    narr2,
+                    raw2,
+                    {
+                        "model": model,
+                        "input_tokens": usage["input_tokens"] + cost2.get("opus_input_tokens", 0),
+                        "output_tokens": usage["output_tokens"]
+                        + cost2.get("opus_output_tokens", 0),
+                        "usd": round(usage["usd"] + cost2.get("opus_usd", 0.0), 6),
+                        "resynth_parse_fail": True,
+                    },
+                )
                 logger.info(f"  {gene}: recovered on re-synthesis")
 
     total_usd = sum(u["usd"] for _, _, u in results.values())

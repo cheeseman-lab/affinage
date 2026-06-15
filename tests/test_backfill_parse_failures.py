@@ -29,21 +29,28 @@ def test_find_recoverable_targets_only_parsefail_with_discoveries(tmp_path):
     init_db(db)
     # recoverable: parse-fail stub WITH discoveries
     upsert_record(
-        _rec("ZBTB45", [Discovery(year=2020, finding="x", method="KO", confidence="High")],
-             PARSE_FAIL_NARRATIVE),
+        _rec(
+            "ZBTB45",
+            [Discovery(year=2020, finding="x", method="KO", confidence="High")],
+            PARSE_FAIL_NARRATIVE,
+        ),
         db,
     )
     # NOT recoverable: parse-fail stub with 0 discoveries (degenerate direct case)
     upsert_record(_rec("DIRECT0", [], PARSE_FAIL_NARRATIVE), db)
     # NOT a candidate: a real narrative
     upsert_record(
-        _rec("GOOD", [Discovery(year=2020, finding="y", method="WB", confidence="High")],
-             "GOOD is a real kinase narrative."),
+        _rec(
+            "GOOD",
+            [Discovery(year=2020, finding="y", method="WB", confidence="High")],
+            "GOOD is a real kinase narrative.",
+        ),
         db,
     )
     # NOT a candidate: an honest refusal stub (not a parse failure)
-    upsert_record(_rec("REFUSED", [], "Insufficient on-target evidence to synthesize a narrative."),
-                  db)
+    upsert_record(
+        _rec("REFUSED", [], "Insufficient on-target evidence to synthesize a narrative."), db
+    )
 
     assert find_recoverable(db) == ["ZBTB45"]
 
@@ -52,8 +59,11 @@ def test_find_recoverable_empty_when_none(tmp_path):
     db = tmp_path / "clean.db"
     init_db(db)
     upsert_record(
-        _rec("AAA", [Discovery(year=2020, finding="z", method="WB", confidence="High")],
-             "A real narrative here."),
+        _rec(
+            "AAA",
+            [Discovery(year=2020, finding="z", method="WB", confidence="High")],
+            "A real narrative here.",
+        ),
         db,
     )
     assert find_recoverable(db) == []

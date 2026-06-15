@@ -34,9 +34,11 @@ from affinage.db import upsert_record  # noqa: E402
 from affinage.schemas import GeneRecord, Timeline  # noqa: E402
 from affinage.synthesize import OPUS_MODEL, _is_parse_failure, synthesize_narrative  # noqa: E402
 
-DEFAULT_DBS = [REPO / "results" / "100_gene.db"] + sorted(
-    (REPO / "results" / "ablation").glob("*.db")
-) + [REPO / "results" / "cohort" / "fulltext.db"]
+DEFAULT_DBS = (
+    [REPO / "results" / "100_gene.db"]
+    + sorted((REPO / "results" / "ablation").glob("*.db"))
+    + [REPO / "results" / "cohort" / "fulltext.db"]
+)
 
 
 def find_recoverable(db: Path) -> list[str]:
@@ -143,8 +145,10 @@ def main() -> None:
                 print(f"{name}: would recover {summary['candidates']}")
                 grand += len(summary["candidates"])
             else:
-                print(f"{name}: recovered {summary['recovered']}"
-                      f" still_failed={summary['still_failed']}")
+                print(
+                    f"{name}: recovered {summary['recovered']}"
+                    f" still_failed={summary['still_failed']}"
+                )
                 grand += len(summary["recovered"])
     print(f"{'candidates' if args.dry_run else 'recovered'}: {grand}")
 

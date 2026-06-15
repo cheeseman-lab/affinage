@@ -95,7 +95,9 @@ def _load_symbol_maps() -> tuple[set[str], dict[str, tuple[str, str]]]:
             return _known, _alias_to_canon
         try:
             with cursor() as cur:
-                known = {r[0].upper() for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative")}
+                known = {
+                    r[0].upper() for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative")
+                }
                 try:
                     rows = cur.execute("SELECT gene, alias, kind FROM gene_hgnc_alias").fetchall()
                 except sqlite3.OperationalError:
@@ -521,7 +523,9 @@ def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
         ).fetchone()
         if row is not None:
             seen.add(row["gene"])
-            out.append(_search_hit(row["gene"], row["full_name"], row["mechanistic_narrative"], query))
+            out.append(
+                _search_hit(row["gene"], row["full_name"], row["mechanistic_narrative"], query)
+            )
             if len(out) >= limit:
                 return out[:limit]
 
@@ -609,7 +613,9 @@ def get_neighborhood(gene: str, hops: int = 1) -> Optional[dict[str, Any]]:
             return None
 
         # Universe = every gene with an mechanistic_narrative. Used for in-universe flag.
-        universe = {r["gene"] for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()}
+        universe = {
+            r["gene"] for r in cur.execute("SELECT gene FROM gene_mechanistic_narrative").fetchall()
+        }
 
         # Partner-popularity: how many distinct genes cite this partner.
         partner_pop = {

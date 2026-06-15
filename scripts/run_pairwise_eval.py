@@ -42,13 +42,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import random
-import re
 import sqlite3
 import sys
 from pathlib import Path
 
 from affinage.db import DB_PATH
+
+# Affinage narratives that are refusals are not annotations — exclude them.
+from affinage.eval.cohort import is_refusal, sample_cohort
 from affinage.eval_pairwise import (
     PAIRWISE_RUBRIC,
     TIE,
@@ -57,9 +58,6 @@ from affinage.eval_pairwise import (
     build_pairs,
 )
 from affinage.uniprot_text import load_uniprot_function_text
-
-# Affinage narratives that are refusals are not annotations — exclude them.
-_REFUSAL = re.compile(r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I)
 
 DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
 
@@ -99,7 +97,7 @@ def load_cohort(
         "WHERE length(mechanistic_narrative) > 100"
     ).fetchall()
     cand_con.close()
-    candidates: dict[str, str] = {g: n for g, n in cand_rows if not _REFUSAL.match(n)}
+    candidates: dict[str, str] = {g: n for g, n in cand_rows if not is_refusal(n)}
 
     if reference == "baseline":
         ref_con = sqlite3.connect(f"file:{reference_db_path}?mode=ro", uri=True)
@@ -108,7 +106,7 @@ def load_cohort(
                 "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
                 "WHERE length(mechanistic_narrative) > 100"
             ).fetchall()
-            opponents: dict[str, str] = {g: n for g, n in ref_rows if not _REFUSAL.match(n)}
+            opponents: dict[str, str] = {g: n for g, n in ref_rows if not is_refusal(n)}
         except sqlite3.OperationalError as exc:
             sys.exit(
                 f"reference DB {reference_db_path} missing required table "
@@ -130,10 +128,7 @@ def load_cohort(
             )
 
     cohort = [(g, candidates[g], opponents[g]) for g in candidates if g in opponents]
-    if limit and limit < len(cohort):
-        random.seed(seed)
-        cohort = random.sample(cohort, limit)
-    return cohort
+    return sample_cohort(cohort, limit, seed)
 
 
 def _judge_chunk(judge, chunk: list[tuple[str, str, str]]) -> list[dict]:
@@ -209,6 +204,7 @@ def run_pairwise(
     seed: int = 0,
     uniprot_db: Path | None = None,
     chunk_size: int = 0,
+    genes_subset: set[str] | None = None,
 ) -> dict:
     """Score pairwise comparisons for all genes in *db* using a pre-built *judge*.
 
@@ -233,6 +229,8 @@ def run_pairwise(
     """
     ref_db = reference_db if reference_db is not None else db
     cohort = load_cohort(db, reference, ref_db, limit, seed, uniprot_db=uniprot_db)
+    if genes_subset is not None:
+        cohort = [t for t in cohort if t[0] in genes_subset]
     if not cohort:
         if reference == "baseline":
             raise ValueError(
@@ -298,9 +296,19 @@ def main() -> None:
         default=0,
         help="resumable mode: judge in chunks of N genes, checkpointing each (0 = single batch)",
     )
+    ap.add_argument(
+        "--gene-file",
+        type=Path,
+        default=None,
+        help="score only the genes listed (one per line) in this file",
+    )
     args = ap.parse_args()
 
     limit = None if args.all else (args.limit or None)
+    subset = None
+    if args.gene_file:
+        subset = {ln.strip() for ln in args.gene_file.read_text().splitlines() if ln.strip()}
+        limit = None  # score every gene in the subset
 
     # Prometheus batched relative grading (GPU). Imported here so the module
     # imports without the eval stack installed (e.g. on the head node).
@@ -321,6 +329,7 @@ def main() -> None:
             limit=limit,
             seed=args.seed,
             chunk_size=args.chunk_size,
+            genes_subset=subset,
         )
     except ValueError as exc:
         sys.exit(str(exc))

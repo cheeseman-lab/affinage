@@ -87,9 +87,7 @@ def build_plan(
         Step(
             "ablation sweep (9 variants + 2 direct)",
             "annotate",
-            _py(
-                "run_ablation.py", "--variants", *variants, *wrk, *(lim or ["--limit", "100"])
-            ),
+            _py("run_ablation.py", "--variants", *variants, *wrk, *(lim or ["--limit", "100"])),
         )
     )
     # Memorization probes → winning DB's gene_memorization_probe.

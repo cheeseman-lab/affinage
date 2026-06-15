@@ -33,12 +33,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import random
-import re
-import sqlite3
 from pathlib import Path
 
 from affinage.db import DB_PATH
+from affinage.eval.cohort import read_narratives, sample_cohort
 from affinage.eval_faithfulness import (
     ABSTRACT_MISSING,
     CONFABULATED,
@@ -57,7 +55,6 @@ from affinage.eval_faithfulness import (
     split_claims,
 )
 
-_REFUSAL = re.compile(r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I)
 DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
 
 # Faithfulness rubric (claim vs its cited abstract). Built into a Prometheus
@@ -101,17 +98,7 @@ def _alias_clause(aliases: list[str]) -> str:
 
 
 def load_cohort(db_path: Path, limit: int | None, seed: int) -> list[tuple[str, str]]:
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative "
-        "WHERE length(mechanistic_narrative) > 100"
-    ).fetchall()
-    con.close()
-    cohort = [(g, n) for (g, n) in rows if not _REFUSAL.match(n)]
-    if limit and limit < len(cohort):
-        random.seed(seed)
-        cohort = random.sample(cohort, limit)
-    return cohort
+    return sample_cohort(read_narratives(db_path), limit, seed)
 
 
 def _iter_judgeable(

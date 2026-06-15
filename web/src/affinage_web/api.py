@@ -390,9 +390,9 @@ def api_cluster(cid: int) -> JSONResponse:
         truncated = True
         # Always include the central node, then top by degree.
         ranked = sorted(members, key=lambda m: (-degree.get(m, 0), m))
-        keep_list = [cluster["central"]] + [
-            m for m in ranked if m != cluster["central"]
-        ][: _CLUSTER_GRAPH_NODE_CAP - 1]
+        keep_list = [cluster["central"]] + [m for m in ranked if m != cluster["central"]][
+            : _CLUSTER_GRAPH_NODE_CAP - 1
+        ]
         keep_set = set(keep_list)
     else:
         keep_set = member_set
@@ -415,11 +415,7 @@ def api_cluster(cid: int) -> JSONResponse:
         }
         for m in sorted(keep_set)
     ]
-    edges = [
-        {"source": s, "target": t}
-        for (s, t) in raw_edges
-        if s in keep_set and t in keep_set
-    ]
+    edges = [{"source": s, "target": t} for (s, t) in raw_edges if s in keep_set and t in keep_set]
     return JSONResponse(
         {
             "id": cluster["id"],
@@ -468,13 +464,29 @@ def stats_page(request: Request) -> Any:
     flag_total = audit_flags.total_flagged()
     flag_by_tier_raw = audit_flags.by_tier()
     audit_flag_rows = [
-        {"label": "Tier 1 — wrong gene", "count": flag_by_tier_raw.get("1_REWRITE", 0), "cls": "tier-1"},
-        {"label": "Tier 2 — rerun needed", "count": flag_by_tier_raw.get("2_RERUN", 0), "cls": "tier-2"},
-        {"label": "Tier 3 — alt product", "count": flag_by_tier_raw.get("3_ALT_PRODUCT", 0), "cls": "tier-3"},
+        {
+            "label": "Tier 1 — wrong gene",
+            "count": flag_by_tier_raw.get("1_REWRITE", 0),
+            "cls": "tier-1",
+        },
+        {
+            "label": "Tier 2 — rerun needed",
+            "count": flag_by_tier_raw.get("2_RERUN", 0),
+            "cls": "tier-2",
+        },
+        {
+            "label": "Tier 3 — alt product",
+            "count": flag_by_tier_raw.get("3_ALT_PRODUCT", 0),
+            "cls": "tier-3",
+        },
     ]
     if flag_by_tier_raw.get("5_MIXED"):
         audit_flag_rows.append(
-            {"label": "Tier 5 — cross-species focus", "count": flag_by_tier_raw["5_MIXED"], "cls": "tier-5"}
+            {
+                "label": "Tier 5 — cross-species focus",
+                "count": flag_by_tier_raw["5_MIXED"],
+                "cls": "tier-5",
+            }
         )
 
     # Confidence distribution
@@ -581,7 +593,9 @@ def gene_page(request: Request, symbol: str) -> Any:
         _, k = db.resolve_symbol(req_from)
         alias_note = {
             "from": req_from,
-            "kind": {"prev_symbol": "previous symbol", "alias_symbol": "alias"}.get(k or "", "alias"),
+            "kind": {"prev_symbol": "previous symbol", "alias_symbol": "alias"}.get(
+                k or "", "alias"
+            ),
         }
 
     mechanistic_narrative = ""
@@ -605,8 +619,7 @@ def gene_page(request: Request, symbol: str) -> Any:
     # summary entries Opus emits). Gaps stay inline within their year-step.
     mech_history = [s for s in (teleology or []) if s.get("year")]
     forward_questions = [
-        s for s in (teleology or [])
-        if not s.get("year") and (s.get("claim") or s.get("gaps"))
+        s for s in (teleology or []) if not s.get("year") and (s.get("claim") or s.get("gaps"))
     ]
 
     # Counts strip: N corpus papers, M distinct PMIDs cited as evidence, K findings.
@@ -624,7 +637,9 @@ def gene_page(request: Request, symbol: str) -> Any:
             "stats": db.get_site_stats(),
             "gene": record["gene"],
             "alias_note": alias_note,
-            "narrative_html": _linkify_pmids(mechanistic_narrative) if mechanistic_narrative else "",
+            "narrative_html": _linkify_pmids(mechanistic_narrative)
+            if mechanistic_narrative
+            else "",
             "mech_history": mech_history,
             "forward_questions": forward_questions,
             "discoveries": discoveries,

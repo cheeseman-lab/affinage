@@ -1,4 +1,3 @@
-
 import pytest
 
 from affinage.db import get_all_records, get_record, init_db, upsert_record

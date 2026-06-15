@@ -790,8 +790,12 @@ def test_r10_stop_reason_refusal_wins_over_output_tokens():
     from affinage.audit_rules import r10_generation_failure
 
     flag = r10_generation_failure(
-        "GENE", "end_turn", "refusal", narrative_text="Parse failed — see logs",
-        n_discoveries=5, stage2_output_tokens=1293,
+        "GENE",
+        "end_turn",
+        "refusal",
+        narrative_text="Parse failed — see logs",
+        n_discoveries=5,
+        stage2_output_tokens=1293,
     )
     assert flag is not None and flag.subtype == "model_safety_refusal"
 

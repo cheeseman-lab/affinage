@@ -41,7 +41,9 @@ _REQUIRED = ("S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
 def main() -> None:
     ap = argparse.ArgumentParser(description="Upload results/affinage.db to the Railway S3 bucket.")
     ap.add_argument("--db", type=Path, default=DEFAULT_DB, help="Local SQLite file to upload")
-    ap.add_argument("--key", default=DEFAULT_KEY, help="Destination object key (default: affinage.db)")
+    ap.add_argument(
+        "--key", default=DEFAULT_KEY, help="Destination object key (default: affinage.db)"
+    )
     ap.add_argument("--dry-run", action="store_true", help="Show what would happen, do not upload")
     args = ap.parse_args()
 
@@ -49,7 +51,9 @@ def main() -> None:
         sys.exit(f"DB not found or empty: {args.db}")
 
     size = args.db.stat().st_size
-    print(f"Uploading {args.db} ({size / 1e9:.2f} GB) -> s3://{os.environ.get('S3_BUCKET', '<unset>')}/{args.key}")
+    print(
+        f"Uploading {args.db} ({size / 1e9:.2f} GB) -> s3://{os.environ.get('S3_BUCKET', '<unset>')}/{args.key}"
+    )
     if args.dry_run:
         print("(dry run — not uploading)")
         return

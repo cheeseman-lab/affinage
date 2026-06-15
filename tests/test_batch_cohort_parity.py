@@ -39,10 +39,14 @@ def _mock_anthropic(monkeypatch):
 
 def _write_prep(tmp_path, gene, corpus, aliases):
     p = tmp_path / f"{gene}.json"
-    p.write_text(json.dumps({
-        "corpus": corpus,
-        "prefetch_data": {"hgnc": {"alias_symbol": aliases, "prev_symbol": []}},
-    }))
+    p.write_text(
+        json.dumps(
+            {
+                "corpus": corpus,
+                "prefetch_data": {"hgnc": {"alias_symbol": aliases, "prev_symbol": []}},
+            }
+        )
+    )
     return p
 
 
@@ -62,6 +66,7 @@ def test_stage1_batch_prompt_equals_shared_builder_with_filtered_aliases(tmp_pat
 
 def test_stage1_batch_uses_same_system_prompt_as_sync():
     import affinage.annotate as ann
+
     assert batch.STAGE1_PROMPT is ann.SYSTEM_PROMPT
 
 
@@ -84,6 +89,7 @@ def test_stage2_batch_prompt_equals_shared_builder(tmp_path, monkeypatch):
 
 def test_stage2_batch_uses_same_system_prompt_as_sync():
     import affinage.synthesize as syn
+
     assert batch.STAGE2_PROMPT is syn.SYSTEM_PROMPT
 
 
@@ -94,18 +100,28 @@ def test_zero_discovery_retry_resamples_same_corpus(tmp_path, monkeypatch):
 
     def _fake_mine(gene, corpus, **kw):
         cap["corpus"] = corpus
-        return Timeline(discoveries=[], current_model="m"), {
-            "sonnet_input_tokens": 1, "sonnet_output_tokens": 1, "sonnet_usd": 0.0,
-        }, "raw"
+        return (
+            Timeline(discoveries=[], current_model="m"),
+            {
+                "sonnet_input_tokens": 1,
+                "sonnet_output_tokens": 1,
+                "sonnet_usd": 0.0,
+            },
+            "raw",
+        )
 
     monkeypatch.setattr(batch, "mine_timeline", _fake_mine)
     monkeypatch.setattr(batch, "_alias_owners_cached", lambda: {})
     corpus = "PAPER A about the gene\nPAPER B about the gene"
     path = tmp_path / "G.json"
-    path.write_text(json.dumps({"corpus": corpus, "n_papers": 10,
-                                "prefetch_data": {"hgnc": {}}}))
-    stage1 = {"G": (Timeline(discoveries=[], current_model="m"), "raw",
-                    {"input_tokens": 1, "output_tokens": 1, "usd": 0.0})}
+    path.write_text(json.dumps({"corpus": corpus, "n_papers": 10, "prefetch_data": {"hgnc": {}}}))
+    stage1 = {
+        "G": (
+            Timeline(discoveries=[], current_model="m"),
+            "raw",
+            {"input_tokens": 1, "output_tokens": 1, "usd": 0.0},
+        )
+    }
     batch.retry_zero_discoveries(stage1, {"G": path})
     assert cap["corpus"] == corpus  # verbatim — no "NOTE:" relaxation appended
     assert "NOTE:" not in cap["corpus"]
@@ -117,29 +133,108 @@ def test_retry_triggers_on_nonempty_corpus_not_paper_count(tmp_path, monkeypatch
     seen = []
     monkeypatch.setattr(batch, "_alias_owners_cached", lambda: {})
     monkeypatch.setattr(
-        batch, "mine_timeline",
-        lambda gene, corpus, **kw: (seen.append(gene),
-                                    (Timeline(discoveries=[], current_model="m"),
-                                     {"sonnet_input_tokens": 0, "sonnet_output_tokens": 0,
-                                      "sonnet_usd": 0.0}, "raw"))[1],
+        batch,
+        "mine_timeline",
+        lambda gene, corpus, **kw: (
+            seen.append(gene),
+            (
+                Timeline(discoveries=[], current_model="m"),
+                {"sonnet_input_tokens": 0, "sonnet_output_tokens": 0, "sonnet_usd": 0.0},
+                "raw",
+            ),
+        )[1],
     )
-    sparse = tmp_path / "SPARSE.json"   # only 2 papers, but non-empty corpus -> retried
-    sparse.write_text(json.dumps({"corpus": "one paper", "n_papers": 2,
-                                  "prefetch_data": {"hgnc": {}}}))
-    empty = tmp_path / "EMPTY.json"     # blank corpus -> never retried
-    empty.write_text(json.dumps({"corpus": "   ", "n_papers": 0,
-                                 "prefetch_data": {"hgnc": {}}}))
-    z = (Timeline(discoveries=[], current_model="m"), "raw",
-         {"input_tokens": 0, "output_tokens": 0, "usd": 0.0})
-    batch.retry_zero_discoveries({"SPARSE": z, "EMPTY": z},
-                                 {"SPARSE": sparse, "EMPTY": empty})
+    sparse = tmp_path / "SPARSE.json"  # only 2 papers, but non-empty corpus -> retried
+    sparse.write_text(
+        json.dumps({"corpus": "one paper", "n_papers": 2, "prefetch_data": {"hgnc": {}}})
+    )
+    empty = tmp_path / "EMPTY.json"  # blank corpus -> never retried
+    empty.write_text(json.dumps({"corpus": "   ", "n_papers": 0, "prefetch_data": {"hgnc": {}}}))
+    z = (
+        Timeline(discoveries=[], current_model="m"),
+        "raw",
+        {"input_tokens": 0, "output_tokens": 0, "usd": 0.0},
+    )
+    batch.retry_zero_discoveries({"SPARSE": z, "EMPTY": z}, {"SPARSE": sparse, "EMPTY": empty})
     assert "SPARSE" in seen and "EMPTY" not in seen
 
 
 def test_prompt_aliases_matches_unambiguous_aliases(monkeypatch):
     monkeypatch.setattr(batch, "_alias_owners_cached", lambda: _OWNERS)
     from affinage.alias_filter import unambiguous_aliases
+
     hgnc = {"alias_symbol": ["MCT4", "MCT5"], "prev_symbol": []}
     got = batch._prompt_aliases("SLC16A4", hgnc)
     assert got == unambiguous_aliases("SLC16A4", ["MCT4", "MCT5"], _OWNERS)
     assert got == ["MCT5"]
+
+
+def test_is_generic_name():
+    # No / symbol-only / placeholder names carry no retrieval signal.
+    assert batch._is_generic_name("FOO", None)
+    assert batch._is_generic_name("FOO", "FOO")
+    assert batch._is_generic_name("FOO", "Protein FOO")
+    assert batch._is_generic_name("FOO", "Uncharacterized protein C1orf1")
+    # A distinctive protein name is usable.
+    assert not batch._is_generic_name("CAT", "Catalase")
+
+
+def test_name_reretrieval_recovers_empty_corpus_gene(tmp_path, monkeypatch):
+    """A gene the symbol search left at 0 discoveries (empty corpus) but with a
+    distinctive UniProt name is rescued by a fresh name-based retrieval, and its
+    prep provenance is rewritten to the name corpus."""
+    monkeypatch.setattr(batch, "_alias_owners_cached", lambda: {})
+    # Symbol corpus was empty -> Step 1 skips; name retrieval returns real papers.
+    monkeypatch.setattr(batch, "search_pubmed", lambda *a, **k: ["111", "222"])
+    monkeypatch.setattr(
+        batch,
+        "fetch_abstracts",
+        lambda pmids: [{"pmid": p, "title": f"paper {p}", "date": "2020-01-01"} for p in pmids],
+    )
+    monkeypatch.setattr(batch, "rank_papers", lambda papers, gene: papers)
+    monkeypatch.setattr(batch, "format_corpus", lambda papers, gene: "ON-TARGET name corpus")
+
+    seen = {}
+
+    def _fake_mine(gene, corpus, **kw):
+        seen["corpus"] = corpus
+        seen["aliases"] = kw.get("aliases")
+        return (
+            Timeline(
+                discoveries=[Discovery(year=2020, finding="x", confidence="High", pmids=["111"])],
+                current_model="m",
+            ),
+            {"sonnet_input_tokens": 5, "sonnet_output_tokens": 5, "sonnet_usd": 0.01},
+            "raw-name",
+        )
+
+    monkeypatch.setattr(batch, "mine_timeline", _fake_mine)
+
+    path = tmp_path / "CAT.json"
+    path.write_text(
+        json.dumps(
+            {
+                "corpus": "",  # symbol search found nothing
+                "corpus_meta": [],
+                "prefetch_data": {"hgnc": {}, "uniprot": {"full_name": "Catalase"}},
+            }
+        )
+    )
+    stage1 = {
+        "CAT": (
+            Timeline(discoveries=[], current_model="m"),
+            "raw",
+            {"input_tokens": 1, "output_tokens": 1, "usd": 0.0},
+        )
+    }
+    batch.retry_zero_discoveries(stage1, {"CAT": path})
+
+    # Rescued: timeline replaced, name injected into aliases, usage flagged.
+    tl, raw, usage = stage1["CAT"]
+    assert len(tl.discoveries) == 1 and raw == "raw-name"
+    assert usage["name_recovered"] is True
+    assert "Catalase" in (seen["aliases"] or [])
+    # Prep provenance rewritten to the name corpus.
+    prep = json.loads(path.read_text())
+    assert prep["corpus"] == "ON-TARGET name corpus"
+    assert prep["n_papers"] == 2 and prep["name_recovery"]["query"] == "Catalase"

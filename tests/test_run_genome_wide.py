@@ -19,7 +19,9 @@ def _run(args, tmp_path):
     genes.write_text("ATR\nBRCA1\nTP53\n")
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--file", str(genes), *args],
-        capture_output=True, text=True, cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        cwd=str(REPO),
     )
 
 

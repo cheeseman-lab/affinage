@@ -64,7 +64,8 @@ def test_sync_resamples_on_parse_failure(monkeypatch):
 def test_sync_falls_back_after_three_parse_failures(monkeypatch):
     monkeypatch.setattr(syn.time, "sleep", lambda *_: None)
     monkeypatch.setattr(
-        syn.anthropic, "Anthropic",
+        syn.anthropic,
+        "Anthropic",
         lambda *a, **k: _client_returning([_TWO_OBJECTS, _TWO_OBJECTS, _TWO_OBJECTS]),
     )
     narrative, _, _ = syn.synthesize_narrative("ZBTB45", _TL, api_key="x")
@@ -84,6 +85,7 @@ def test_batch_resynthesizes_parse_failure(monkeypatch):
 
     # the sync re-synthesis returns a clean narrative
     from affinage.schemas import Narrative
+
     good = Narrative(mechanistic_narrative="ZBTB45 regulates glial fate.", teleology=[])
     called = {}
 
@@ -111,8 +113,11 @@ def test_batch_no_resynth_when_parse_ok(monkeypatch):
     client.messages.batches.results.return_value = [item]
     monkeypatch.setattr(batch.anthropic, "Anthropic", lambda *a, **k: client)
     # synthesize_narrative must NOT be called when the batch result parses fine
-    monkeypatch.setattr(batch, "synthesize_narrative",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not resynth")))
+    monkeypatch.setattr(
+        batch,
+        "synthesize_narrative",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not resynth")),
+    )
     results = batch.collect_stage2_results(
         "b1", api_key="x", stage1_results={"BRCA1": (_TL, "raw", {})}
     )
