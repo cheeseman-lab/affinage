@@ -93,7 +93,8 @@ def download_file(url, path):
                 if total and downloaded % (50 * 1024 * 1024) < 128 * 1024:
                     pct = 100 * downloaded / total
                     print(
-                        f"    {downloaded / (1024**2):.0f} / {total / (1024**2):.0f} MB ({pct:.0f}%)"
+                        f"    {downloaded / (1024**2):.0f} / "
+                        f"{total / (1024**2):.0f} MB ({pct:.0f}%)"
                     )
     print(f"    Done ({os.path.getsize(path) / (1024**2):.1f} MB)")
     return path

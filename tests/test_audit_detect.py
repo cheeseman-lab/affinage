@@ -257,7 +257,10 @@ def test_detect_flags_fires_r7_for_confabulated_pmid(tmp_path):
     import json
 
     # corpus for CONFABGENE has PMID:11111 only — 99999999 is never shown
-    corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Some text.\n\n"
+    corpus_text = (
+        "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n"
+        "    Abstract: Some text.\n\n"
+    )
     (prep_dir / "CONFABGENE.json").write_text(json.dumps({"corpus": corpus_text}))
 
     rows = audit_detect.detect_flags(db, prep_dir=prep_dir)
@@ -277,7 +280,10 @@ def test_detect_flags_r7_silent_when_all_pmids_in_corpus(tmp_path):
     prep_dir.mkdir()
     import json
 
-    corpus_text = "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n    Abstract: Substrate X binding.\n\n"
+    corpus_text = (
+        "[1] A paper (2020)\n    Authors: A\n    Source: J | PMID:11111\n"
+        "    Abstract: Substrate X binding.\n\n"
+    )
     (prep_dir / "CLEANGENE.json").write_text(json.dumps({"corpus": corpus_text}))
 
     rows = audit_detect.detect_flags(db, prep_dir=prep_dir)

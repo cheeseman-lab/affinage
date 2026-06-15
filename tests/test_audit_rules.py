@@ -679,8 +679,10 @@ def test_r8_exempts_uncited_opener_when_corroborated_by_cited_body():
     narrative = (
         "ZNF593OS is a cardioprotective long non-coding RNA that limits cardiac injury "
         "through two distinct effector arms. "
-        "In diabetic cardiomyopathy it binds IRF3 and suppresses its phosphorylation [PMID:37215148]. "
-        "Independently it upregulates mitofusin 2 to improve mitochondrial function [PMID:37000000]. "
+        "In diabetic cardiomyopathy it binds IRF3 and suppresses its "
+        "phosphorylation [PMID:37215148]. "
+        "Independently it upregulates mitofusin 2 to improve mitochondrial "
+        "function [PMID:37000000]. "
         "Beyond these two arms, no further mechanistic detail has been characterized in the "
         "available corpus."
     )

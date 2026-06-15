@@ -18,7 +18,7 @@ if _env_file.exists():
 
     load_dotenv(_env_file)
 
-import logging
+import logging  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -28,7 +28,7 @@ logging.basicConfig(
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from scripts.run import annotate
+from scripts.run import annotate  # noqa: E402
 
 
 def main():

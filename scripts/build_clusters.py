@@ -344,7 +344,7 @@ def main() -> int:
                 parent_of[leaf_id] = top_id
                 leaves.append(leaf)
                 leaf_id += 1
-    sizes = [len(l) for l in leaves]
+    sizes = [len(leaf) for leaf in leaves]
     sizes_sorted = sorted(sizes)
     median = sizes_sorted[len(sizes_sorted) // 2] if sizes_sorted else 0
     print(f"      {len(leaves)} leaf clusters of size ≥ 3 in {time.time() - t0:.1f}s")
@@ -373,7 +373,8 @@ def main() -> int:
             c["in_map"] = False
     print(f"      {len(meta_edges):,} pruned meta-edges (from {len(raw_meta):,} raw)")
     print(
-        f"      meta-graph: {n_in_map} clusters in map · {len(clusters) - n_in_map} isolated (directory only)"
+        f"      meta-graph: {n_in_map} clusters in map · "
+        f"{len(clusters) - n_in_map} isolated (directory only)"
     )
 
     payload = {

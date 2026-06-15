@@ -72,7 +72,9 @@ class GeneRecord(BaseModel):
     gene: str
     timeline: Timeline  # from Stage 1 — LLM-extracted discoveries
     narrative: Optional[Narrative] = None  # from Stage 2 — LLM synthesis
-    prefetch_data: dict = {}  # Viewer bundle — UniProt, DepMap, OpenCell, HPA, OMIM, HGNC, AlphaFold, mouse models, sequence. NEVER seen by LLM stages.
+    # Viewer bundle — UniProt, DepMap, OpenCell, HPA, OMIM, HGNC, AlphaFold,
+    # mouse models, sequence. NEVER seen by LLM stages.
+    prefetch_data: dict = {}
     corpus_meta: list[dict] = []  # paper metadata with citation counts (for viewer)
     cost: dict = {}
     run_date: str = ""

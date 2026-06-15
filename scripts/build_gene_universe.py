@@ -21,7 +21,7 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 
-from affinage.genes import GENES_CACHE_PATH, get_protein_coding_genes
+from affinage.genes import GENES_CACHE_PATH, get_protein_coding_genes  # noqa: E402
 
 
 def main() -> None:

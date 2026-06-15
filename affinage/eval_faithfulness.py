@@ -42,7 +42,8 @@ FAITHFUL = SUPPORTED
 UNCITED = "uncited"  # claim carries no PMID (e.g. the opening synthesis sentence)
 CONFABULATED = "confabulated"  # claim cites only PMIDs NEVER shown to the model -> memorization
 ABSTRACT_MISSING = "abstract_missing"  # cited PMID was shown but had no parseable abstract (benign)
-GAP_STATEMENT = "gap_statement"  # claim asserts what the literature has NOT shown — not verifiable against an abstract
+# claim asserts what the literature has NOT shown — not verifiable against an abstract
+GAP_STATEMENT = "gap_statement"
 
 
 @dataclass
@@ -64,7 +65,8 @@ _GAP_RE = re.compile(
     r"|(?:is|are)\s+(?:largely\s+|poorly\s+|currently\s+|as\s+yet\s+)?(?:unknown|unclear|uncharacteri[sz]ed|undefined|undetermined)"
     r"|no\s+(?:known\s+|identified\s+|established\s+|reported\s+|specific\s+|direct\s+)?(?:substrate|binding\s+partner|interactor|structure|structural\s+\w+|mechanism|enzymatic\s+\w+|catalytic\s+\w+|downstream|cellular\s+function|molecular\s+function|ligand)s?\s+(?:has|have|is|are|been|identified|established|characteri[sz]ed|reported|known)"
     # general "no <comma-separated nouns> ... has/have been <established/identified/...>"
-    # (catches enumerated gap statements: "no activity, localization, or pathway ... has been established")
+    # (catches enumerated gap statements:
+    # "no activity, localization, or pathway ... has been established")
     r"|no\s+[\w\s,/()-]{3,90}?\s+(?:has|have)\s+been\s+(?:established|identified|characteri[sz]ed|reported|determined|described|defined|elucidated|documented)"
     r"|uncharacteri[sz]ed\s+in\s+the\s+(?:available\s+)?(?:corpus|literature)"
     r"|(?:its|the)\s+(?:molecular|cellular|biochemical|precise|exact|specific)?\s*function\s+(?:remains?|is)\s+(?:largely\s+)?(?:unknown|unclear|uncharacteri[sz]ed|undefined)",

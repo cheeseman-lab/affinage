@@ -17,10 +17,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 from pathlib import Path
 
-# Anthropic batch custom_id pattern. Gene symbols that violate it (e.g. cluster
-# sentinels like PCDHA@) are skipped with a warning at submit time.
-_CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
-
 import anthropic
 from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
 from anthropic.types.messages.batch_create_params import Request
@@ -42,6 +38,10 @@ from .synthesize import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Anthropic batch custom_id pattern. Gene symbols that violate it (e.g. cluster
+# sentinels like PCDHA@) are skipped with a warning at submit time.
+_CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 PREP_DIR = Path("results/.prep")
 
@@ -303,7 +303,8 @@ def submit_stage2_batch(
 
     if skipped_no_evidence:
         logger.info(
-            f"Stage 2 skipped {len(skipped_no_evidence)} genes with 0 discoveries: {skipped_no_evidence}"
+            f"Stage 2 skipped {len(skipped_no_evidence)} genes with 0 discoveries: "
+            f"{skipped_no_evidence}"
         )
 
     logger.info(f"Submitting Stage 2 batch: {len(requests_list)} genes, model={model}")
@@ -535,7 +536,8 @@ def retry_zero_discoveries(
             )
             if len(timeline.discoveries) == 0:
                 logger.info(
-                    f"  {gene}: still 0 discoveries after name re-retrieval ({len(corpus_meta)} papers)"
+                    f"  {gene}: still 0 discoveries after name re-retrieval "
+                    f"({len(corpus_meta)} papers)"
                 )
                 continue
             logger.info(

@@ -15,6 +15,8 @@ from pathlib import Path
 
 import requests
 
+from ._ncbi import throttle as _ncbi_sleep  # shared global throttle
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -308,7 +310,8 @@ def _load_opencell() -> None:
                 cid_map.setdefault(target, f"CID{int(cid_int):06d}")
         _cache.oc_cid = cid_map
         logger.info(
-            f"  Loaded OpenCell: {profiled} proteins with localization, {len(ppi)} with PPI data, {len(cid_map)} with CIDs"
+            f"  Loaded OpenCell: {profiled} proteins with localization, "
+            f"{len(ppi)} with PPI data, {len(cid_map)} with CIDs"
         )
     except Exception as e:
         logger.warning(f"OpenCell /api/lines fetch failed: {e} — /target/ URLs unavailable")
@@ -392,9 +395,6 @@ def _load_hpa() -> None:
         f"  Loaded HPA: {len(hpa)} genes ({n_tissue} with tissue specificity, "
         f"{sum(1 for v in hpa.values() if v['locations'])} with subcellular)"
     )
-
-
-from ._ncbi import throttle as _ncbi_sleep  # shared global throttle
 
 
 def _fetch_omim_for_gene(gene: str) -> list[tuple[str, str]]:
@@ -789,7 +789,8 @@ def _fetch_alphafold(accession: str) -> dict:
         ted_data = resp.json().get("data", []) or []
         for dom in ted_data:
             chopping = dom.get("chopping") or ""
-            # Parse first segment of chopping ("143-367" or "709-730_770-879_..." ) for a start/end hint
+            # Parse first segment of chopping ("143-367" or "709-730_770-879_...")
+            # for a start/end hint
             start, end = None, None
             if chopping:
                 first_seg = chopping.split("_")[0]

@@ -31,7 +31,7 @@ logging.basicConfig(
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from affinage.batch import (
+from affinage.batch import (  # noqa: E402
     assemble_records,
     collect_stage1_results,
     collect_stage2_results,
@@ -41,7 +41,7 @@ from affinage.batch import (
     submit_stage1_batch,
     submit_stage2_batch,
 )
-from affinage.diff import RunDecision, compute_diff, copy_forward
+from affinage.diff import RunDecision, compute_diff, copy_forward  # noqa: E402
 
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
@@ -135,7 +135,8 @@ def main():
 
     mode = "incremental" if args.incremental else "full"
     print(
-        f"\nBatch annotating {len(genes)} genes [{mode}]: {', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}"
+        f"\nBatch annotating {len(genes)} genes [{mode}]: "
+        f"{', '.join(genes[:10])}{'...' if len(genes) > 10 else ''}"
     )
 
     # Phase 1: Prefetch (all genes — needed to compute diff even for skipped genes)

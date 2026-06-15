@@ -24,6 +24,7 @@ import statistics
 from pathlib import Path
 
 from affinage.audit_detect import detect_flags
+
 from affinage.narrative_status import (
     API_REFUSAL,
     PARSE_FAIL,
