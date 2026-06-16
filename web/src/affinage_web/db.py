@@ -182,18 +182,26 @@ def get_site_stats() -> dict[str, Any]:
                 0
             ]
             last_run_iso = cur.execute("SELECT MAX(run_date) FROM genes").fetchone()[0] or ""
+            # Total LLM spend summed from each record's stored cost_json — dynamic
+            # so the figure tracks the DB and never goes stale against a re-run.
+            cost_total = 0.0
+            for (cj,) in cur.execute(
+                "SELECT cost_json FROM genes WHERE cost_json IS NOT NULL AND cost_json != ''"
+            ):
+                try:
+                    cost_total += float(json.loads(cj).get("total_usd") or 0)
+                except (ValueError, TypeError):
+                    pass
         # Format YYYY-MM-DD... → MM/YYYY for the public-facing run-date label.
         last_run_short = ""
         if len(last_run_iso) >= 7 and last_run_iso[4] == "-":
             last_run_short = f"{last_run_iso[5:7]}/{last_run_iso[:4]}"
 
-        cost_v1 = 3886.71
-        cost_total = cost_v1
         _stats_cache = {
             "genes": n_genes,
             "discoveries": n_disc,
             "papers": n_papers,
-            "cost_v1": cost_v1,
+            "cost_v1": cost_total,
             "cost_total": cost_total,
             "last_run_iso": last_run_iso,
             "last_run_short": last_run_short,
@@ -296,6 +304,41 @@ def get_audit_flag(gene: str) -> Optional[dict[str, Any]]:
         except sqlite3.OperationalError:
             return None
     return dict(row) if row else None
+
+
+def get_gene_eval(gene: str) -> Optional[dict[str, Any]]:
+    """Per-gene cross-family (Prometheus-8x7b) evaluation, or None.
+
+    Two independent judgements when available (gene_pairwise / gene_faithfulness,
+    written by scripts/load_eval_into_db.py):
+      - pairwise: blind, position-swapped head-to-head quality vs UniProt
+        (verdict win/tie/loss, win = Affinage preferred);
+      - faithfulness: per-claim corpus-grounding tally (n_supported / n_total).
+    Returns None when neither table has a row for the gene (e.g. UniProt carries
+    no substantive function, so no head-to-head, and the gene has no narrative).
+    """
+    gene = _canon(gene)
+    out: dict[str, Any] = {}
+    with cursor() as cur:
+        try:
+            row = cur.execute(
+                "SELECT verdict FROM gene_pairwise WHERE gene = ?", (gene,)
+            ).fetchone()
+            if row:
+                out["pairwise"] = row["verdict"]
+        except sqlite3.OperationalError:
+            pass
+        try:
+            row = cur.execute(
+                "SELECT n_supported, n_total FROM gene_faithfulness WHERE gene = ?", (gene,)
+            ).fetchone()
+            if row and row["n_total"]:
+                out["faith_supported"] = row["n_supported"]
+                out["faith_total"] = row["n_total"]
+                out["faith_pct"] = 100.0 * row["n_supported"] / row["n_total"]
+        except sqlite3.OperationalError:
+            pass
+    return out or None
 
 
 # ---------------------------------------------------------------------------

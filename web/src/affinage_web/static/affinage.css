@@ -739,6 +739,15 @@ code {
   color: var(--ink);
   margin-right: 0.2rem;
 }
+.count-cell-label {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-4, var(--ink-3));
+  cursor: default;
+  align-self: center;
+}
 
 /* Two-col layout */
 .gene-grid {

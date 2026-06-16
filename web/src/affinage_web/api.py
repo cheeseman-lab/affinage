@@ -607,6 +607,7 @@ def gene_page(request: Request, symbol: str) -> Any:
     omim_entries = db.get_omim_entries(symbol)
     prefetch = record.get("prefetch_data") or {}
     audit_flag = _enrich_audit_flag(audit_flags.get_flag(record["gene"]))
+    gene_eval = db.get_gene_eval(record["gene"])
 
     # Per spec §4.2: Mechanistic history shows ONLY year-backed teleology;
     # Open Questions shows ONLY no-year teleology entries (the forward-looking
@@ -646,6 +647,7 @@ def gene_page(request: Request, symbol: str) -> Any:
             "alphafold": prefetch.get("alphafold") or {},
             "omim_entries": omim_entries,
             "audit_flag": audit_flag,
+            "gene_eval": gene_eval,
             "run_date": record.get("run_date", ""),
             "n_corpus": n_corpus,
             "n_cited_pmids": len(cited_pmids),
@@ -665,6 +667,7 @@ def api_gene(symbol: str) -> JSONResponse:
     record = db.get_full_record(canonical)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
+    record["evaluation"] = db.get_gene_eval(canonical)
     if alias_kind is not None and canonical != symbol.upper():
         record["resolved_from"] = symbol.upper()
     return JSONResponse(record)

@@ -65,6 +65,25 @@
   </div>
   {% endif %}
 
+  {% if gene_eval %}
+  <div class="counts-strip" aria-label="Cross-family LLM-judge evaluation (Prometheus-8x7b)">
+    <span class="count-cell count-cell-label">Cross-family judge</span>
+    {% if gene_eval.pairwise %}
+    <span class="count-cell" title="Blind, position-swapped head-to-head quality against the UniProt function description, scored by a cross-family LLM judge (Prometheus-8x7b)">
+      vs UniProt:
+      {% if gene_eval.pairwise == 'win' %}<strong>Affinage preferred</strong>
+      {% elif gene_eval.pairwise == 'tie' %}<strong>tie</strong>
+      {% else %}<strong>UniProt preferred</strong>{% endif %}
+    </span>
+    {% endif %}
+    {% if gene_eval.faith_total %}
+    <span class="count-cell" title="Per-claim corpus-faithfulness: claims scored 'supported' against the retrieved corpus by the cross-family judge (Prometheus-8x7b)">
+      faithfulness: <strong>{{ gene_eval.faith_supported }}/{{ gene_eval.faith_total }}</strong> claims corpus-supported ({{ "%.0f"|format(gene_eval.faith_pct) }}%)
+    </span>
+    {% endif %}
+  </div>
+  {% endif %}
+
   <div class="gene-grid">
 
     <!-- MAIN COLUMN -->

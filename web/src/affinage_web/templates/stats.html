@@ -178,7 +178,7 @@
       <div class="ledger-row">
         <span class="ledger-label">Full-genome annotation</span>
         <span class="ledger-num">${{ "{:,.2f}".format(stats.cost_v1) }}</span>
-        <span class="ledger-detail">19,291 genes · ~$0.20/gene</span>
+        <span class="ledger-detail">{{ "{:,}".format(stats.genes) }} genes · ${{ "%.3f"|format(stats.cost_total / stats.genes) }}/gene</span>
       </div>
       <div class="ledger-row ledger-row-total">
         <span class="ledger-label">Total LLM spend</span>
