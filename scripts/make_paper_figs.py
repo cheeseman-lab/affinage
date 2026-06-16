@@ -5,7 +5,7 @@ Main figures:
   fig2_evaluation  100-gene evaluation / audit megapanel (render_cohort)
   fig3_pairwise    pairwise vs UniProt + combined coverage cross-tab
 Supplementary (appendix, opt-in):
-  figS1_length, figS2_recency, figS3_activities
+  figS1_recency, figS2_length, figS3_activities
 
 Data-driven figures read CSVs in `paper/.figdata/` produced by
 `scripts/export_fig_data.py`. Decoupling extraction from rendering means
@@ -125,11 +125,14 @@ def load_top_activities(path: Path, top_n: int = 12) -> list[tuple[str, int]]:
 def render_length(lengths_csv: Path, out: Path) -> None:
     rows = load_lengths(lengths_csv)
 
-    has_nar = np.array([has_narrative(r) for r in rows])
+    # Use the same "usable narrative" definition as Fig 3 and the body text
+    # (excludes refusal/parse placeholders) so the no-narrative count agrees
+    # genome-wide rather than differing by the handful of refusal-text genes.
+    has_nar = np.array([_usable_narrative(r) for r in rows])
     up = np.array([r["uniprot_len"] for r in rows])
     af = np.array([r["affinage_len"] for r in rows])
     # No flooring or value manipulation — every gene is plotted at its
-    # actual stored length. Panel A filters by has_nar (so the 1,629
+    # actual stored length. Panel A filters by has_nar (so the
     # no-usable-narrative genes don't pollute the distribution); panel B
     # shows every gene at its real position and colors the no-usable
     # population red.
@@ -158,11 +161,14 @@ def render_length(lengths_csv: Path, out: Path) -> None:
 
     # ----- Panel B: per-gene scatter with the no-narrative floor
     ax = axes[1]
-    # Map zeros to the y=1 / x=1 floor on log axes; jitter on log scale
+    # Floor EVERY no-usable-narrative gene to y=1 — not just af==0. The declines
+    # carry fixed sentinel stubs ("No mechanistic discoveries…" = 47 ch, "Parse
+    # failed — see logs" = 23 ch); plotting them at their literal length drew two
+    # spurious horizontal rows that look like real ~23/47-char narratives.
     jit_up = np.maximum(up, 1) * (1 + 0.04 * np.random.RandomState(0).randn(len(up)))
-    af_floor = np.where(af == 0, 1, af)
+    af_floor = np.where(no_nar_mask, 1, af)
     jit_af = af_floor * np.exp(
-        np.where(af == 0, 0.15, 0.04) * np.random.RandomState(1).randn(len(af))
+        np.where(no_nar_mask, 0.15, 0.04) * np.random.RandomState(1).randn(len(af))
     )
     # rasterized=True collapses the dense scatter to a single raster layer
     # without losing vector text — a big speedup at dpi=300.
@@ -191,16 +197,6 @@ def render_length(lengths_csv: Path, out: Path) -> None:
     ax.set_xlabel("UniProt function length (chars)")
     ax.set_ylabel("Affinage narrative length (chars)")
     ax.set_title("B. Coverage gap relative to UniProt", loc="left", fontweight="bold")
-
-    # Upgrade band annotation
-    ax.axhspan(500, 5e3, xmin=0, xmax=np.log10(200) / np.log10(2e4), color="#f4b942", alpha=0.20)
-    ax.text(
-        1.3,
-        1300,
-        f"{n_upgrade:,} genes ({pct_upgrade:.0f}%)\nUniProt < 200 ch &\nAffinage ≥ 500 ch",
-        fontsize=8.5,
-        bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="#a07a1f", lw=0.8),
-    )
 
     # No-usable-narrative annotation — placed above the red dot cluster
     # so it labels the population without obscuring it. Red text + red
@@ -231,9 +227,11 @@ def render_length(lengths_csv: Path, out: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-# Pairwise eligibility gate (mirrors scripts/run_pairwise_eval.py): UniProt
-# function text must be substantive (>=61 ch) and the narrative must not be a
-# refusal/parse placeholder. This is the unified "usable narrative" definition.
+# Coverage cross-tab boundary: UniProt FUNCTION text > 60 characters counts as
+# "substantive" — this EXACTLY matches the pairwise-eval eligibility gate
+# (load_uniprot_function_text(min_len=61)), so the cross-tab's comparable cell
+# lines up with the set Panel A's judge scored. The narrative must not be a
+# refusal/parse placeholder ("usable narrative").
 COVERAGE_UNIPROT_MIN = 61
 _PAIRWISE_REFUSAL = re.compile(
     r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I
@@ -244,19 +242,18 @@ def _usable_narrative(row: dict) -> bool:
     return has_narrative(row) and not _PAIRWISE_REFUSAL.match(row.get("affinage_text", "") or "")
 
 
-_GROUNDED_TIERS = {"experimental", "curator", "unattributed"}
-
-
 def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
-    """Fig 3 — Affinage vs UniProt. Top panel: Prometheus pairwise win/tie/loss over
-    the genes where UniProt carries substantive function text. Bottom panel: a
-    coverage cross-tab on the COMBINED grounded-function axis — UniProt counts as
-    having a real function only if its text is substantive (>= COVERAGE_UNIPROT_MIN
-    chars) AND not merely 'By similarity' (evidence tier experimental / curator /
-    unattributed). That combined axis fixes the length-only flaw where a long
-    homology-inferred stub counted as a function. Highlights the genes Affinage
-    grounds where UniProt is blank/by-similarity, and the residual real misses.
-    Reads results/uniprot_evidence.csv (built by fetch_uniprot_evidence.py)."""
+    """Fig 3 — Affinage vs UniProt.
+
+    A (head-to-head quality): Prometheus pairwise win/tie/loss over the genes
+    where both Affinage and UniProt carry substantive content — the set the judge
+    scored. B (2x2 coverage cross-tab): every protein-coding gene by whether
+    UniProt carries a substantive FUNCTION field (> COVERAGE_UNIPROT_MIN-1 chars)
+    and whether Affinage produced a usable narrative. The hard-miss cell (UniProt
+    function, no Affinage narrative) carries an in-cell breakdown: safety refusals
+    pulled out first, then the non-refusal misses by UniProt FUNCTION ECO tier
+    (kept distinct — homology is never merged with curator/uncited). Reads
+    results/uniprot_evidence.csv (fetch_uniprot_evidence.py)."""
     from matplotlib.colors import LinearSegmentedColormap
 
     ev = REPO / "results" / "uniprot_evidence.csv"
@@ -266,91 +263,134 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
         print(f"pairwise_coverage: missing {ev} — run fetch_uniprot_evidence.py; cells degrade.")
         tier = {}
 
-    def _grounded(r: dict) -> bool:
-        return r["uniprot_len"] >= COVERAGE_UNIPROT_MIN and tier.get(r["gene"]) in _GROUNDED_TIERS
+    def _has_function(r: dict) -> bool:
+        return r["uniprot_len"] >= COVERAGE_UNIPROT_MIN
 
-    grid = np.zeros((2, 2))
-    nocorpus = np.zeros((2, 2), dtype=int)
+    grid = np.zeros((2, 2), dtype=int)
+    hard_miss = []
     for r in rows:
-        i = 0 if _grounded(r) else 1
+        i = 0 if _has_function(r) else 1
         j = 0 if _usable_narrative(r) else 1
         grid[i, j] += 1
-        if j == 1 and r["n_discoveries"] == 0:
-            nocorpus[i, j] += 1
+        if i == 0 and j == 1:  # hard miss: UniProt function present, no narrative
+            hard_miss.append(r)
+    total = int(grid.sum())
+
+    # Decompose the hard-miss cell: pull out R10 model-safety refusals first
+    # (orthogonal to UniProt evidence), then bin the non-refusal misses by
+    # UniProt FUNCTION ECO tier, kept DISTINCT per category (homology is never
+    # collapsed with curator inference or unattributed). The five segments are
+    # mutually exclusive and sum to the cell total.
+    r10_safety = set()
+    af = REPO / "results" / "audit_flags.csv"
+    if af.exists():
+        for a in csv.DictReader(af.open()):
+            if "R10" in a.get("Rules_Fired", "") and a.get("Subtype") == "model_safety_refusal":
+                r10_safety.add(a["Gene"])
+    n_safety = sum(1 for r in hard_miss if r["gene"] in r10_safety)
+    ns = Counter(tier.get(r["gene"], "none") for r in hard_miss if r["gene"] not in r10_safety)
+    ns_exp, ns_cur = ns.get("experimental", 0), ns.get("curator", 0)
+    ns_sim, ns_unatt = ns.get("by_similarity", 0), ns.get("unattributed", 0)
 
     c = pair.get("counts", {}) or {}
     win, tie, loss = c.get("win", 0), c.get("tie", 0), c.get("loss", 0)
     n = pair.get("n", win + tie + loss)
     win_rate = 100 * win / (win + loss) if (win + loss) else 0.0
 
-    fig, (axP, axC) = plt.subplots(
-        2, 1, figsize=(5.0, 5.2), gridspec_kw={"height_ratios": [1, 3.3]}
-    )
+    fig, (axA, axB) = plt.subplots(2, 1, figsize=(5.0, 6.8), gridspec_kw={"height_ratios": [1, 4]})
 
-    # ---- Panel A: pairwise win / tie / loss ----
+    # ---- Panel A: head-to-head quality, a wide horizontal win/tie/loss bar ----
     left = 0
     for val, color in ((win, MOSS), (tie, GREY), (loss, CRIMSON)):
-        axP.barh([0], [val], left=left, color=color)
-        if val and val / max(n, 1) > 0.04:
-            axP.text(left + val / 2, 0, f"{val:,}", ha="center", va="center",
-                     color="white", fontweight="bold", fontsize=10)
+        axA.barh([0], [val], left=left, color=color, height=0.62)
         left += val
-    axP.set_xlim(0, max(n, 1))
-    axP.set_yticks([])
-    axP.set_title(
-        f"Pairwise quality vs UniProt — {win_rate:.1f}% win over decided pairs (n = {n:,})",
-        loc="left", fontweight="bold", fontsize=9,
-    )
-    axP.legend(
+    axA.text(win / 2, 0, f"{win:,} Affinage wins", ha="center", va="center",
+             color="white", fontweight="bold", fontsize=11)
+    axA.set_xlim(0, max(n, 1))
+    axA.set_ylim(-0.7, 0.45)
+    axA.set_xticks([])
+    axA.set_yticks([])
+    for s in axA.spines.values():
+        s.set_visible(False)
+    axA.set_title(f"A   Head-to-head quality: Affinage wins {win_rate:.1f}%",
+                  loc="left", fontweight="bold", fontsize=13)
+    legA = axA.legend(
         handles=[
             plt.Rectangle((0, 0), 1, 1, color=MOSS, label=f"Affinage wins ({win:,})"),
             plt.Rectangle((0, 0), 1, 1, color=GREY, label=f"tie ({tie:,})"),
             plt.Rectangle((0, 0), 1, 1, color=CRIMSON, label=f"UniProt wins ({loss})"),
         ],
-        frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.1), fontsize=7.5,
+        frameon=False, ncol=3, loc="upper left", bbox_to_anchor=(0.0, -0.04), fontsize=8,
+        handlelength=1.1, columnspacing=1.0,
     )
-    for s in axP.spines.values():
-        s.set_visible(False)
+    legA._legend_box.align = "left"
 
-    # ---- Panel B: combined coverage cross-tab ----
+    # ---- Panel B: square 2x2 coverage cross-tab (>60-char boundary) ----
     cmap = LinearSegmentedColormap.from_list("af_blue", ["#FFFFFF", BLUE])
-    norm = np.sqrt(grid)
+    norm = np.sqrt(grid.astype(float))
     vmax = norm.max() or 1.0
-    axC.imshow(norm, cmap=cmap, vmin=0, vmax=vmax, aspect="auto")
+    axB.imshow(norm, cmap=cmap, vmin=0, vmax=vmax, aspect="auto")
+    axB.set_box_aspect(1)
+    # All four cell totals centered identically.
     for i in range(2):
         for j in range(2):
             tc = "white" if norm[i, j] / vmax > 0.5 else INK
-            axC.text(j, i - 0.10, f"{int(grid[i, j]):,}", ha="center", va="center",
-                     fontsize=13.5, color=tc, fontweight="bold")
-            if j == 1 and grid[i, j]:
-                axC.text(j, i + 0.20, f"{nocorpus[i, j]:,} no corpus", ha="center",
-                         va="center", fontsize=7.2, color=tc, style="italic")
-    # pairwise-comparable cell (grounded x narrative) — violet box
-    axC.add_patch(plt.Rectangle((-0.5, -0.5), 1.0, 1.0, fill=False, edgecolor=VIOLET,
-                                linewidth=2.6, zorder=5))
-    axC.text(0, -0.82, "Prometheus pairwise", ha="center", va="center", fontsize=8.4,
-             color=VIOLET, fontweight="bold")
-    # Affinage-adds cell (absent/by-similarity x narrative) — moss box
-    axC.add_patch(plt.Rectangle((-0.5, 0.5), 1.0, 1.0, fill=False, edgecolor=MOSS,
-                                linewidth=2.6, zorder=5))
-    row_labels = ["UniProt grounded\nfunction", "UniProt absent /\nby-similarity / stub"]
+            axB.text(j, i, f"{grid[i, j]:,}", ha="center", va="center",
+                     fontsize=15, color=tc, fontweight="bold")
+
+    # hard-miss cell (0,1): in-cell breakdown bar, below the centered total.
+    hm_n = max(grid[0, 1], 1)
+    segs = [
+        (n_safety, CRIMSON, f"safety refusal ({n_safety})"),
+        (ns_exp, BLUE, f"experimental ECO, paper-cited ({ns_exp})"),
+        (ns_cur, MOSS, f"curator inference ({ns_cur})"),
+        (ns_sim, INK4, f"by similarity / homology ({ns_sim})"),
+        (ns_unatt, GREY, f"no evidence code ({ns_unatt})"),
+    ]
+    bx0, bw, by, bh = 0.56, 0.88, 0.20, 0.15
+    x = bx0
+    for val, color, _lab in segs:
+        w = bw * val / hm_n
+        axB.add_patch(plt.Rectangle((x, by), w, bh, facecolor=color, edgecolor="white",
+                                    lw=0.6, zorder=6))
+        if val / hm_n > 0.15:
+            axB.text(x + w / 2, by + bh / 2, f"{val}", ha="center", va="center",
+                     color="white", fontsize=7.0, fontweight="bold", zorder=7)
+        x += w
+
+    # Violet outline marks the head-to-head cell scored in Panel A (label in legend).
+    axB.add_patch(plt.Rectangle((-0.5, -0.5), 1.0, 1.0, fill=False, edgecolor=VIOLET,
+                                linewidth=2.4, zorder=5))
+
+    row_labels = ["UniProt function\n($>$60 chars)", "UniProt absent /\nstub ($\\leq$60 chars)"]
     col_labels = ["Affinage\nnarrative", "no usable\nnarrative"]
-    axC.set_xticks([0, 1])
-    axC.set_xticklabels(col_labels, fontsize=9)
-    axC.set_yticks([0, 1])
-    axC.set_yticklabels(row_labels, fontsize=8.6)
-    axC.set_xlim(-0.5, 1.5)
-    axC.set_ylim(1.5, -1.05)
-    axC.tick_params(length=0)
-    for s in axC.spines.values():
+    axB.set_xticks([0, 1])
+    axB.set_xticklabels(col_labels, fontsize=9)
+    axB.set_yticks([0, 1])
+    axB.set_yticklabels(row_labels, fontsize=8.6)
+    axB.set_xlim(-0.5, 1.5)
+    axB.set_ylim(1.5, -0.5)
+    axB.tick_params(length=0)
+    for s in axB.spines.values():
         s.set_visible(False)
+    axB.set_title(f"B   Genome coverage ({total:,} genes)",
+                  loc="left", fontweight="bold", fontsize=13)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=col, label=lab) for _v, col, lab in segs]
+    legB = axB.legend(
+        handles=handles, title=f"Hard-miss cell (n = {grid[0, 1]:,})",
+        frameon=False, loc="upper left", bbox_to_anchor=(0.0, -0.10), fontsize=7.5,
+        title_fontsize=8.5, handlelength=1.1, ncol=2, columnspacing=1.2,
+    )
+    legB._legend_box.align = "left"
 
     fig.tight_layout()
     fig.savefig(out, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(
         f"wrote {out}  (pairwise {win}/{tie}/{loss} = {win_rate:.1f}%; "
-        f"grounded&narr={int(grid[0, 0]):,}, adds={int(grid[1, 0]):,}, miss={int(grid[0, 1]):,})"
+        f"both={grid[0, 0]:,} adds={grid[1, 0]:,} miss={grid[0, 1]:,} neither={grid[1, 1]:,}; "
+        f"hard-miss: safety {n_safety} / exp {ns_exp} / cur {ns_cur} / sim {ns_sim} "
+        f"/ unatt {ns_unatt})"
     )
 
 
@@ -636,9 +676,9 @@ def _claims_table_panel(ax, qual: dict) -> None:
     if not rows:
         ax.text(0.5, 0.5, "ablation pending", ha="center", va="center")
         return
-    cx = [0.02, 0.45, 0.75, 0.99]
-    ha = ["left", "center", "center", "right"]
-    heads = ["Model", "claims/gene", "supp.", "% supp"]
+    cx = [0.02, 0.55, 0.99]
+    ha = ["left", "center", "right"]
+    heads = ["Model", "claims/gene", "% supported"]
     for hx, h, a in zip(cx, heads, ha):
         ax.text(hx, 0.84, h, fontweight="bold", fontsize=6.8, ha=a, transform=ax.transAxes)
     ax.plot([0.02, 0.98], [0.78, 0.78], color=INK4, lw=0.8, transform=ax.transAxes)
@@ -662,7 +702,6 @@ def _claims_table_panel(ax, qual: dict) -> None:
         vals = [
             f"{name} (sel.)" if sel else name,
             f"{q['cpg']:.1f}",
-            str(q["supported"]),
             f"{q['supp_pct']:.1f}%",
         ]
         for vx, v, a in zip(cx, vals, ha):
@@ -679,21 +718,11 @@ def render_evaluation(
       A Stage 1 load-bearing            B refusal switches on at Opus 4.6
       C pairwise win-rate (a wash)      D supported claims/gene (4.8 most consolidated).
     Faithfulness and memorization are reported in the text."""
-    fig, axes = plt.subplots(2, 2, figsize=(5.4, 4.9))
+    fig, axes = plt.subplots(2, 2, figsize=(6.0, 5.0))
     (axA, axB), (axC, axD) = axes
 
     def lab(ax, letter, title):
-        ax.set_title(title, loc="left", fontweight="bold", fontsize=8.5)
-        ax.text(
-            -0.13,
-            1.06,
-            letter,
-            transform=ax.transAxes,
-            fontweight="bold",
-            fontsize=10.5,
-            va="bottom",
-            ha="left",
-        )
+        ax.set_title(f"{letter}   {title}", loc="left", fontweight="bold", fontsize=12.5)
 
     _sweep_panel(axA, ablation)
     lab(axA, "A", "Stage 1 is load-bearing")
@@ -708,7 +737,7 @@ def render_evaluation(
         key = WINNER if r["label"] == "winning" else r["label"]
         winrate[key] = 100 * w / (w + ln) if (w + ln) else None
     _pairwise_winrate_panel(axC, winrate)
-    lab(axC, "C", "Pairwise win-rate vs UniProt")
+    lab(axC, "C", "Pairwise win-rate")
     _claims_table_panel(axD, qual)
     lab(axD, "D", "Supported claims per gene")
 
@@ -1125,7 +1154,7 @@ def load_pairwise_union(results_root: Path = REPO / "results") -> dict:
     summary, so Fig 3 reflects the merged release (genome run + Phase-B recoveries)."""
     counts = {"win": 0, "tie": 0, "loss": 0}
     n = 0
-    for sub in ("genome/pairwise_genome_vs_uniprot", "pairwise_recovered"):
+    for sub in ("genome/pairwise_genome_vs_uniprot", "pairwise_recovered", "pairwise_extra30"):
         p = results_root / sub / "summary.json"
         if not p.exists():
             continue
@@ -1187,9 +1216,9 @@ def main() -> None:
             load_lengths(lengths_csv), load_pairwise_union(), args.out_dir / "fig3_pairwise.png"
         )
     if "genome_length" in targets and _need(lengths_csv, "genome_length"):
-        render_length(lengths_csv, args.out_dir / "figS1_length.png")
+        render_length(lengths_csv, args.out_dir / "figS2_length.png")
     if "genome_recency" in targets and _need(years_csv, "genome_recency"):
-        render_recency(load_discovery_years(years_csv), args.out_dir / "figS2_recency.png")
+        render_recency(load_discovery_years(years_csv), args.out_dir / "figS1_recency.png")
     if "genome_activities" in targets and _need(activities_csv, "genome_activities"):
         render_activities(
             load_top_activities(activities_csv), args.out_dir / "figS3_activities.png"
