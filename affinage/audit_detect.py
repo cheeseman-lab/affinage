@@ -22,6 +22,7 @@ single-DB script (both sources are the same DB).
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -173,6 +174,56 @@ def detect_flags(
         except sqlite3.OperationalError:
             pass
 
+        # Per-gene corpus PMID set from corpus_meta_json — the AUTHORITATIVE
+        # record of the corpus the model actually saw (R7's grounding set). The
+        # prep-cache corpus can be stale (rewritten on name-recovery); corpus_meta
+        # is what Stage 2 read. R7 checks against the union of both so a citation
+        # is only flagged ungrounded when it is in NEITHER source.
+        corpus_meta_pmids: dict[str, set[str]] = {}
+        corpus_titles: dict[str, list[str]] = {}  # for R5 on-target-title count
+        try:
+            for r in ncon.execute("SELECT gene, corpus_meta_json FROM genes").fetchall():
+                if not r["corpus_meta_json"]:
+                    continue
+                try:
+                    papers = json.loads(r["corpus_meta_json"])
+                    corpus_meta_pmids[r["gene"]] = {
+                        str(p["pmid"]) for p in papers if isinstance(p, dict) and p.get("pmid")
+                    }
+                    corpus_titles[r["gene"]] = [
+                        p.get("title", "") for p in papers if isinstance(p, dict)
+                    ]
+                except Exception:
+                    pass
+        except sqlite3.OperationalError:
+            pass
+
+        # R5 recall-miss inputs (gene-intrinsic, deterministic):
+        #  - UniProt FUNCTION evidence tier (experimental vs homology/curator/...),
+        #    a reproducible ECO-code parse from fetch_uniprot_evidence.py. Missing
+        #    file → R5 silently never fires (graceful).
+        #  - the PMIDs UniProt cites for FUNCTION, to test corpus presence.
+        uniprot_experimental: dict[str, bool] = {}
+        ev_csv = REPO / "results" / "uniprot_evidence.csv"
+        if ev_csv.exists():
+            import csv as _csv
+
+            for row in _csv.DictReader(ev_csv.open()):
+                uniprot_experimental[row["gene"]] = (
+                    row.get("function_evidence_tier") == "experimental"
+                )
+        uniprot_func_pmids: dict[str, set[str]] = {}
+        try:
+            for r in ccon.execute(
+                "SELECT gene, function_text FROM gene_uniprot"
+            ).fetchall():
+                if r["function_text"]:
+                    uniprot_func_pmids[r["gene"]] = set(
+                        re.findall(r"PubMed:(\d+)", r["function_text"])
+                    )
+        except sqlite3.OperationalError:
+            pass
+
         # Per-gene narrative-cited PMID set (variant-specific) — used for R6.
         narrative_pmids: dict[str, set[str]] = {}
         try:
@@ -228,8 +279,14 @@ def detect_flags(
             text = gene_row["narrative"] or ""
             up_chars = up_chars_by_gene.get(gene, 0)
 
-            # R7: corpus PMIDs from prep cache (None if no prep file → silent skip)
-            corpus_shown = _load_corpus_pmids(gene, _prep_dir)
+            # R7: corpus PMIDs the model saw = corpus_meta_json (authoritative) ∪
+            # prep-cache corpus. None only when BOTH sources are absent → silent skip.
+            prep_corpus = _load_corpus_pmids(gene, _prep_dir)
+            meta_corpus = corpus_meta_pmids.get(gene)
+            if prep_corpus is None and meta_corpus is None:
+                corpus_shown = None
+            else:
+                corpus_shown = (prep_corpus or set()) | (meta_corpus or set())
             # R1 corpus-grounding arm: the corpus text the model read (None → skip)
             # and the FULL prep alias list (the DB alias table is often empty for
             # cohort/variant DBs, which would otherwise count only the canonical
@@ -271,11 +328,29 @@ def detect_flags(
                     corpus=corpus_text,
                     alias_owners=alias_owners,
                     corpus_aliases=corpus_aliases,
+                    n_discoveries=ndisc_by_gene.get(gene, 0),
                 ),
                 audit_rules.r2_cross_species(gene, text),
                 audit_rules.r3_paralog_opener(gene, text, gene_aliases, hgnc),
-                audit_rules.r4_alt_product(gene, text),
-                audit_rules.r5_refusal_missed(gene, text, up_chars),
+                audit_rules.r4_alt_product(gene, text, uniprot_chars=up_chars),
+                audit_rules.r5_recall_miss(
+                    gene,
+                    n_discoveries=ndisc_by_gene.get(gene, 0),
+                    uniprot_chars=up_chars,
+                    uniprot_experimental=uniprot_experimental.get(gene, False),
+                    n_ontarget_titles=sum(
+                        1
+                        for t in corpus_titles.get(gene, [])
+                        if any(
+                            re.search(r"(?<![A-Z0-9])" + re.escape(a) + r"(?![A-Z0-9])", (t or "").upper())
+                            for a in {gene.upper(), *(x.upper() for x in gene_aliases)}
+                            if len(a) >= 3
+                        )
+                    ),
+                    uniprot_pmid_in_corpus=len(
+                        uniprot_func_pmids.get(gene, set()) & corpus_meta_pmids.get(gene, set())
+                    ),
+                ),
                 audit_rules.r6_narrative_corpus_disjoint(
                     gene, narrative_pmids.get(gene, set()), _load_g2p(gene)
                 ),

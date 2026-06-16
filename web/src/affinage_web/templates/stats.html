@@ -84,6 +84,72 @@
 
   </section>
 
+  <!-- Prometheus LLM-judge evaluation (faithfulness + pairwise vs UniProt) -->
+  <section class="two-col">
+
+    <div class="data-panel">
+      <div class="data-panel-h">Faithfulness vs corpus</div>
+      <div class="data-panel-sub">Per-claim grade against the abstracts the model read · cross-family judge (Prometheus-8x7b)</div>
+      <table class="kv-table">
+        <tbody>
+          <tr>
+            <td class="kv-label">Claims graded</td>
+            <td class="kv-num">97,111 <span class="kv-pct">(17,360 genes)</span></td>
+          </tr>
+          <tr>
+            <td class="kv-label">Supported</td>
+            <td class="kv-num">95,121 <span class="kv-pct">(97.95%)</span></td>
+          </tr>
+          <tr>
+            <td class="kv-label">Contradicted</td>
+            <td class="kv-num">28 <span class="kv-pct">(0.029%)</span></td>
+          </tr>
+          <tr class="kv-total">
+            <td class="kv-label">Flagged (unadjudicated upper bound)</td>
+            <td class="kv-num">1,990 <span class="kv-pct">(2.05%)</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="data-panel-foot">
+        Each cited narrative claim graded 1–5 against the abstract the model
+        actually read. 2.05% flagged is an unadjudicated upper bound on
+        error; outright contradictions are 0.029% of claims.
+      </p>
+    </div>
+
+    <div class="data-panel">
+      <div class="data-panel-h">Pairwise quality vs UniProt</div>
+      <div class="data-panel-sub">Blind, position-swapped head-to-head · cross-family judge (Prometheus-8x7b)</div>
+      <table class="kv-table">
+        <tbody>
+          <tr>
+            <td class="kv-label">Affinage wins</td>
+            <td class="kv-num">13,229 <span class="kv-pct">(90.7%)</span></td>
+          </tr>
+          <tr>
+            <td class="kv-label">Ties</td>
+            <td class="kv-num">1,243 <span class="kv-pct">(8.5%)</span></td>
+          </tr>
+          <tr>
+            <td class="kv-label">UniProt wins</td>
+            <td class="kv-num">118 <span class="kv-pct">(0.8%)</span></td>
+          </tr>
+          <tr class="kv-total">
+            <td class="kv-label">Win rate over decided pairs</td>
+            <td class="kv-num">99.1%</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="data-panel-foot">
+        Across the 14,590 genes where both Affinage and UniProt carry
+        substantive content. Each pair is judged blind to source and run in
+        both orderings, so a verdict only counts when it survives the
+        position swap.
+      </p>
+    </div>
+
+  </section>
+
   <!-- Year histogram (full-width) -->
   <section class="data-panel data-panel-wide">
     <div class="data-panel-h">Discovery year histogram</div>

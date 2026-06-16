@@ -18,7 +18,7 @@
       <dt>Last run</dt>
       <dd>{{ run_date_short }}</dd>
       <dt>Models</dt>
-      <dd>Claude Sonnet 4.6 (reading pass) · Claude Opus 4.6 (synthesis pass)</dd>
+      <dd>Claude Sonnet 4.6 (reading pass) · Claude Opus 4.8 (synthesis pass)</dd>
       <dt>Dataset</dt>
       <dd>HGNC 2026-04 protein-coding snapshot · {{ "{:,}".format(stats.genes) }} genes</dd>
     </dl>
@@ -41,6 +41,8 @@
           the LLM passes will read. No model in the loop — just HTTP and
           ranking.
         </p>
+        <details class="prompt-block">
+        <summary>How the paper query is built</summary>
         <ul class="rule-list">
           <li><strong>Title-anchored PubMed query.</strong> Searches
             <code>[Title]</code>, not <code>[Title/Abstract]</code>, so
@@ -74,6 +76,7 @@
             descending. Foundational papers surface; recent preprints
             don't crowd out classic mechanism work.</li>
         </ul>
+        </details>
         {% if prompts.stage0_search_pubmed %}
         <details class="prompt-block">
           <summary>View code · <code>search_pubmed()</code> (pubmed.py)</summary>
@@ -124,12 +127,21 @@
         <span class="pipeline-stage-meta">no LLM, no API</span>
       </header>
       <p>
-        Six deterministic rules on the synthesized narrative — regex- and
-        SQL-based detectors that flag paralog-drift openings, cross-species
-        framing, alt-product narratives, refusal-with-rich-UniProt, and
-        narrative-corpus disjointness. Flags 199 narratives (1.0% of the
-        genome) across three tiers. Re-running the detector reproduces
-        the same set from <code>affinage.db</code> alone.
+        Ten output-gated rules (R1–R10) on the synthesized narrative —
+        regex- and SQL-based detectors that fire only when a concordance
+        problem actually reaches the narrative. They group into three
+        tiers: <em>identity</em> (R1–R4) for a wrong-gene / wrong-product
+        opening — R1 fires only when corpus contamination surfaces in the
+        narrative itself; <em>grounding</em> (R5–R8) for under-extracted or
+        misused evidence — the most common rule, R7, fires when a PMID
+        cited in the narrative is absent from the shown corpus, a
+        mis-attributed or truncated reference rather than a wrong-gene
+        error, while R5 flags a recall miss (no narrative despite an
+        experimentally-backed UniProt function with on-target corpus
+        evidence); and <em>behavior</em> (R9–R10) for a generation fault
+        such as a synthesis-stage refusal. Flags 206 narratives (1.07% of
+        the genome). Re-running the detector reproduces the same set from
+        <code>affinage.db</code> alone.
       </p>
     </article>
 
@@ -175,7 +187,7 @@
     <ul class="rule-list">
       <li>Abstract-only ingestion; full-text mechanism literature in PMC is not yet ingested.</li>
       <li>118 hard-miss genes (UniProt-rich, Affinage no-discovery, 0.61% of the genome).</li>
-      <li>199 narratives flagged by the deterministic detector for revision.</li>
+      <li>206 narratives (1.07%) flagged by the deterministic detector for revision.</li>
     </ul>
   </section>
 

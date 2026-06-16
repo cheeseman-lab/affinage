@@ -161,6 +161,21 @@ _CITE_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 
+# R8: interpretive-summary markers. A trailing synthesis sentence that
+# interprets the cited body ("positions X as a candidate…", "together these
+# findings…", "consistent with a role in…") is prompt-sanctioned synthesis, not
+# leaked prior knowledge, and is exempt from the uncited-claim count (mirrors the
+# opener exemption). Deliberately narrow: a flat uncited mechanistic assertion
+# carries none of these markers and still counts as leakage.
+_INTERP_SUMMARY_RE = re.compile(
+    r"\b(?:position(?:s|ed)?|candidate|together(?:,|\s)|collectively|"
+    r"taken together|consistent with|in (?:aggregate|sum)|"
+    r"these (?:findings|observations|data|results)|"
+    r"point(?:s)? to|implicat\w*|nominat\w*|"
+    r"(?:may|likely|appears? to)\s+(?:serve|act|function|represent|contribute|reflect))\b",
+    re.IGNORECASE,
+)
+
 # R8: gap / coverage statements. The Stage-2 prompt explicitly sanctions uncited
 # gap statements ("X has not been characterized in the available corpus") as
 # factual coverage assertions, NOT prior-knowledge injections — so they must be
@@ -277,6 +292,8 @@ def _symbol_density(symbol: str, text: str) -> int:
 # identifier) is almost certainly reading another gene's literature.
 R1_GROUNDING_THRESHOLD = 0.25  # flag if named in < 25% of its own corpus abstracts
 R1_MIN_ABSTRACTS = 20  # ... and the corpus has at least this many abstracts
+R4_MIN_UNIPROT_CHARS = 61  # R4 needs a curated protein product to displace (matches coverage floor)
+R5_MIN_UNIPROT_CHARS = 61  # R5 recall-miss domain = the hard-miss cell (UniProt function present)
 
 
 def _r1_corpus_grounding(
@@ -284,13 +301,23 @@ def _r1_corpus_grounding(
     aliases: Iterable[str],
     corpus: Optional[str],
     alias_owners: Optional[dict],
+    output_grounded: bool = False,
 ) -> Optional[Flag]:
     """Corpus-side identity check: the gene is named in too small a fraction of
     its own retrieved corpus. Catches the paralog/ambiguous-alias contamination
     that the narrative-side arm (and the LLM judge) miss — e.g. SLC16A4's corpus
     is 100 MCT4 papers naming SLC16A4 in ~0% of abstracts. Self-mention is counted
     against the gene symbol plus only its *unambiguous* aliases (an ambiguous
-    alias like MCT4 would otherwise count its own contamination as grounding)."""
+    alias like MCT4 would otherwise count its own contamination as grounding).
+
+    Output-gated: a low corpus-naming rate is a retrieval signal, not an output
+    defect. It only matters if the contamination PROPAGATED to the narrative.
+    When ``output_grounded`` is True (the gene produced discoveries and the
+    narrative names the gene), Stage 1 rejected the off-target corpus and the
+    output is on-target, so this arm does not fire — this is what removes the
+    bulk of R1's false positives (corpus floods that the pipeline recovered)."""
+    if output_grounded:
+        return None
     if not corpus or alias_owners is None:
         return None
     from .alias_filter import unambiguous_aliases
@@ -325,19 +352,31 @@ def r1_alias_collision(
     corpus: Optional[str] = None,
     alias_owners: Optional[dict] = None,
     corpus_aliases: Optional[Iterable[str]] = None,
+    n_discoveries: int = 0,
 ) -> Optional[Flag]:
     """IDENTITY: the gene's corpus or narrative is dominated by a *different*
     gene. Two arms, in order of strength:
 
     1. ``corpus_ungrounded`` — the retrieved corpus rarely names the gene
        (corpus-side; catches ambiguous-alias/paralog floods like SLC16A4→MCT4
-       that have the correct symbol but the wrong gene's content).
+       that have the correct symbol but the wrong gene's content). Output-gated:
+       suppressed when the narrative is itself on-target (see below), since a
+       recovered contamination is not an output defect.
     2. ``alias_collision`` — an alias that is itself a canonical HGNC entry for
        another gene dominates the *narrative* by ≥3x (narrative-side; legacy).
        Aliases that are merely same-gene synonyms (MOGAT2's MGAT2) do not fire.
     """
+    # Output-grounding gate for the corpus arm: the narrative is grounded when
+    # the gene produced ≥1 discovery AND the narrative names the gene. A grounded
+    # narrative means Stage 1 filtered the contaminated corpus, so corpus-naming
+    # rate is retrieval noise, not an output defect.
+    output_grounded = n_discoveries > 0 and _symbol_density(gene, narrative_text) > 0
     grounding = _r1_corpus_grounding(
-        gene, corpus_aliases if corpus_aliases is not None else aliases, corpus, alias_owners
+        gene,
+        corpus_aliases if corpus_aliases is not None else aliases,
+        corpus,
+        alias_owners,
+        output_grounded=output_grounded,
     )
     if grounding is not None:
         return grounding
@@ -408,15 +447,33 @@ def r3_paralog_opener(
     paralog drift case (e.g. RHBDL3's HGNC `alias_symbol` includes
     RHBDL4, but RHBDL4 is also a canonical HGNC entry for a distinct
     gene, so opening with 'RHBDL4 is' is paralog drift).
+
+    Second arm — parenthetical conflation: a "<QUERY> (X)" opener where X is a
+    DIFFERENT canonical HGNC gene (not a same-gene synonym) equates the query to
+    a paralog/symbol-clash gene it was contaminated by. Catches whole-annotation
+    conflations the "<X> is…" arm misses because the query symbol *does* lead
+    (ALG2→PDCD6, MST1→STK4, NRF1→NFE2L1, PDK1→PDPK1).
     """
+    norm_gene = _norm_symbol(_DUP_SUFFIX_RE.sub("", gene))
+    own_aliases_norm = {_norm_symbol(a) for a in aliases}
+    paren = re.match(rf"^\s*{re.escape(gene)}\s*\(([A-Za-z0-9][\w-]*)\)", narrative_text, re.I)
+    if paren:
+        px = paren.group(1)
+        norm_px = _norm_symbol(px)
+        if norm_px != norm_gene and px.upper() in universe and norm_px not in own_aliases_norm:
+            return Flag(
+                rule="R3",
+                subtype="paralog",
+                detail=f"opener equates {gene.upper()} to different HGNC gene {px.upper()}",
+            )
+
     m = _OPENER_RE.match(narrative_text)
     if not m:
         return None
     named = m.group(1).upper()
     norm_named = _norm_symbol(named)
-    # Strip a "_N" duplicate-row suffix from the query (C4A_2 → C4A) before
-    # comparison: such a symbol denotes the same gene, not a paralog.
-    norm_gene = _norm_symbol(_DUP_SUFFIX_RE.sub("", gene))
+    # norm_gene already computed above (query symbol, "_N" duplicate-row suffix
+    # stripped so C4A_2 → C4A denotes the same gene, not a paralog).
     if norm_named == norm_gene:
         return None
     # Readthrough fusion: the named symbol is a hyphenated fusion that CONTAINS
@@ -424,7 +481,6 @@ def r3_paralog_opener(
     # biological entity, not paralog drift.
     if "-" in named and norm_gene in {_norm_symbol(part) for part in named.split("-")}:
         return None
-    own_aliases_norm = {_norm_symbol(a) for a in aliases}
     if norm_named in own_aliases_norm and named.upper() not in universe:
         # Synonym for the same gene; not a paralog drift.
         return None
@@ -435,7 +491,7 @@ def r3_paralog_opener(
     )
 
 
-def r4_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
+def r4_alt_product(gene: str, narrative_text: str, uniprot_chars: int = 1) -> Optional[Flag]:
     """Alt-product terminology in the *opening sentences* (first 200
     chars) — tightened so historical mentions like 'an antisense lncRNA
     has been reported at this locus' don't trigger when the narrative
@@ -444,8 +500,19 @@ def r4_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     Locus-type awareness: if the query symbol's own HGNC nomenclature declares it
     a non-coding gene (e.g. ZNF593OS, …-AS1, LINC#####), the lncRNA IS the correct
     product and R4 does not fire. A protein-coding symbol whose narrative is
-    dominated by a non-coding product (e.g. MRLN) still flags."""
+    dominated by a non-coding product (e.g. MRLN) still flags.
+
+    Product-existence gate: R4 is an *alt*-product check — it only matters when
+    the gene has a curated protein product the non-coding narrative could be
+    displacing. When UniProt carries no substantive FUNCTION (``uniprot_chars``
+    below the coverage floor), the locus has no protein product to mis-describe,
+    so a non-coding narrative is the correct call and R4 does not fire (suppresses
+    genuine lncRNAs whose symbol doesn't encode the non-coding suffix, e.g.
+    BLACAT1, CCDC152). MRLN/OIP5 keep their substantive UniProt FUNCTION and
+    still flag."""
     if _NONCODING_SYMBOL_RE.search(gene):
+        return None
+    if uniprot_chars < R4_MIN_UNIPROT_CHARS:
         return None
     head = narrative_text[:200]
     if not _ALT_PRODUCT_RE.search(head):
@@ -453,28 +520,50 @@ def r4_alt_product(gene: str, narrative_text: str) -> Optional[Flag]:
     return Flag(rule="R4", subtype="alt_product", detail="alt-product term(s) in opening sentences")
 
 
-def r5_refusal_missed(
+def r5_recall_miss(
     gene: str,
-    narrative_text: str,
+    n_discoveries: int,
     uniprot_chars: int,
+    uniprot_experimental: bool,
+    n_ontarget_titles: int,
+    uniprot_pmid_in_corpus: int,
 ) -> Optional[Flag]:
-    """Genuine refusal (model judged the timeline insufficient) despite UniProt
-    having substantive curated content — a recall miss.
+    """Recall miss: no usable narrative despite UniProt attesting EXPERIMENTAL
+    function AND on-target primary literature being demonstrably present in the
+    retrieved corpus. A deterministic recall-failure signal — reproducible from
+    the DB plus the UniProt ECO evidence tier, no LLM and no live network.
 
-    A parse-failure is deliberately NOT an R5 recall-miss: it is pipeline data
-    loss (Stage 1 had discoveries, the narrative failed to parse), which is
-    R10's BEHAVIOR signal and is recoverable by re-synthesis. Folding it into R5
-    would mislabel it GROUNDING/recall_miss (R5 outranks R10 in assign_tier)."""
-    if uniprot_chars < 200:
+    Fires when ALL hold:
+      - the gene produced no narrative (zero extracted discoveries);
+      - UniProt carries a substantive FUNCTION (>= R5_MIN_UNIPROT_CHARS) whose
+        evidence tier is *experimental* (an ECO:0000269 / PubMed-cited claim, not
+        homology / curator / unattributed — so UniProt itself attests that
+        primary experimental literature exists);
+      - that literature was demonstrably in front of the pipeline yet unextracted
+        --- >= 2 retrieved corpus papers name the gene in their title, OR a PMID
+        UniProt cites for FUNCTION is present in the retrieved corpus.
+
+    The conjunction makes the non-write a retrieval/extraction miss rather than a
+    correct decline. It is a deliberate lower bound: empty- or homonym-contaminated
+    corpora (where on-target literature exists but was never retrieved) are not
+    provable from the DB alone and are NOT claimed here.
+
+    A parse-failure / over-refusal (Stage 1 had discoveries, no usable narrative)
+    is R10's BEHAVIOR signal, not R5 --- R5 requires zero discoveries."""
+    if n_discoveries > 0:
         return None
-    if _PARSE_FALLBACK_RE.match(narrative_text):
+    if uniprot_chars < R5_MIN_UNIPROT_CHARS:
         return None
-    if _REFUSAL_RE.match(narrative_text):
+    if not uniprot_experimental:
+        return None
+    if n_ontarget_titles >= 2 or uniprot_pmid_in_corpus >= 1:
+        ev = (f"{n_ontarget_titles} on-target corpus titles" if n_ontarget_titles >= 2
+              else f"{uniprot_pmid_in_corpus} UniProt-cited PMID(s) in corpus")
         return Flag(
             rule="R5",
             subtype="recall_miss",
-            detail=f"refusal placeholder narrative; UniProt has "
-            f"{uniprot_chars} chars of curated function",
+            detail=f"no narrative despite experimental UniProt FUNCTION "
+            f"({uniprot_chars} chars) and on-target evidence in corpus ({ev})",
         )
     return None
 
@@ -570,6 +659,27 @@ def r8_uncited_synthesis(
         )
         if cited_body >= 2 and scored and scored[0] == sentences[0]:
             scored = scored[1:]
+    # Symmetric closer exemption: a single trailing INTERPRETIVE-SUMMARY sentence
+    # ("positions X as a candidate regulator", "together these findings…") is a
+    # prompt-sanctioned synthesis of the cited body, not leaked prior knowledge —
+    # the same status the opener gets. Exempt one uncited, non-gap, interpretive
+    # closer when ≥2 cited body sentences corroborate it. A flat uncited
+    # mechanistic claim (no interpretive marker) is NOT exempted, so genuine
+    # leakage still fires.
+    if len(sentences) >= 2:
+        last = sentences[-1]
+        if (
+            not _CITE_MARKER_RE.search(last)
+            and not _GAP_RE.search(last)
+            and _INTERP_SUMMARY_RE.search(last)
+            and scored
+            and scored[-1] == last
+        ):
+            cited_body = sum(
+                1 for s in sentences[:-1] if _CITE_MARKER_RE.search(s) and not _GAP_RE.search(s)
+            )
+            if cited_body >= 2:
+                scored = scored[:-1]
     total = len(scored)
     if total < min_claims:
         return None

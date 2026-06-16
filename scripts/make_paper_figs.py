@@ -250,18 +250,12 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     scored. B (2x2 coverage cross-tab): every protein-coding gene by whether
     UniProt carries a substantive FUNCTION field (> COVERAGE_UNIPROT_MIN-1 chars)
     and whether Affinage produced a usable narrative. The hard-miss cell (UniProt
-    function, no Affinage narrative) carries an in-cell breakdown: safety refusals
-    pulled out first, then the non-refusal misses by UniProt FUNCTION ECO tier
-    (kept distinct — homology is never merged with curator/uncited). Reads
-    results/uniprot_evidence.csv (fetch_uniprot_evidence.py)."""
+    function, no Affinage narrative) carries an in-cell breakdown by what the
+    non-write actually is — model-safety refusal (R10), deterministic recall miss
+    (R5: experimental UniProt function with on-target corpus evidence left
+    unextracted), or a correct non-write where UniProt's own function is not
+    literature-backed — from the deterministic audit (results/hard_miss_categories.csv)."""
     from matplotlib.colors import LinearSegmentedColormap
-
-    ev = REPO / "results" / "uniprot_evidence.csv"
-    if ev.exists():
-        tier = {r["gene"]: r["function_evidence_tier"] for r in csv.DictReader(ev.open())}
-    else:
-        print(f"pairwise_coverage: missing {ev} — run fetch_uniprot_evidence.py; cells degrade.")
-        tier = {}
 
     def _has_function(r: dict) -> bool:
         return r["uniprot_len"] >= COVERAGE_UNIPROT_MIN
@@ -276,21 +270,20 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
             hard_miss.append(r)
     total = int(grid.sum())
 
-    # Decompose the hard-miss cell: pull out R10 model-safety refusals first
-    # (orthogonal to UniProt evidence), then bin the non-refusal misses by
-    # UniProt FUNCTION ECO tier, kept DISTINCT per category (homology is never
-    # collapsed with curator inference or unattributed). The five segments are
-    # mutually exclusive and sum to the cell total.
-    r10_safety = set()
-    af = REPO / "results" / "audit_flags.csv"
-    if af.exists():
-        for a in csv.DictReader(af.open()):
-            if "R10" in a.get("Rules_Fired", "") and a.get("Subtype") == "model_safety_refusal":
-                r10_safety.add(a["Gene"])
-    n_safety = sum(1 for r in hard_miss if r["gene"] in r10_safety)
-    ns = Counter(tier.get(r["gene"], "none") for r in hard_miss if r["gene"] not in r10_safety)
-    ns_exp, ns_cur = ns.get("experimental", 0), ns.get("curator", 0)
-    ns_sim, ns_unatt = ns.get("by_similarity", 0), ns.get("unattributed", 0)
+    # Decompose the hard-miss cell by what the non-write actually is, from the
+    # deterministic audit (results/hard_miss_categories.csv): R10 model-safety
+    # refusals; R5 recall misses (experimental UniProt FUNCTION with on-target
+    # corpus evidence left unextracted); and correct non-writes where UniProt's
+    # own function is not itself literature-backed (homology / curator /
+    # unattributed). Three mutually exclusive categories summing to the cell total.
+    cat = {}
+    hmc = REPO / "results" / "hard_miss_categories.csv"
+    if hmc.exists():
+        cat = {r["gene"]: r["category"] for r in csv.DictReader(hmc.open())}
+    cc = Counter(cat.get(r["gene"], "no_primary_literature") for r in hard_miss)
+    n_safety = cc.get("safety_refusal", 0)
+    n_recall = cc.get("recall_miss", 0)
+    n_legit = cc.get("no_primary_literature", 0)
 
     c = pair.get("counts", {}) or {}
     win, tie, loss = c.get("win", 0), c.get("tie", 0), c.get("loss", 0)
@@ -341,11 +334,9 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     # hard-miss cell (0,1): in-cell breakdown bar, below the centered total.
     hm_n = max(grid[0, 1], 1)
     segs = [
-        (n_safety, CRIMSON, f"safety refusal ({n_safety})"),
-        (ns_exp, BLUE, f"experimental ECO, paper-cited ({ns_exp})"),
-        (ns_cur, MOSS, f"curator inference ({ns_cur})"),
-        (ns_sim, INK4, f"by similarity / homology ({ns_sim})"),
-        (ns_unatt, GREY, f"no evidence code ({ns_unatt})"),
+        (n_legit, GREY, f"UniProt not literature-backed ({n_legit})"),
+        (n_recall, BLUE, f"recall miss — retrieval gap ({n_recall})"),
+        (n_safety, CRIMSON, f"model-safety refusal ({n_safety})"),
     ]
     bx0, bw, by, bh = 0.56, 0.88, 0.20, 0.15
     x = bx0
@@ -379,7 +370,7 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     legB = axB.legend(
         handles=handles, title=f"Hard-miss cell (n = {grid[0, 1]:,})",
         frameon=False, loc="upper left", bbox_to_anchor=(0.0, -0.10), fontsize=7.5,
-        title_fontsize=8.5, handlelength=1.1, ncol=2, columnspacing=1.2,
+        title_fontsize=8.5, handlelength=1.1, ncol=1, columnspacing=1.2,
     )
     legB._legend_box.align = "left"
 
@@ -389,8 +380,7 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     print(
         f"wrote {out}  (pairwise {win}/{tie}/{loss} = {win_rate:.1f}%; "
         f"both={grid[0, 0]:,} adds={grid[1, 0]:,} miss={grid[0, 1]:,} neither={grid[1, 1]:,}; "
-        f"hard-miss: safety {n_safety} / exp {ns_exp} / cur {ns_cur} / sim {ns_sim} "
-        f"/ unatt {ns_unatt})"
+        f"hard-miss: legit {n_legit} / recall {n_recall} / safety {n_safety})"
     )
 
 
