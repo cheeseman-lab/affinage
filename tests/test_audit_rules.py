@@ -635,19 +635,49 @@ def test_assign_tier_reports_r1_corpus_ungrounded_subtype():
     assert subtype == "corpus_ungrounded"
 
 
-def test_r5_skips_parse_failure_but_fires_on_genuine_refusal():
-    """R5 (recall-miss) fires on a GENUINE refusal with rich UniProt, but NOT on a
-    parse-failure — that is R10's pipeline-data-loss signal, not an over-refusal,
-    and R5 outranks R10 in assign_tier so it would mislabel it GROUNDING."""
-    from affinage.audit_rules import r5_refusal_missed
+def test_r5_recall_miss_fires_on_experimental_uniprot_with_ontarget_corpus():
+    """R5 (recall-miss) is deterministic: it fires when a gene produced no
+    discoveries despite an EXPERIMENTAL UniProt FUNCTION and on-target literature
+    demonstrably in the corpus (>=2 on-target titles, or a UniProt-cited PMID in
+    the corpus). It declines on a homology/curator UniProt, on a gene that did
+    produce discoveries, on thin UniProt, and when the corpus shows no on-target
+    evidence (the deterministic lower bound — empty/homonym-contaminated corpora
+    are not provable from the DB alone)."""
+    from affinage.audit_rules import r5_recall_miss
 
-    # genuine refusal + rich UniProt → R5 fires
-    f = r5_refusal_missed("G", "Insufficient on-target evidence to synthesize a narrative.", 400)
+    exp = dict(uniprot_chars=400, uniprot_experimental=True)
+    # 0 discoveries + experimental + >=2 on-target titles -> fire
+    f = r5_recall_miss("G", n_discoveries=0, n_ontarget_titles=3, uniprot_pmid_in_corpus=0, **exp)
+    assert f is not None and f.rule == "R5" and f.subtype == "recall_miss"
+    # 0 discoveries + experimental + a UniProt-cited PMID in corpus -> fire
+    f = r5_recall_miss("G", n_discoveries=0, n_ontarget_titles=0, uniprot_pmid_in_corpus=1, **exp)
     assert f is not None and f.rule == "R5"
-    # parse-failure + rich UniProt → R5 must NOT fire (R10's job)
-    assert r5_refusal_missed("G", "Parse failed — see logs", 400) is None
-    # genuine refusal but thin UniProt → no fire
-    assert r5_refusal_missed("G", "Insufficient on-target evidence.", 50) is None
+    # produced discoveries (a narrative exists) -> not a recall miss
+    assert (
+        r5_recall_miss("G", n_discoveries=5, n_ontarget_titles=3, uniprot_pmid_in_corpus=1, **exp)
+        is None
+    )
+    # UniProt not experimental (homology / curator) -> correct decline, no fire
+    assert (
+        r5_recall_miss(
+            "G", n_discoveries=0, n_ontarget_titles=3, uniprot_pmid_in_corpus=1,
+            uniprot_chars=400, uniprot_experimental=False,
+        )
+        is None
+    )
+    # no on-target corpus evidence (1 title, no cited PMID) -> lower bound, no fire
+    assert (
+        r5_recall_miss("G", n_discoveries=0, n_ontarget_titles=1, uniprot_pmid_in_corpus=0, **exp)
+        is None
+    )
+    # thin UniProt FUNCTION -> no fire
+    assert (
+        r5_recall_miss(
+            "G", n_discoveries=0, n_ontarget_titles=3, uniprot_pmid_in_corpus=1,
+            uniprot_chars=30, uniprot_experimental=True,
+        )
+        is None
+    )
 
 
 def test_r4_suppressed_for_noncoding_gene_symbol():
@@ -661,14 +691,24 @@ def test_r4_suppressed_for_noncoding_gene_symbol():
 
 def test_r4_still_fires_on_protein_symbol_describing_noncoding_product():
     """MRLN's symbol carries no non-coding signal (it is an annotated protein-coding
-    micropeptide locus), so a lncRNA-dominated narrative is a genuine 'wrong product'
-    flag → R4 fires."""
+    micropeptide locus) AND it has a substantive UniProt protein FUNCTION, so a
+    lncRNA-dominated narrative is a genuine 'wrong product' flag → R4 fires."""
     from affinage.audit_rules import r4_alt_product
 
     narrative = "MRLN (Linc-RAM) is a skeletal muscle-restricted long non-coding RNA..."
-    flag = r4_alt_product("MRLN", narrative)
+    flag = r4_alt_product("MRLN", narrative, uniprot_chars=402)
     assert flag is not None
     assert flag.rule == "R4"
+
+
+def test_r4_suppressed_when_no_substantive_uniprot_product():
+    """A locus with no curated protein FUNCTION (a genuine lncRNA such as BLACAT1,
+    whose symbol carries no non-coding suffix) has no protein product to displace,
+    so a non-coding narrative is the CORRECT call and R4 does not fire."""
+    from affinage.audit_rules import r4_alt_product
+
+    narrative = "BLACAT1 is an oncogenic long non-coding RNA upregulated in bladder cancer..."
+    assert r4_alt_product("BLACAT1", narrative, uniprot_chars=0) is None
 
 
 def test_r8_exempts_uncited_opener_when_corroborated_by_cited_body():

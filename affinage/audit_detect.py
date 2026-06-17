@@ -203,15 +203,23 @@ def detect_flags(
         #    a reproducible ECO-code parse from fetch_uniprot_evidence.py. Missing
         #    file → R5 silently never fires (graceful).
         #  - the PMIDs UniProt cites for FUNCTION, to test corpus presence.
+        # Prefer the in-DB gene_uniprot_evidence table (deterministic ECO parse,
+        # loaded by scripts/load_eval_into_db.py) so R5 is reproducible from the
+        # DB alone; fall back to the results/uniprot_evidence.csv export when the
+        # table is absent (older DB snapshots).
         uniprot_experimental: dict[str, bool] = {}
-        ev_csv = REPO / "results" / "uniprot_evidence.csv"
-        if ev_csv.exists():
-            import csv as _csv
+        try:
+            for r in ccon.execute("SELECT gene, tier FROM gene_uniprot_evidence").fetchall():
+                uniprot_experimental[r["gene"]] = r["tier"] == "experimental"
+        except sqlite3.OperationalError:
+            ev_csv = REPO / "results" / "uniprot_evidence.csv"
+            if ev_csv.exists():
+                import csv as _csv
 
-            for row in _csv.DictReader(ev_csv.open()):
-                uniprot_experimental[row["gene"]] = (
-                    row.get("function_evidence_tier") == "experimental"
-                )
+                for row in _csv.DictReader(ev_csv.open()):
+                    uniprot_experimental[row["gene"]] = (
+                        row.get("function_evidence_tier") == "experimental"
+                    )
         uniprot_func_pmids: dict[str, set[str]] = {}
         try:
             for r in ccon.execute(

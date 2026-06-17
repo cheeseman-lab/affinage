@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Load per-gene Prometheus evaluation results into the viewer DB.
 
-Two tables, both idempotent (dropped + rebuilt):
+Three tables, all idempotent (dropped + rebuilt):
 
   gene_pairwise(gene, verdict)            — head-to-head quality vs UniProt
                                             (win = Affinage preferred, tie, loss)
   gene_faithfulness(gene, n_supported, n_total)
                                           — per-claim corpus-faithfulness tally
+  gene_uniprot_evidence(gene, tier)       — UniProt FUNCTION ECO evidence tier
+                                            (experimental / curator / by_similarity
+                                            / unattributed / none); R5's gate, kept
+                                            in the DB so the audit is reproducible
+                                            from affinage.db alone.
 
 Sources are the cross-family (Prometheus-8x7b) eval result dirs under results/.
 Pairwise unions the genome + recovered + extra30 runs (the same union the paper
@@ -29,6 +34,7 @@ FAITH_DIRS = [
     "results/genome/faithfulness_genome",
     "results/faithfulness_recovered",
 ]
+EVIDENCE_CSV = "results/uniprot_evidence.csv"
 
 
 def load_pairwise() -> dict[str, str]:
@@ -56,6 +62,13 @@ def load_faithfulness() -> dict[str, tuple[int, int]]:
     return {g: (s, t) for g, (s, t) in tally.items()}
 
 
+def load_evidence() -> dict[str, str]:
+    p = REPO / EVIDENCE_CSV
+    if not p.exists():
+        return {}
+    return {r["gene"]: r["function_evidence_tier"] for r in csv.DictReader(p.open())}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", type=Path, default=REPO / "results" / "affinage.db")
@@ -63,6 +76,7 @@ def main() -> None:
 
     pw = load_pairwise()
     fa = load_faithfulness()
+    ev = load_evidence()
 
     con = sqlite3.connect(args.db)
     con.execute("DROP TABLE IF EXISTS gene_pairwise")
@@ -76,12 +90,16 @@ def main() -> None:
         "INSERT INTO gene_faithfulness VALUES (?, ?, ?)",
         sorted((g, s, t) for g, (s, t) in fa.items()),
     )
+    con.execute("DROP TABLE IF EXISTS gene_uniprot_evidence")
+    con.execute("CREATE TABLE gene_uniprot_evidence (gene TEXT PRIMARY KEY, tier TEXT)")
+    con.executemany("INSERT INTO gene_uniprot_evidence VALUES (?, ?)", sorted(ev.items()))
     con.commit()
     con.close()
     from collections import Counter
 
     print(f"gene_pairwise: {len(pw)} genes  {dict(Counter(pw.values()))}")
     print(f"gene_faithfulness: {len(fa)} genes")
+    print(f"gene_uniprot_evidence: {len(ev)} genes  {dict(Counter(ev.values()))}")
 
 
 if __name__ == "__main__":

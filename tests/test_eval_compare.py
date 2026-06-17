@@ -8,6 +8,7 @@ DB as context_db, and smoke-tests compare()'s output shape.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -36,9 +37,12 @@ def _audit_db(
     uniprot: dict[str, str] | None = None,
     aliases: dict[str, list[str]] | None = None,
     discovery_pmids: dict[str, list[str]] | None = None,
+    corpus: dict[str, list[dict]] | None = None,
+    evidence: dict[str, str] | None = None,
 ) -> None:
     """SQLite with the full set of tables detect_flags reads (mirrors the
-    6a fixture shape)."""
+    6a fixture shape). ``corpus`` -> genes.corpus_meta_json; ``evidence`` ->
+    gene_uniprot_evidence (R5's experimental gate)."""
     con = sqlite3.connect(path)
     con.executescript(
         """
@@ -56,6 +60,26 @@ def _audit_db(
             PRIMARY KEY (gene, idx, pmid));
         """
     )
+    if corpus is not None:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS genes "
+            "(gene TEXT PRIMARY KEY, corpus_meta_json TEXT, "
+            "prefetch_data_json TEXT, cost_json TEXT)"
+        )
+        for g, papers in corpus.items():
+            con.execute(
+                "INSERT OR REPLACE INTO genes (gene, corpus_meta_json) VALUES (?, ?)",
+                (g, json.dumps(papers)),
+            )
+    if evidence is not None:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS gene_uniprot_evidence (gene TEXT PRIMARY KEY, tier TEXT)"
+        )
+        for g, tier in evidence.items():
+            con.execute(
+                "INSERT OR REPLACE INTO gene_uniprot_evidence (gene, tier) VALUES (?, ?)",
+                (g, tier),
+            )
     for g, txt in narratives.items():
         con.execute(
             "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) VALUES (?, ?)",
@@ -164,7 +188,8 @@ def test_audit_flag_rate_uses_reference_context(tmp_path):
     context_db, so R5 fires and X is flagged recall_miss."""
     cand = tmp_path / "cand.db"
     ref = tmp_path / "ref.db"
-    # Candidate: refusal narrative + a discovery_pmid row, NO uniprot.
+    # Candidate: refusal narrative + the variant-specific corpus carrying the
+    # UniProt-cited PMID (111) -> R5's on-target-evidence signal. NO uniprot row.
     _audit_db(
         cand,
         narratives={
@@ -172,15 +197,18 @@ def test_audit_flag_rate_uses_reference_context(tmp_path):
             "Y": "Y is a kinase that phosphorylates substrates at the spindle.",
         },
         discovery_pmids={"X": ["111"]},
+        corpus={"X": [{"pmid": "111", "title": "A primary study of X"}]},
     )
-    # Reference: same genes, rich UniProt for X so R5 has substance.
+    # Reference: rich UniProt for X citing PubMed:111 + experimental tier so R5 has
+    # both substance and the experimental gate (borrowed via context_db).
     _audit_db(
         ref,
         narratives={
             "X": "No on-target evidence was found in the retrieved corpus.",
             "Y": "Y is a kinase that phosphorylates substrates at the spindle.",
         },
-        uniprot={"X": "Z" * 400, "Y": "W" * 50},
+        uniprot={"X": "Z" * 400 + " (PubMed:111)", "Y": "W" * 50},
+        evidence={"X": "experimental"},
     )
 
     result = eval_compare.audit_flag_rate(cand, ref)

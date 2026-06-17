@@ -8,6 +8,7 @@ gene-intrinsic context from a separate reference DB.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -20,8 +21,16 @@ def _make_db(
     uniprot: dict[str, str] | None = None,
     aliases: dict[str, list[str]] | None = None,
     discovery_pmids: dict[str, list[str]] | None = None,
+    corpus: dict[str, list[dict]] | None = None,
+    evidence: dict[str, str] | None = None,
 ) -> None:
-    """Build a minimal SQLite with the tables detect_flags reads."""
+    """Build a minimal SQLite with the tables detect_flags reads.
+
+    ``corpus`` maps gene -> list of paper dicts ({"pmid", "title", ...}) written
+    as genes.corpus_meta_json (R5's on-target-title / corpus-PMID signal and R7's
+    grounding set). ``evidence`` maps gene -> UniProt ECO tier written to
+    gene_uniprot_evidence (R5's experimental gate).
+    """
     con = sqlite3.connect(path)
     con.executescript(
         """
@@ -39,6 +48,26 @@ def _make_db(
             PRIMARY KEY (gene, idx, pmid));
         """
     )
+    if corpus is not None:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS genes "
+            "(gene TEXT PRIMARY KEY, corpus_meta_json TEXT, "
+            "prefetch_data_json TEXT, cost_json TEXT)"
+        )
+        for g, papers in corpus.items():
+            con.execute(
+                "INSERT OR REPLACE INTO genes (gene, corpus_meta_json) VALUES (?, ?)",
+                (g, json.dumps(papers)),
+            )
+    if evidence is not None:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS gene_uniprot_evidence (gene TEXT PRIMARY KEY, tier TEXT)"
+        )
+        for g, tier in evidence.items():
+            con.execute(
+                "INSERT OR REPLACE INTO gene_uniprot_evidence (gene, tier) VALUES (?, ?)",
+                (g, tier),
+            )
     for g, txt in narratives.items():
         con.execute(
             "INSERT INTO gene_mechanistic_narrative (gene, mechanistic_narrative) VALUES (?, ?)",
@@ -63,13 +92,14 @@ def _make_db(
 
 
 def test_detect_flags_fires_r5_and_spares_clean(tmp_path):
-    """A refusal narrative with rich UniProt fires R5 (recall_miss);
-    a clean gene with a normal narrative is not flagged."""
+    """R5 (recall_miss) fires on a non-write (no extracted discoveries) when the
+    UniProt FUNCTION is EXPERIMENTAL and on-target literature is demonstrably in
+    the corpus (>=2 corpus titles name the gene). A clean gene with a normal
+    narrative and no experimental-evidence gate is not flagged."""
     db = tmp_path / "narr.db"
     _make_db(
         db,
         narratives={
-            # R5: refusal opener + rich UniProt (>=200 chars) => recall_miss
             "BADGENE": "No on-target evidence was found in the retrieved corpus.",
             # clean: a cited narrative; R10 requires citations to not flag
             "GOODGENE": (
@@ -78,15 +108,23 @@ def test_detect_flags_fires_r5_and_spares_clean(tmp_path):
             ),
         },
         uniprot={
-            "BADGENE": "X" * 400,  # rich curated function => R5 fires
+            "BADGENE": "X" * 400,  # rich curated function => R5 substance
             "GOODGENE": "Y" * 50,
+        },
+        evidence={"BADGENE": "experimental"},  # ECO:0000269 / PubMed-cited tier
+        corpus={
+            # >=2 corpus papers name BADGENE in title => on-target evidence present
+            "BADGENE": [
+                {"pmid": "100", "title": "BADGENE regulates the spindle checkpoint"},
+                {"pmid": "101", "title": "Structure of BADGENE bound to tubulin"},
+            ],
         },
     )
 
     rows = audit_detect.detect_flags(db)
     by_gene = {r["Gene"]: r for r in rows}
 
-    assert "BADGENE" in by_gene, "refusal-with-rich-UniProt gene must be flagged"
+    assert "BADGENE" in by_gene, "experimental UniProt + on-target corpus + no narrative => R5"
     assert by_gene["BADGENE"]["Subtype"] == "recall_miss"
     assert by_gene["BADGENE"]["Tier"] == "GROUNDING"
     assert "R5" in by_gene["BADGENE"]["Rules_Fired"]
@@ -104,18 +142,26 @@ def test_context_db_supplies_uniprot_length_for_r5(tmp_path):
     narrative_db = tmp_path / "variant.db"
     context_db = tmp_path / "reference.db"
 
-    # Variant DB: refusal narrative, but no gene_uniprot row for X.
+    # Variant DB: refusal narrative + the (variant-specific) corpus signal, but no
+    # gene_uniprot row and no evidence tier for X -> up_chars 0, experimental False.
     _make_db(
         narrative_db,
         narratives={"XGENE": "Unable to synthesize an on-target mechanism."},
         uniprot={},  # deliberately empty -> up_chars 0
+        corpus={
+            "XGENE": [
+                {"pmid": "1", "title": "XGENE drives the mitotic checkpoint"},
+                {"pmid": "2", "title": "Crystal structure of XGENE"},
+            ],
+        },
     )
-    # Reference DB: same gene has rich curated UniProt function.
-    # Note: narrative is the same refusal text for both DBs.
+    # Reference DB: same gene has rich curated UniProt function + experimental tier
+    # (the gene-intrinsic context R5 borrows). Narrative is the same refusal text.
     _make_db(
         context_db,
         narratives={"XGENE": "Unable to synthesize an on-target mechanism."},
         uniprot={"XGENE": "Z" * 500},
+        evidence={"XGENE": "experimental"},
     )
 
     without_ctx = {r["Gene"]: r for r in audit_detect.detect_flags(narrative_db)}
@@ -149,8 +195,10 @@ def test_r5_fires_from_prefetch_data_json_without_gene_uniprot(tmp_path):
     con.executescript(
         """
         CREATE TABLE gene_mechanistic_narrative (gene TEXT PRIMARY KEY, mechanistic_narrative TEXT);
-        CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT, cost_json TEXT);
+        CREATE TABLE genes (gene TEXT PRIMARY KEY, prefetch_data_json TEXT,
+                            corpus_meta_json TEXT, cost_json TEXT);
         CREATE TABLE discovery_pmid (gene TEXT, idx INT, pmid TEXT);
+        CREATE TABLE gene_uniprot_evidence (gene TEXT PRIMARY KEY, tier TEXT);
         """
     )
     con.execute(
@@ -158,9 +206,20 @@ def test_r5_fires_from_prefetch_data_json_without_gene_uniprot(tmp_path):
         ("REFGENE", "No on-target evidence was found in the retrieved corpus."),
     )
     con.execute(
-        "INSERT INTO genes (gene, prefetch_data_json, cost_json) VALUES (?, ?, NULL)",
-        ("REFGENE", _json.dumps({"uniprot": {"function": "X" * 400}})),
+        "INSERT INTO genes (gene, prefetch_data_json, corpus_meta_json, cost_json) "
+        "VALUES (?, ?, ?, NULL)",
+        (
+            "REFGENE",
+            _json.dumps({"uniprot": {"function": "X" * 400}}),
+            _json.dumps(
+                [
+                    {"pmid": "100", "title": "REFGENE controls centriole duplication"},
+                    {"pmid": "101", "title": "REFGENE interacts with PLK4"},
+                ]
+            ),
+        ),
     )
+    con.execute("INSERT INTO gene_uniprot_evidence VALUES ('REFGENE', 'experimental')")
     con.commit()
     con.close()
 
