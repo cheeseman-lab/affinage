@@ -174,6 +174,7 @@ Env controls:
 - `AFFINAGE_SUBMISSIONS_RATE_PER_HOUR` — per-IP cap (default 5).
 - `AFFINAGE_ADMIN_TOKEN` — required as `X-Admin-Token` for `DELETE /missed-literature/{id}`.
 - `AFFINAGE_SUBMISSIONS_SALT` — salts the stored IP hash.
+- `AFFINAGE_SUBMISSIONS_DB_PATH` — path to the submissions SQLite (default `<AFFINAGE_DB_PATH dir>/submissions.db`).
 
 Moderate from the volume: `python scripts/moderate_submissions.py list` /
 `... hide <id>`. Removal is a soft-delete (`hidden=1`).
