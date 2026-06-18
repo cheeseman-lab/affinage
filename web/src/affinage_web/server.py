@@ -343,6 +343,8 @@ def _build_app():
         api_app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     api_app.include_router(fastapi_router)
+    from affinage_web.submissions_routes import router as submissions_router
+    api_app.include_router(submissions_router)
     # Mount the FastMCP ASGI app at root so its `/mcp` route stays at `/mcp`.
     # This lets the rest of FastAPI's routes win (FastAPI is dispatched first
     # by the surrounding mount), and the MCP handler picks up `/mcp` requests.
