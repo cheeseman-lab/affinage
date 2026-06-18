@@ -15,4 +15,4 @@ def test_section_lists_submissions(tmp_path, monkeypatch):
         gene="LENG8", submissions=S.list_for_gene("LENG8", path=dbp), submissions_enabled=True)
     assert "REX complex paper" in html
     assert "Smith et al., Nature 2024" in html
-    assert 'action="/gene/LENG8/missed-literature"' in html or "missed-literature" in html
+    assert 'action="/gene/LENG8/missed-literature"' in html

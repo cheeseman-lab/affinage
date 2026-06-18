@@ -44,8 +44,8 @@
     e.preventDefault();
     status.textContent = 'Checking DOI…';
     const body = {
-      submitter: f.submitter.value, doi: f.doi.value,
-      reason: f.reason.value, website: f.website.value,
+      submitter: f.elements['submitter'].value, doi: f.elements['doi'].value,
+      reason: f.elements['reason'].value, website: f.elements['website'].value,
     };
     const r = await fetch(f.action, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
