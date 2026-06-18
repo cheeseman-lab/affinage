@@ -33,7 +33,7 @@ def test_resolves_and_builds_citation(monkeypatch):
 
 def test_missing_fields_degrade_gracefully(monkeypatch):
     monkeypatch.setattr(doimod, "_crossref_get", lambda d: {"title": ["T"]})
-    r = doimod.validate_and_resolve("10.1/x")
+    r = doimod.validate_and_resolve("10.1234/x")
     assert r.title == "T"
     assert r.year is None
     assert r.citation  # non-empty fallback
@@ -44,5 +44,5 @@ def test_not_found_raises_404(monkeypatch):
         raise doimod.DOIError("DOI not found", 404)
     monkeypatch.setattr(doimod, "_crossref_get", boom)
     with pytest.raises(doimod.DOIError) as e:
-        doimod.validate_and_resolve("10.1/missing")
+        doimod.validate_and_resolve("10.1234/missing")
     assert e.value.status == 404

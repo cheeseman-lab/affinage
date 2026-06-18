@@ -8,7 +8,7 @@ import httpx
 
 _CROSSREF = "https://api.crossref.org/works/"
 _UA = "affinage/1.0 (+https://affinage.wi.mit.edu; mailto:matteo.dibernardo@gmail.com)"
-_SHAPE = re.compile(r"^10\.\d+/\S+$")
+_SHAPE = re.compile(r"^10\.\d{4,9}/\S+$")
 _TIMEOUT = 8.0
 
 
