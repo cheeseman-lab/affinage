@@ -76,3 +76,30 @@ def test_delete_requires_token(client):
     assert client.delete(f"/missed-literature/{sid}").status_code == 401
     assert client.delete(f"/missed-literature/{sid}",
                          headers={"X-Admin-Token": "secret"}).status_code == 200
+
+
+def _post_ip(client, ip, doi):
+    return client.post("/gene/LENG8/missed-literature",
+                       json={"submitter": "a", "doi": doi, "reason": "r"},
+                       headers={"X-Forwarded-For": ip})
+
+
+def test_xff_keys_the_per_ip_limit(client, monkeypatch):
+    # The per-IP limit must bucket on the X-Forwarded-For client, not the proxy peer.
+    monkeypatch.setenv("AFFINAGE_SUBMISSIONS_RATE_PER_HOUR", "1")
+    monkeypatch.setenv("AFFINAGE_SUBMISSIONS_GLOBAL_PER_HOUR", "100")
+    monkeypatch.setattr(doimod, "validate_and_resolve",
+                        lambda raw: ResolvedDOI(f"10.1/{raw}", "T", "c", 2024))
+    assert _post_ip(client, "9.9.9.9", "a").status_code == 200
+    assert _post_ip(client, "8.8.8.8", "b").status_code == 200   # different client → own bucket
+    assert _post_ip(client, "9.9.9.9", "c").status_code == 429   # same client as #1 → limited
+
+
+def test_global_cap_429(client, monkeypatch):
+    # The global cap fires regardless of per-IP, even from a fresh client IP.
+    monkeypatch.setenv("AFFINAGE_SUBMISSIONS_RATE_PER_HOUR", "100")
+    monkeypatch.setenv("AFFINAGE_SUBMISSIONS_GLOBAL_PER_HOUR", "1")
+    monkeypatch.setattr(doimod, "validate_and_resolve",
+                        lambda raw: ResolvedDOI(f"10.1/{raw}", "T", "c", 2024))
+    assert _post_ip(client, "1.1.1.1", "a").status_code == 200
+    assert _post_ip(client, "2.2.2.2", "b").status_code == 429   # global cap=1 already hit

@@ -41,6 +41,13 @@ def rate_per_hour() -> int:
         return 5
 
 
+def global_per_hour() -> int:
+    try:
+        return int(os.environ.get("AFFINAGE_SUBMISSIONS_GLOBAL_PER_HOUR", "50"))
+    except ValueError:
+        return 50
+
+
 def ip_hash(ip: str) -> str:
     salt = os.environ.get("AFFINAGE_SUBMISSIONS_SALT", "affinage")
     return hashlib.sha256(f"{salt}:{ip}".encode()).hexdigest()
@@ -107,6 +114,15 @@ def recent_count(ip_hash_val: str, *, path: Path | None = None) -> int:
         return conn.execute(
             "SELECT COUNT(*) FROM missed_literature WHERE ip_hash=? AND created_at>=?",
             (ip_hash_val, cutoff)).fetchone()[0]
+
+
+def recent_count_global(*, path: Path | None = None) -> int:
+    init_db(path)
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    with _conn(path) as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM missed_literature WHERE created_at>=?",
+            (cutoff,)).fetchone()[0]
 
 
 def hide(submission_id: int, *, path: Path | None = None) -> bool:

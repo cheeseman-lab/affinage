@@ -11,6 +11,15 @@ from affinage_web import db, doi, submissions
 router = APIRouter()
 
 
+def _client_ip(request: Request) -> str:
+    # Behind Railway's proxy, request.client.host is the proxy; the real client
+    # is the first hop in X-Forwarded-For. Fall back to the direct peer.
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return (request.client.host if request.client else "") or ""
+
+
 class SubmitBody(BaseModel):
     submitter: str = ""
     doi: str = ""
@@ -30,10 +39,11 @@ def submit(symbol: str, body: SubmitBody, request: Request):
     if not submitter or len(submitter) > 80 or not reason or len(reason) > 500:
         raise HTTPException(400, "Name and reason are required (name ≤80, reason ≤500).")
 
-    ip = (request.client.host if request.client else "") or ""
-    iph = submissions.ip_hash(ip)
+    iph = submissions.ip_hash(_client_ip(request))
     if submissions.recent_count(iph) >= submissions.rate_per_hour():
         raise HTTPException(429, "Too many submissions from your network; try later.")
+    if submissions.recent_count_global() >= submissions.global_per_hour():
+        raise HTTPException(429, "The submission queue is busy right now; try later.")
 
     try:
         resolved = doi.validate_and_resolve(body.doi)
