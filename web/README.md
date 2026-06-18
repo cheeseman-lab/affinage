@@ -164,6 +164,20 @@ Dockerfile pins `AFFINAGE_DB_PATH=/data/affinage.db`.
 - SQLite read-only via URI mode (`mode=ro`)
 - Verified locally against the 19,291-gene snapshot DB.
 
+## Missed-literature submissions
+
+Community submissions live in a separate writable SQLite on the Railway volume
+(`AFFINAGE_SUBMISSIONS_DB_PATH`, default `<AFFINAGE_DB_PATH dir>/submissions.db`).
+
+Env controls:
+- `AFFINAGE_SUBMISSIONS_ENABLED=0` — kill-switch (hides the card, rejects posts).
+- `AFFINAGE_SUBMISSIONS_RATE_PER_HOUR` — per-IP cap (default 5).
+- `AFFINAGE_ADMIN_TOKEN` — required as `X-Admin-Token` for `DELETE /missed-literature/{id}`.
+- `AFFINAGE_SUBMISSIONS_SALT` — salts the stored IP hash.
+
+Moderate from the volume: `python scripts/moderate_submissions.py list` /
+`... hide <id>`. Removal is a soft-delete (`hidden=1`).
+
 ## Notes
 
 - **No auth.** The service is intentionally public.
