@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
-from affinage_web import audit_flags, db
+from affinage_web import audit_flags, db, submissions
 from affinage_web.models import (
     CorpusPaper,
     DiscoveryRow,
@@ -652,6 +652,8 @@ def gene_page(request: Request, symbol: str) -> Any:
             "n_corpus": n_corpus,
             "n_cited_pmids": len(cited_pmids),
             "n_findings": len(discoveries),
+            "submissions": submissions.list_for_gene(record["gene"]),
+            "submissions_enabled": submissions.enabled(),
         },
     )
 

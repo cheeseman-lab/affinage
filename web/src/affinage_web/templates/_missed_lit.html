@@ -1,0 +1,58 @@
+<section id="missed-lit" class="gene-section missed-lit">
+  <details class="gene-section-details" open>
+    <summary>
+      <h2 class="gene-section-h">Missed literature</h2>
+      <span class="gene-section-sub">Know a paper Affinage missed for <strong>{{ gene }}</strong>? Flag it for the maintainers and the community.</span>
+      <span class="gene-section-toggle" aria-hidden="true"></span>
+    </summary>
+    <div class="gene-section-body">
+
+      {% if submissions %}
+      <ul class="missed-lit-list">
+        {% for s in submissions %}
+        <li class="missed-lit-item">
+          <a class="missed-lit-cite" href="https://doi.org/{{ s.doi }}" target="_blank" rel="noopener">{{ s.citation }} — {{ s.title }}</a>
+          <p class="missed-lit-reason">{{ s.reason }}</p>
+          <p class="missed-lit-meta">— {{ s.submitter }}, {{ s.created_at[:10] }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="missed-lit-empty">No submissions yet.</p>
+      {% endif %}
+
+      {% if submissions_enabled %}
+      <form id="missed-lit-form" class="missed-lit-form" action="/gene/{{ gene }}/missed-literature" method="post">
+        <input class="ml-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <label>Your name <input name="submitter" maxlength="80" required></label>
+        <label>Paper DOI <input name="doi" placeholder="10.1038/..." required></label>
+        <label>Why it matters for {{ gene }} <textarea name="reason" maxlength="500" required></textarea></label>
+        <button type="submit">Submit</button>
+        <p class="missed-lit-status" role="status"></p>
+      </form>
+      {% endif %}
+
+    </div>
+  </details>
+</section>
+<script>
+(() => {
+  const f = document.getElementById('missed-lit-form');
+  if (!f) return;
+  const status = f.querySelector('.missed-lit-status');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    status.textContent = 'Checking DOI…';
+    const body = {
+      submitter: f.submitter.value, doi: f.doi.value,
+      reason: f.reason.value, website: f.website.value,
+    };
+    const r = await fetch(f.action, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (r.ok) { status.textContent = 'Thanks — added.'; setTimeout(() => location.reload(), 700); }
+    else { const d = await r.json().catch(() => ({})); status.textContent = d.detail || 'Could not submit.'; }
+  });
+})();
+</script>
