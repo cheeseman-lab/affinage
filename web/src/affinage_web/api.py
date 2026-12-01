@@ -27,6 +27,7 @@ from affinage_web.models import (
     SearchHit,
     TeleologyStep,
     UniProtSummary,
+    Version,
 )
 
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -663,6 +664,14 @@ def gene_page(request: Request, symbol: str) -> Any:
 # ---------------------------------------------------------------------------
 
 
+def _require_gene(symbol: str) -> str:
+    """Canonical symbol for `symbol`, or 404 when Affinage has no record for it."""
+    canonical, _ = db.resolve_symbol(symbol)
+    if db.get_mechanistic_narrative(canonical) is None:
+        raise HTTPException(status_code=404, detail=f"Gene not found: {symbol}")
+    return canonical
+
+
 @router.get("/api/gene/{symbol}")
 def api_gene(symbol: str) -> JSONResponse:
     canonical, alias_kind = db.resolve_symbol(symbol)
@@ -717,13 +726,13 @@ def api_uniprot(symbol: str) -> UniProtSummary:
 
 @router.get("/api/discoveries/{symbol}", response_model=list[DiscoveryRow])
 def api_discoveries(symbol: str, limit: int = 10) -> list[DiscoveryRow]:
-    rows = db.get_discoveries(symbol, limit=limit)
+    rows = db.get_discoveries(_require_gene(symbol), limit=limit)
     return [DiscoveryRow(**r) for r in rows]
 
 
 @router.get("/api/corpus/{symbol}", response_model=list[CorpusPaper])
 def api_corpus(symbol: str, limit: int = 50) -> list[CorpusPaper]:
-    rows = db.get_corpus(symbol, limit=limit)
+    rows = db.get_corpus(_require_gene(symbol), limit=limit)
     return [CorpusPaper(**r) for r in rows]
 
 
@@ -747,7 +756,7 @@ def api_mechanism_profile(symbol: str) -> MechanismProfile:
     Useful for downstream automation that needs structured fields rather
     than free text.
     """
-    profile = db.get_mechanism_profile(symbol)
+    profile = db.get_mechanism_profile(_require_gene(symbol))
     return MechanismProfile(**profile)
 
 
@@ -767,6 +776,21 @@ def api_search(
     limit: int = Query(20, ge=1, le=100),
 ) -> list[SearchHit]:
     return [SearchHit(**r) for r in db.search_genes(q, limit=limit)]
+
+
+@router.get("/api/version", response_model=Version)
+def api_version() -> Version:
+    """Identify the DB snapshot being served, for reproducible crawls.
+
+    `snapshot` is `<corpus_cutoff>-<first 12 hex of content_sha256>`; it
+    changes only when the annotations change.
+    """
+    from affinage_web import __version__
+
+    try:
+        return Version(**db.get_version(), service_version=__version__)
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="Database not mounted")
 
 
 # ---------------------------------------------------------------------------

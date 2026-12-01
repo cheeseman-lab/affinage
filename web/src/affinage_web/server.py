@@ -159,6 +159,8 @@ def get_discoveries(symbol: str, limit: int = 10) -> str:
         symbol: HGNC gene symbol, e.g. "HJURP".
         limit: Max number of rows (1-100, default 10). Sorted by `idx` (chronological).
     """
+    if db.get_mechanistic_narrative(symbol) is None:
+        return json.dumps({"error": f"Gene not found: {symbol}"})
     rows = db.get_discoveries(symbol, limit=limit)
     if not rows:
         return json.dumps({"error": f"No discoveries for: {symbol}"})
@@ -219,6 +221,8 @@ def get_corpus(symbol: str, limit: int = 50) -> str:
         symbol: HGNC gene symbol, e.g. "HJURP".
         limit: Max papers (1-500, default 50).
     """
+    if db.get_mechanistic_narrative(symbol) is None:
+        return json.dumps({"error": f"Gene not found: {symbol}"})
     rows = db.get_corpus(symbol, limit=limit)
     if not rows:
         return json.dumps({"error": f"No corpus papers for: {symbol}"})
@@ -260,6 +264,8 @@ def get_mechanism_profile(symbol: str) -> str:
     Args:
         symbol: HGNC gene symbol, e.g. "HJURP".
     """
+    if db.get_mechanistic_narrative(symbol) is None:
+        return json.dumps({"error": f"Gene not found: {symbol}"})
     profile = db.get_mechanism_profile(symbol)
     return _fmt(profile, limit=20_000)
 

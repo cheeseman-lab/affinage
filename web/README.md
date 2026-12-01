@@ -9,6 +9,8 @@ SQLite database. Public, no auth — Railway-deployable.
 |---|---|
 | Search landing page | `GET /` |
 | Per-gene HTML view | `GET /gene/{symbol}` |
+| Corpus-wide statistics page | `GET /stats` |
+| Cluster map / per-gene graph pages | `GET /clusters`, `GET /graph/{symbol}` |
 | Interactive API docs (Swagger) | `GET /docs` |
 | Full record JSON | `GET /api/gene/{symbol}` |
 | Mechanistic narrative | `GET /api/mechanistic_narrative/{symbol}` |
@@ -20,12 +22,24 @@ SQLite database. Public, no auth — Railway-deployable.
 | Corpus papers | `GET /api/corpus/{symbol}` |
 | Cross-gene paper lookup by PMID | `GET /api/paper/{pmid}` |
 | Search | `GET /api/search?q=…&limit=20` |
+| Whole partner graph, clustered (one ~158 KB request) | `GET /api/clusters` |
+| One cluster's members + internal edges | `GET /api/cluster/{id}` |
+| Graph neighborhood of a gene (cytoscape JSON) | `GET /api/neighborhood/{symbol}?hops=1\|2` |
+| Snapshot identifier + corpus cutoff | `GET /api/version` |
 | Health | `GET /healthz` |
 | MCP transport | `*` under `/mcp` (FastMCP streamable HTTP) |
 
 **MCP tools (10):** `get_gene`, `get_mechanistic_narrative`, `get_discoveries`,
 `get_teleology`, `get_mechanism_profile`, `get_paper`, `get_corpus`,
 `get_uniprot`, `get_audit_flag`, `search_genes`.
+
+**Crawling.** Start with `/api/clusters`: it returns the cluster-level view of
+the whole partner graph in a single request, which a per-gene crawl of
+`/api/mechanism_profile` would take ~19k requests to rebuild. Record
+`/api/version` alongside any crawl — `snapshot` changes only when the
+annotations do, so two crawls with the same value saw the same Affinage.
+Per-gene endpoints return 404 for a symbol with no record; treat that as "no
+record", never as "uncharacterized".
 
 Lookups are HGNC alias-aware: a previous/alias symbol resolves to its current
 record (e.g. `ZNRD1` → `POLR1H`), with `resolved_from` reported in the response.

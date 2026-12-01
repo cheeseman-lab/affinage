@@ -45,6 +45,9 @@
         <tr><td><code>GET /api/paper/{pmid}</code></td><td>Paper lookup by PMID</td></tr>
         <tr><td><code>GET /api/search?q={term}</code></td><td>Full-text search across narratives</td></tr>
         <tr><td><code>GET /api/neighborhood/{symbol}?hops=N</code></td><td>Graph neighborhood (cytoscape JSON)</td></tr>
+        <tr><td><code>GET /api/clusters</code></td><td>Whole partner graph, clustered (one request)</td></tr>
+        <tr><td><code>GET /api/cluster/{id}</code></td><td>One cluster's members and edges</td></tr>
+        <tr><td><code>GET /api/version</code></td><td>Snapshot identifier and corpus cutoff</td></tr>
       </tbody>
     </table>
 

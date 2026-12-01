@@ -18,6 +18,7 @@ Both come from the same source-of-truth pipeline, so they should agree.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -152,6 +153,59 @@ def healthcheck() -> dict[str, Any]:
         n_genes = cur.execute("SELECT COUNT(*) FROM genes").fetchone()[0]
         n_open = cur.execute("SELECT COUNT(*) FROM gene_mechanistic_narrative").fetchone()[0]
     return {"genes": n_genes, "gene_mechanistic_narrative": n_open, "db_path": str(_db_path())}
+
+
+_version_cache: dict[str, Any] | None = None
+_version_lock = threading.Lock()
+
+
+def get_version() -> dict[str, Any]:
+    """Return a stable identifier for the DB snapshot this process is serving.
+
+    `content_sha256` hashes every gene's (symbol, run_date, mechanistic
+    narrative) in symbol order, so two deployments report the same value iff
+    they serve the same annotations. Each gene's corpus is retrieved when it
+    is annotated, so the newest run_date is the corpus cutoff. Cached once per
+    process — the DB only changes when it is replaced.
+    """
+    global _version_cache
+    if _version_cache is not None:
+        return _version_cache
+    with _version_lock:
+        if _version_cache is not None:
+            return _version_cache
+        h = hashlib.sha256()
+        n_genes = 0
+        run_min = run_max = ""
+        # Two table-order scans joined in Python: an ORDER BY on `genes` walks
+        # its blob-heavy rows in index order, which is random I/O over the file.
+        with cursor() as cur:
+            run_dates = dict(cur.execute("SELECT gene, run_date FROM genes").fetchall())
+            narratives = dict(
+                cur.execute(
+                    "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative"
+                ).fetchall()
+            )
+        for gene in sorted(run_dates):
+            run_date = run_dates[gene]
+            for field in (gene, run_date, narratives.get(gene)):
+                h.update((field or "").encode("utf-8"))
+                h.update(b"\0")
+            n_genes += 1
+            if run_date:
+                run_min = run_date if not run_min else min(run_min, run_date)
+                run_max = max(run_max, run_date)
+        digest = h.hexdigest()
+        cutoff = run_max[:10]
+        _version_cache = {
+            "snapshot": f"{cutoff or 'empty'}-{digest[:12]}",
+            "content_sha256": digest,
+            "corpus_cutoff": cutoff,
+            "run_date_min": run_min,
+            "run_date_max": run_max,
+            "genes": n_genes,
+        }
+    return _version_cache
 
 
 # ---------------------------------------------------------------------------

@@ -94,3 +94,13 @@ class Health(BaseModel):
     db_path: str
     genes: int
     gene_mechanistic_narrative: int
+
+
+class Version(BaseModel):
+    snapshot: str
+    content_sha256: str
+    corpus_cutoff: str
+    run_date_min: str
+    run_date_max: str
+    genes: int
+    service_version: str
