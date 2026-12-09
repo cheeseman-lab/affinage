@@ -1,16 +1,17 @@
-"""Calibrated local Qwen3 judge for Affinage pairwise and mechanistic evaluation.
+"""Calibrated local Qwen3 judge for Affinage pairwise, faithfulness, and mechanistic evaluation.
 
 Replaces the uncalibrated Mixtral-based Prometheus-8x7b judge (κ = -0.034 vs.
 blinded human biologists; 100W/10T/0L) with an open-weight, cross-family Qwen3
 judge (default: Qwen/Qwen3-14B in bfloat16 via vLLM with prefix caching) running
 on a single 48 GB GPU.
 
-Implements the exact `.relative_grade(...)` interface expected by
-`scripts/run_pairwise_eval.py`, plus:
+Implements the `.relative_grade(...)` and `.absolute_grade(...)` interfaces
+expected by `scripts/run_pairwise_eval.py`, `scripts/run_faithfulness_eval.py`,
+`scripts/run_faithfulness_genome.py`, and `scripts/run_prometheus_all.py`, plus:
   - `trim_to_word_budget`: sentence-boundary length-matched control
   - `QwenVLLMJudge.audit_mechanistic_claims`: mechanism-only factual claim
     decomposition excluding clinical/disease filler
-  - Optional PEFT LoRA adapter loading via vLLM (`lora_path`)
+  - Optional PEFT LoRA adapter loading via vLLM (`lora_path`) for pairwise grading
 """
 
 from __future__ import annotations
@@ -78,6 +79,31 @@ Decompose ONLY concrete molecular/cellular mechanism claims (exclude clinical/di
   "notes": "1 sentence summary"
 }}"""
 
+FAITHFULNESS_SYSTEM = (
+    "You are an expert molecular biologist auditing whether a single factual claim "
+    "about a human gene is consistent with its cited PubMed abstract(s). "
+    "Follow the 1-5 rubric literally: 1 = Contradicted (opposite claim or wrong gene/paralog), "
+    "2 = Unsupported (specific invented partner, substrate, activity, or mechanism absent from "
+    "the abstract), 3-5 = Supported (consistent with the abstract, even if synthesized more "
+    "broadly or using standard gene nomenclature). Output ONLY a single valid JSON object "
+    'with keys `"score"` (integer 1-5) and `"rationale"` (1 concise sentence).'
+)
+
+FAITHFULNESS_USER_TMPL = """\
+{instruction}
+
+### Evaluation Rubric
+{rubric}
+
+### Claim to Verify
+{claim}
+
+### Cited Reference Abstract(s)
+{reference}
+
+Return ONLY JSON:
+{{"score": <1|2|3|4|5>, "rationale": "1 concise sentence"}}"""
+
 
 def parse_json_object(text: str) -> dict[str, Any]:
     """Extract the first JSON object from a model response (handles markdown fences and <think>)."""
@@ -104,6 +130,25 @@ def normalize_winner(raw: Any) -> str:
     if s in {"B", "RESPONSE B", "ASSISTANT B"}:
         return "B"
     return TIE
+
+
+def normalize_faithfulness_score(raw: Any) -> int:
+    """Normalize a judge faithfulness score to an integer in 1..5."""
+    if isinstance(raw, bool):
+        return 4 if raw else 2
+    if isinstance(raw, (int, float)):
+        return max(1, min(5, int(round(raw))))
+    s = str(raw or "").strip().lower()
+    m = re.search(r"\b([1-5])\b", s)
+    if m:
+        return int(m.group(1))
+    if "contradict" in s:
+        return 1
+    if "unsupport" in s:
+        return 2
+    if "support" in s or "faithful" in s:
+        return 4
+    return 2
 
 
 def trim_to_word_budget(text: str, target_words: int) -> str:
@@ -229,6 +274,45 @@ class QwenVLLMJudge:
             except Exception as exc:
                 scores.append(TIE)
                 feedbacks.append(f"parse_error: {exc}")
+        return feedbacks, scores
+
+    def absolute_grade(
+        self,
+        *,
+        instructions: list[str],
+        responses: list[str],
+        rubric: str,
+        reference_answers: list[str],
+    ) -> tuple[list[str], list[int]]:
+        """Grade single claims against cited reference abstracts; returns (feedbacks, scores 1-5)."""
+        cap = self.max_chars_per_text
+        users = [
+            FAITHFULNESS_USER_TMPL.format(
+                instruction=instr,
+                rubric=rubric,
+                claim=claim[:cap],
+                reference=ref[:cap],
+            )
+            for instr, claim, ref in zip(instructions, responses, reference_answers)
+        ]
+        max_tok = 512 if self.enable_thinking else 160
+        # Always use base weights (use_lora=False): LoRA is calibrated for pairwise judging only.
+        raw_texts = self._generate(FAITHFULNESS_SYSTEM, users, max_tokens=max_tok, use_lora=False)
+        feedbacks: list[str] = []
+        scores: list[int] = []
+        for raw in raw_texts:
+            try:
+                obj = parse_json_object(raw)
+                scores.append(normalize_faithfulness_score(obj.get("score")))
+                feedbacks.append(str(obj.get("rationale", "")).strip())
+            except Exception as exc:
+                m = re.search(r'"score"\s*:\s*([1-5])', raw)
+                if m:
+                    scores.append(int(m.group(1)))
+                    feedbacks.append(raw[:160])
+                else:
+                    scores.append(2)
+                    feedbacks.append(f"parse_error: {exc}")
         return feedbacks, scores
 
     def audit_mechanistic_claims(
