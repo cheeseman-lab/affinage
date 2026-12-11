@@ -35,7 +35,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
-SBATCH = SCRIPTS / "eval_prometheus_all_a6000.sbatch"
+SBATCH = SCRIPTS / "eval_qwen_all.sbatch"
 
 WINNING_DB = "results/100_gene.db"
 COHORT_TXT = "results/cohort/cohort.txt"

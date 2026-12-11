@@ -119,9 +119,10 @@ python scripts/run_cohort_paper.py
 # Deterministic audit (R1–R10) over a built DB
 python scripts/detect_audit_flags.py --db results/affinage.db
 
-# Prometheus evaluation (GPU; faithfulness + pairwise vs UniProt)
-sbatch scripts/eval_prometheus_all.sbatch          # cohort
-sbatch scripts/eval_prometheus_genome.sbatch       # genome pairwise (chunked/resumable)
+# Qwen3-14B evaluation (GPU; faithfulness + pairwise vs UniProt + mechanistic audit)
+sbatch scripts/eval_qwen_all.sbatch                # cohort matrix
+sbatch scripts/eval_qwen_pairwise.sbatch --all     # genome pairwise (chunked/resumable)
+sbatch scripts/eval_qwen_faithfulness.sbatch --all # genome faithfulness (chunked/resumable)
 
 # Web-service projection tables + paper figures
 python scripts/build_web_projections.py --db results/affinage.db

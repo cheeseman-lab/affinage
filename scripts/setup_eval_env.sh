@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Reproducible setup for the Affinage eval stack (Prometheus pairwise judge +
-# faithfulness scoring). This is the tracked source of truth for the otherwise
-# ad-hoc env build + model download.
+# Reproducible setup for the Affinage eval stack (Qwen3-14B pairwise,
+# mechanistic, and faithfulness judge). This is the tracked source of truth for
+# the otherwise ad-hoc env build + model download.
 #
 # Two deliberate choices:
 #   1. SEPARATE conda env (affinage_eval). vllm is heavy and GPU/CUDA-specific;
 #      do NOT install it into the pipeline `affinage` env.
 #   2. Model weights live IN-REPO under .cache/huggingface (gitignored), NOT in
-#      $HOME — the prometheus-8x7b weights are ~90GB and $HOME is quota-limited.
+#      $HOME — Qwen3-14B weights are ~28GB and $HOME is quota-limited.
 #
 # Usage (from the repo root, on a GPU node so --torch-backend=auto can detect the
 # driver — e.g. srun --partition=nvidia-A100-20 --gres=gpu:1 ... bash scripts/setup_eval_env.sh):
@@ -40,8 +40,8 @@ conda activate affinage_eval
 # compatibility on a 12.6 driver. (See the [eval] block in pyproject.toml for why 0.10.2.)
 uv pip install -e ".[eval]" --torch-backend=auto
 
-# 2. Prometheus-8x7b judge weights -> the in-repo cache (NOT $HOME).
-huggingface-cli download prometheus-eval/prometheus-8x7b-v2.0
+# 2. Qwen3-14B judge weights -> the in-repo cache (NOT $HOME).
+huggingface-cli download Qwen/Qwen3-14B
 
-echo "Done: affinage_eval ready; prometheus-8x7b cached under $HF_HOME"
-echo "Next: sbatch scripts/eval_pairwise.sbatch  (runs the GPU judge over the cohort)"
+echo "Done: affinage_eval ready; Qwen/Qwen3-14B cached under $HF_HOME"
+echo "Next: sbatch scripts/eval_qwen_all.sbatch  (runs the GPU judge over the cohort)"
