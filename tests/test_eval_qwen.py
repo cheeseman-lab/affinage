@@ -16,7 +16,10 @@ from affinage.eval_qwen import (
 
 
 def test_parse_json_object_handles_fences_and_think_tags():
-    raw = '<think>comparing mechanisms...</think>\n```json\n{"winner": "A", "rationale": "More specific."}\n```'
+    raw = (
+        "<think>comparing mechanisms...</think>\n"
+        '```json\n{"winner": "A", "rationale": "More specific."}\n```'
+    )
     obj = parse_json_object(raw)
     assert obj["winner"] == "A"
     assert obj["rationale"] == "More specific."
@@ -36,9 +39,13 @@ def test_normalize_winner_maps_variants():
 def test_length_match_pair_trims_longer_at_sentence_boundaries():
     short = " ".join(f"word{i}" for i in range(30)) + "."
     long_txt = (
-        "First mechanistic sentence with twenty words " + " ".join(f"a{i}" for i in range(15)) + ". "
-        "Second mechanistic sentence with twenty words " + " ".join(f"b{i}" for i in range(15)) + ". "
-        "Third sentence that should be trimmed cleanly " + " ".join(f"c{i}" for i in range(40)) + "."
+        "First mechanistic sentence with twenty words "
+        + " ".join(f"a{i}" for i in range(15))
+        + ". Second mechanistic sentence with twenty words "
+        + " ".join(f"b{i}" for i in range(15))
+        + ". Third sentence that should be trimmed cleanly "
+        + " ".join(f"c{i}" for i in range(40))
+        + "."
     )
     a_trim, b_trim = length_match_pair(long_txt, short)
     assert b_trim == short

@@ -275,9 +275,22 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--tensor-parallel", type=int, default=1)
-    ap.add_argument("--lora-path", type=str, default=None, help="optional PEFT LoRA adapter directory for pairwise grading")
-    ap.add_argument("--length-match", action="store_true", help="trim longer text at sentence boundaries to match word count")
-    ap.add_argument("--mechanistic", action="store_true", help="also write mechanism-only claim decomposition (mechanistic_claims.jsonl)")
+    ap.add_argument(
+        "--lora-path",
+        type=str,
+        default=None,
+        help="optional PEFT LoRA adapter directory for pairwise grading",
+    )
+    ap.add_argument(
+        "--length-match",
+        action="store_true",
+        help="trim longer text at sentence boundaries to match word count",
+    )
+    ap.add_argument(
+        "--mechanistic",
+        action="store_true",
+        help="also write mechanism-only claim decomposition (mechanistic_claims.jsonl)",
+    )
     ap.add_argument("--db", type=Path, default=DB_PATH)
     ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
     ap.add_argument("--reference-db", type=Path, default=None)

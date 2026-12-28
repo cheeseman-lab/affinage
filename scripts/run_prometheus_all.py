@@ -65,7 +65,6 @@ from affinage.bucket_manifest import (
 from affinage.bucket_manifest import (
     winning_vs_comparison_name as _winning_vs_name,
 )
-
 from affinage.eval_qwen import DEFAULT_QWEN_MODEL, QwenVLLMJudge
 
 DEFAULT_MODEL = DEFAULT_QWEN_MODEL

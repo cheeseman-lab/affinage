@@ -1,4 +1,5 @@
 import pytest
+
 from affinage_web import submissions as S
 from affinage_web.doi import ResolvedDOI
 

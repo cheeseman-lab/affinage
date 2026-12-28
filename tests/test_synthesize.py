@@ -6,8 +6,7 @@ from affinage.synthesize import _parse_narrative, synthesize_narrative
 
 GOOD_JSON = {
     "mechanistic_narrative": (
-        "CDCA3 acts as an SCF substrate receptor that ubiquitinates Wee1 "
-        "at G2/M [PMID:12679038]."
+        "CDCA3 acts as an SCF substrate receptor that ubiquitinates Wee1 at G2/M [PMID:12679038]."
     ),
     "teleology": [
         {

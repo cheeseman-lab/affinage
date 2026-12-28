@@ -17,7 +17,6 @@ import json
 import logging
 import math
 import os
-from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.streamable_http import TransportSecuritySettings
@@ -45,14 +44,17 @@ Each gene record contains:
   - corpus_meta: ranked source papers
 
 Use `get_mechanistic_narrative(symbol)` for a quick, citation-anchored summary.
-Use `get_discoveries(symbol)` to see the evidence chain Stage 1 extracted (each row carries the PMIDs).
-Use `get_teleology(symbol)` for the causal narrative — how the mechanism was figured out, year by year, with open gaps.
-Use `get_mechanism_profile(symbol)` for the machine-readable classification (GO/Reactome terms, partners, complexes).
+Use `get_discoveries(symbol)` for the Stage 1 evidence chain (each row carries PMIDs).
+Use `get_teleology(symbol)` for the causal narrative — how the mechanism was uncovered
+year by year, with open gaps.
+Use `get_mechanism_profile(symbol)` for machine-readable terms (GO/Reactome, partners,
+complexes).
 Use `search_genes(query)` to find genes whose narratives mention a process or term.
 Use `get_corpus(symbol)` to see the citation-ranked source papers Stage 1 read.
 Use `get_paper(pmid)` for cross-gene lookup: which Affinage genes cite this PubMed paper.
 Use `get_uniprot(symbol)` for an independent UniProt reference (the LLM never sees this).
-Use `get_audit_flag(symbol)` to check whether a narrative was held by the deterministic R1–R10 QC rules (wrong-gene, refusal, alt-product); null means unflagged.
+Use `get_audit_flag(symbol)` to check whether a narrative was held by the deterministic
+R1–R10 QC rules (wrong-gene, refusal, alt-product); null means unflagged.
 Use `get_gene(symbol)` for the full record, including prefetch_data for
 panels not exposed by the smaller tools.
 
@@ -350,6 +352,7 @@ def _build_app():
 
     api_app.include_router(fastapi_router)
     from affinage_web.submissions_routes import router as submissions_router
+
     api_app.include_router(submissions_router)
     # Mount the FastMCP ASGI app at root so its `/mcp` route stays at `/mcp`.
     # This lets the rest of FastAPI's routes win (FastAPI is dispatched first

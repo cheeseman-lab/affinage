@@ -244,12 +244,25 @@ code {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 1rem; flex-wrap: wrap;
 }
+.foot-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
 .foot-mark {
   font-family: var(--sans);
   font-weight: 600;
   font-size: 1rem;
   color: var(--ink);
 }
+.foot-license {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.foot-license a { color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
+.foot-license a:hover { color: var(--violet); }
 .foot-links { display: flex; gap: 1.2rem; font-size: 0.85rem; }
 .foot-links a { color: var(--ink-3); }
 .foot-links a:hover { color: var(--violet); }
@@ -1563,6 +1576,30 @@ code {
   color: var(--ink-2);
 }
 .rule-list li { margin: 0.3rem 0; }
+
+.reuse-callout {
+  margin: 1.25rem 0 1.75rem;
+  padding: 0.95rem 1.15rem;
+  background: var(--paper-2);
+  border: 1px solid var(--rule-soft);
+  border-left: 3px solid var(--violet);
+  border-radius: var(--rad);
+  font-size: 0.9rem;
+  line-height: 1.58;
+  color: var(--ink-2);
+}
+.reuse-callout-h {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--violet);
+  margin-bottom: 0.4rem;
+}
+.reuse-callout p { margin: 0 0 0.5rem; }
+.reuse-callout p:last-child { margin-bottom: 0; }
+.reuse-callout .rule-list { margin: 0.4rem 0 0.5rem; font-size: 0.88rem; }
 
 /* =========================================================================
    API PAGE

@@ -297,24 +297,41 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     for val, color in ((win, MOSS), (tie, GREY), (loss, CRIMSON)):
         axA.barh([0], [val], left=left, color=color, height=0.62)
         left += val
-    axA.text(win / 2, 0, f"{win:,} Affinage wins", ha="center", va="center",
-             color="white", fontweight="bold", fontsize=11)
+    axA.text(
+        win / 2,
+        0,
+        f"{win:,} Affinage wins",
+        ha="center",
+        va="center",
+        color="white",
+        fontweight="bold",
+        fontsize=11,
+    )
     axA.set_xlim(0, max(n, 1))
     axA.set_ylim(-0.7, 0.45)
     axA.set_xticks([])
     axA.set_yticks([])
     for s in axA.spines.values():
         s.set_visible(False)
-    axA.set_title(f"A   Head-to-head quality: Affinage wins {win_rate:.1f}%",
-                  loc="left", fontweight="bold", fontsize=13)
+    axA.set_title(
+        f"A   Head-to-head quality: Affinage wins {win_rate:.1f}%",
+        loc="left",
+        fontweight="bold",
+        fontsize=13,
+    )
     legA = axA.legend(
         handles=[
             plt.Rectangle((0, 0), 1, 1, color=MOSS, label=f"Affinage wins ({win:,})"),
             plt.Rectangle((0, 0), 1, 1, color=GREY, label=f"tie ({tie:,})"),
             plt.Rectangle((0, 0), 1, 1, color=CRIMSON, label=f"UniProt wins ({loss})"),
         ],
-        frameon=False, ncol=3, loc="upper left", bbox_to_anchor=(0.0, -0.04), fontsize=8,
-        handlelength=1.1, columnspacing=1.0,
+        frameon=False,
+        ncol=3,
+        loc="upper left",
+        bbox_to_anchor=(0.0, -0.04),
+        fontsize=8,
+        handlelength=1.1,
+        columnspacing=1.0,
     )
     legA._legend_box.align = "left"
 
@@ -328,8 +345,16 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     for i in range(2):
         for j in range(2):
             tc = "white" if norm[i, j] / vmax > 0.5 else INK
-            axB.text(j, i, f"{grid[i, j]:,}", ha="center", va="center",
-                     fontsize=15, color=tc, fontweight="bold")
+            axB.text(
+                j,
+                i,
+                f"{grid[i, j]:,}",
+                ha="center",
+                va="center",
+                fontsize=15,
+                color=tc,
+                fontweight="bold",
+            )
 
     # hard-miss cell (0,1): in-cell breakdown bar, below the centered total.
     hm_n = max(grid[0, 1], 1)
@@ -342,16 +367,27 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     x = bx0
     for val, color, _lab in segs:
         w = bw * val / hm_n
-        axB.add_patch(plt.Rectangle((x, by), w, bh, facecolor=color, edgecolor="white",
-                                    lw=0.6, zorder=6))
+        axB.add_patch(
+            plt.Rectangle((x, by), w, bh, facecolor=color, edgecolor="white", lw=0.6, zorder=6)
+        )
         if val / hm_n > 0.15:
-            axB.text(x + w / 2, by + bh / 2, f"{val}", ha="center", va="center",
-                     color="white", fontsize=7.0, fontweight="bold", zorder=7)
+            axB.text(
+                x + w / 2,
+                by + bh / 2,
+                f"{val}",
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=7.0,
+                fontweight="bold",
+                zorder=7,
+            )
         x += w
 
     # Violet outline marks the head-to-head cell scored in Panel A (label in legend).
-    axB.add_patch(plt.Rectangle((-0.5, -0.5), 1.0, 1.0, fill=False, edgecolor=VIOLET,
-                                linewidth=2.4, zorder=5))
+    axB.add_patch(
+        plt.Rectangle((-0.5, -0.5), 1.0, 1.0, fill=False, edgecolor=VIOLET, linewidth=2.4, zorder=5)
+    )
 
     row_labels = ["UniProt function\n($>$60 chars)", "UniProt absent /\nstub ($\\leq$60 chars)"]
     col_labels = ["Affinage\nnarrative", "no usable\nnarrative"]
@@ -364,13 +400,21 @@ def render_pairwise_coverage(rows: list[dict], pair: dict, out: Path) -> None:
     axB.tick_params(length=0)
     for s in axB.spines.values():
         s.set_visible(False)
-    axB.set_title(f"B   Genome coverage ({total:,} genes)",
-                  loc="left", fontweight="bold", fontsize=13)
+    axB.set_title(
+        f"B   Genome coverage ({total:,} genes)", loc="left", fontweight="bold", fontsize=13
+    )
     handles = [plt.Rectangle((0, 0), 1, 1, color=col, label=lab) for _v, col, lab in segs]
     legB = axB.legend(
-        handles=handles, title=f"Hard-miss cell (n = {grid[0, 1]:,})",
-        frameon=False, loc="upper left", bbox_to_anchor=(0.0, -0.10), fontsize=7.5,
-        title_fontsize=8.5, handlelength=1.1, ncol=1, columnspacing=1.2,
+        handles=handles,
+        title=f"Hard-miss cell (n = {grid[0, 1]:,})",
+        frameon=False,
+        loc="upper left",
+        bbox_to_anchor=(0.0, -0.10),
+        fontsize=7.5,
+        title_fontsize=8.5,
+        handlelength=1.1,
+        ncol=1,
+        columnspacing=1.2,
     )
     legB._legend_box.align = "left"
 

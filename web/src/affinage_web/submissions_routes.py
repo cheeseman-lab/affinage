@@ -1,4 +1,5 @@
 """Routes for community 'missed literature' submissions."""
+
 from __future__ import annotations
 
 import os

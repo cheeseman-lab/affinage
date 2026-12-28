@@ -55,7 +55,6 @@ from affinage.eval_faithfulness import (
     parse_corpus_abstracts,
     split_claims,
 )
-
 from affinage.eval_qwen import DEFAULT_QWEN_MODEL, QwenVLLMJudge
 
 DEFAULT_MODEL = DEFAULT_QWEN_MODEL

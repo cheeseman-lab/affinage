@@ -51,9 +51,8 @@ def main() -> None:
         sys.exit(f"DB not found or empty: {args.db}")
 
     size = args.db.stat().st_size
-    print(
-        f"Uploading {args.db} ({size / 1e9:.2f} GB) -> s3://{os.environ.get('S3_BUCKET', '<unset>')}/{args.key}"
-    )
+    bucket = os.environ.get("S3_BUCKET", "<unset>")
+    print(f"Uploading {args.db} ({size / 1e9:.2f} GB) -> s3://{bucket}/{args.key}")
     if args.dry_run:
         print("(dry run — not uploading)")
         return

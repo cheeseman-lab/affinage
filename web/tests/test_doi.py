@@ -1,12 +1,16 @@
 import pytest
+
 from affinage_web import doi as doimod
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("10.1038/s41586-020-2649-2", "10.1038/s41586-020-2649-2"),
-    ("https://doi.org/10.1038/Abc", "10.1038/abc"),
-    ("  doi:10.1101/2024.01.01.123 ", "10.1101/2024.01.01.123"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("10.1038/s41586-020-2649-2", "10.1038/s41586-020-2649-2"),
+        ("https://doi.org/10.1038/Abc", "10.1038/abc"),
+        ("  doi:10.1101/2024.01.01.123 ", "10.1101/2024.01.01.123"),
+    ],
+)
 def test_normalize(raw, expected):
     assert doimod.normalize(raw) == expected
 
@@ -42,6 +46,7 @@ def test_missing_fields_degrade_gracefully(monkeypatch):
 def test_not_found_raises_404(monkeypatch):
     def boom(d):
         raise doimod.DOIError("DOI not found", 404)
+
     monkeypatch.setattr(doimod, "_crossref_get", boom)
     with pytest.raises(doimod.DOIError) as e:
         doimod.validate_and_resolve("10.1234/missing")

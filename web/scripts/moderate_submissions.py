@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Operator CLI to review/hide missed-literature submissions on the volume."""
+
 import argparse
 import sqlite3
+
 from affinage_web import submissions as S
 
 
@@ -20,8 +22,12 @@ def main() -> None:
         else:
             with sqlite3.connect(str(S.db_path())) as c:
                 c.row_factory = sqlite3.Row
-                rows = [dict(r) for r in c.execute(
-                    "SELECT * FROM missed_literature WHERE hidden=0 ORDER BY id DESC")]
+                rows = [
+                    dict(r)
+                    for r in c.execute(
+                        "SELECT * FROM missed_literature WHERE hidden=0 ORDER BY id DESC"
+                    )
+                ]
         for r in rows:
             print(f"[{r['id']}] {r['gene']}  {r['doi']}  {r['citation']}  — {r['submitter']}")
     elif args.cmd == "hide":

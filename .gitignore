@@ -8,7 +8,9 @@ build/
 *.egg
 .env
 results/
-.cache/
+.cache
+tmp/
+work/
 *.log
 .ipynb_checkpoints/
 .DS_Store

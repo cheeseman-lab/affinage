@@ -169,6 +169,26 @@ the Workshop on Generative and Agentic AI for Biology at ICML 2026.
 }
 ```
 
-## License
+## License & Data Reuse
 
-See `LICENSE`.
+- **Software & code:** [MIT License](LICENSE).
+- **Generated mechanistic narratives, database & API outputs:**
+  [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (Creative Commons
+  Attribution–NonCommercial 4.0 International). Non-commercial academic and
+  open-repository reuse (e.g., NIH and community gene portals) is freely
+  permitted provided you include:
+  - attribution and citation (*Di Bernardo & Cheeseman, 2026*,
+    [arXiv:2607.02217](https://arxiv.org/abs/2607.02217)),
+  - an **AI-generated** label,
+  - the release version/date (available from `GET /api/version`), and
+  - a link back to `https://affinage.wi.mit.edu/gene/<SYMBOL>`.
+
+  Narratives describe **human protein-coding genes** — if displaying them on
+  non-human gene pages, flag them as human ortholog annotations. For web
+  portals, prefer local caching or periodic snapshots keyed by `/api/version`
+  rather than uncached live page-load queries. Commercial reuse inquiries should
+  be directed to the Whitehead Institute.
+- **Upstream reference metadata:** Literature records and companion display
+  metadata are sourced from PubMed/NCBI, bioRxiv/medRxiv, HGNC, UniProt, Human
+  Protein Atlas, OMIM, DepMap, and OpenCell, and remain subject to their
+  respective terms of use.

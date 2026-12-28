@@ -202,3 +202,22 @@ Moderate from the volume: `python scripts/moderate_submissions.py list` /
   pipeline at the repo root.
 - **No FTS.** Search uses SQL `LIKE` over `gene_mechanistic_narrative.mechanistic_narrative`
   and `gene_uniprot.full_name`. Adding FTS5 is a follow-up if needed.
+
+## License & Data Reuse
+
+- **Software & code:** [MIT License](../LICENSE).
+- **Generated mechanistic narratives, database & API/MCP outputs:**
+  [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (Creative Commons
+  Attribution–NonCommercial 4.0 International), freely permitting non-commercial
+  academic and open-repository reuse (e.g., NIH portals) with attribution, an
+  **AI-generated** label, release version/date (from `GET /api/version`), a link
+  back to `https://affinage.wi.mit.edu/gene/<SYMBOL>`, and citation
+  (*Di Bernardo & Cheeseman, 2026*,
+  [arXiv:2607.02217](https://arxiv.org/abs/2607.02217)).
+- **Human-gene scope & caching:** Narratives describe human protein-coding genes
+  (flag as human ortholog when displaying on non-human gene pages). Prefer local
+  caching or periodic snapshots over uncached live page-load queries. Commercial
+  reuse inquiries should be directed to the Whitehead Institute.
+- **Upstream reference metadata:** PubMed/NCBI, bioRxiv/medRxiv, HGNC, UniProt,
+  Human Protein Atlas, OMIM, DepMap, and OpenCell metadata displayed by the
+  service remains subject to each source's respective terms.

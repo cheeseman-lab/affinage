@@ -203,6 +203,55 @@
     </details>
   </section>
 
+  <section class="about-section" id="license">
+    <h2 class="about-section-h">License &amp; data reuse</h2>
+    <div class="reuse-callout">
+      <div class="reuse-callout-h">Summary</div>
+      <p>
+        <strong>Software &amp; code:</strong>
+        <a href="https://github.com/cheeseman-lab/affinage/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
+        <strong>Generated narratives, database &amp; API outputs:</strong>
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>
+        (Creative Commons Attribution–NonCommercial 4.0 International).
+      </p>
+      <p>
+        Non-commercial academic and open-repository reuse (including NIH and
+        community gene portals) is freely permitted under CC BY-NC 4.0. For
+        commercial reuse inquiries, please contact the Whitehead Institute.
+      </p>
+    </div>
+
+    <p class="api-note">
+      When displaying or redistributing Affinage narratives or API outputs in an
+      external portal or resource, please include:
+    </p>
+    <ul class="rule-list">
+      <li><strong>Attribution &amp; citation:</strong> credit Affinage and cite
+        <em>Di Bernardo &amp; Cheeseman, 2026</em>
+        (<a href="https://arxiv.org/abs/2607.02217" target="_blank" rel="noopener">arXiv:2607.02217</a>).</li>
+      <li><strong>AI-generated label:</strong> clearly identify the narrative as
+        AI-generated from the published literature.</li>
+      <li><strong>Release version / date:</strong> display the snapshot
+        identifier or build date (available via <code>GET /api/version</code>).</li>
+      <li><strong>Canonical link back:</strong> link to the gene page at
+        <code>https://affinage.wi.mit.edu/gene/&lt;SYMBOL&gt;</code>.</li>
+      <li><strong>Human-gene scope:</strong> Affinage narratives describe
+        human protein-coding genes; if displaying a narrative on a non-human
+        gene page, flag it as the human ortholog annotation.</li>
+      <li><strong>Caching over live page loads:</strong> cache responses locally
+        or ingest periodic snapshots keyed by <code>/api/version</code> rather
+        than issuing uncached live queries on every user page load.</li>
+    </ul>
+
+    <p class="api-note">
+      <strong>Upstream reference metadata:</strong> corpus records and display
+      metadata displayed alongside Affinage narratives are drawn from
+      PubMed/NCBI, bioRxiv/medRxiv, HGNC, UniProt, Human Protein Atlas, OMIM,
+      DepMap, and OpenCell, and remain subject to their respective licenses and
+      terms of use.
+    </p>
+  </section>
+
   <section class="about-section">
     <h2 class="about-section-h">Limitations</h2>
     <ul class="rule-list">

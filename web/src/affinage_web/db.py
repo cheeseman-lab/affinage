@@ -592,7 +592,7 @@ def get_corpus(gene: str, limit: int = 50) -> list[dict[str, Any]]:
 
 
 def search_genes(query: str, limit: int = 20) -> list[dict[str, Any]]:
-    """LIKE search over `gene_mechanistic_narrative.mechanistic_narrative` and `gene_uniprot.full_name`.
+    """LIKE search over `gene_mechanistic_narrative` and `gene_uniprot.full_name`.
 
     Returns at most `limit` rows, each a dict with gene, mechanistic_narrative_snippet,
     full_name. Uses two SELECTs unioned via Python so we can rank: name

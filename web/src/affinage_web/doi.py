@@ -1,4 +1,5 @@
 """Validate + resolve DOIs against Crossref for missed-literature submissions."""
+
 from __future__ import annotations
 
 import re
@@ -36,8 +37,9 @@ def normalize(raw: str) -> str:
 
 def _crossref_get(doi: str) -> dict:
     try:
-        resp = httpx.get(_CROSSREF + doi, headers={"User-Agent": _UA},
-                         timeout=_TIMEOUT, follow_redirects=True)
+        resp = httpx.get(
+            _CROSSREF + doi, headers={"User-Agent": _UA}, timeout=_TIMEOUT, follow_redirects=True
+        )
     except httpx.HTTPError:
         raise DOIError("Could not verify the DOI right now; please try again.", 502)
     if resp.status_code == 404:

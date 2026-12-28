@@ -28,13 +28,18 @@ REPO = Path(__file__).resolve().parent.parent
 COVERAGE_UNIPROT_MIN = 61
 NARRATIVE_MIN_CHARS = 100
 NARRATIVE_FAIL_PREFIXES = ("Stage 2 failed", "Parse failed")
-_PAIRWISE_REFUSAL = re.compile(r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I)
+_PAIRWISE_REFUSAL = re.compile(
+    r"^\s*(Insufficient on-target|No mechanistic|Parse failed|Unable to)", re.I
+)
 
 
 def _usable(n_disc: int, text: str) -> bool:
-    return (n_disc > 0 and len(text) >= NARRATIVE_MIN_CHARS
-            and not text.startswith(NARRATIVE_FAIL_PREFIXES)
-            and not _PAIRWISE_REFUSAL.match(text))
+    return (
+        n_disc > 0
+        and len(text) >= NARRATIVE_MIN_CHARS
+        and not text.startswith(NARRATIVE_FAIL_PREFIXES)
+        and not _PAIRWISE_REFUSAL.match(text)
+    )
 
 
 def main() -> None:
@@ -45,13 +50,19 @@ def main() -> None:
 
     con = sqlite3.connect(args.db)
     con.row_factory = sqlite3.Row
-    flags = {r["gene"]: r["rules_fired"] for r in con.execute("SELECT gene, rules_fired FROM gene_audit_flag")}
+    flags = {
+        r["gene"]: r["rules_fired"]
+        for r in con.execute("SELECT gene, rules_fired FROM gene_audit_flag")
+    }
 
     rows = []
     for g in con.execute("SELECT gene, n_discoveries FROM genes"):
         gene = g["gene"]
         nd = g["n_discoveries"] or 0
-        nr = con.execute("SELECT mechanistic_narrative FROM gene_mechanistic_narrative WHERE gene=?", (gene,)).fetchone()
+        nr = con.execute(
+            "SELECT mechanistic_narrative FROM gene_mechanistic_narrative WHERE gene=?",
+            (gene,),
+        ).fetchone()
         text = (nr["mechanistic_narrative"] if nr else "") or ""
         ur = con.execute("SELECT function_text FROM gene_uniprot WHERE gene=?", (gene,)).fetchone()
         ftext = (ur["function_text"] if ur else "") or ""

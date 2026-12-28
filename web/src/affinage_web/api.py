@@ -100,12 +100,18 @@ def _linkify_pmids(text: str) -> str:
 _FEATURED = [
     (
         "HJURP",
-        "Histone chaperone for the centromeric histone H3 variant CENP-A; required for inheritance of the centromere mark across cell division.",
+        (
+            "Histone chaperone for the centromeric histone H3 variant CENP-A; "
+            "required for inheritance of the centromere mark across cell division."
+        ),
         "centromere · chaperone",
     ),
     (
         "GPI",
-        "Glucose-6-phosphate isomerase; catalyzes the second step of glycolysis and moonlights as a secreted cytokine.",
+        (
+            "Glucose-6-phosphate isomerase; catalyzes the second step of glycolysis "
+            "and moonlights as a secreted cytokine."
+        ),
         "glycolysis · enzyme",
     ),
     (
@@ -115,12 +121,18 @@ _FEATURED = [
     ),
     (
         "MED9",
-        "Subunit of the Mediator complex bridging gene-specific transcription factors to RNA Pol II.",
+        (
+            "Subunit of the Mediator complex bridging gene-specific transcription "
+            "factors to RNA Pol II."
+        ),
         "transcription · complex",
     ),
     (
         "CDC20",
-        "Activator of the anaphase-promoting complex; a paper-source default of choice for QC stress-tests.",
+        (
+            "Activator of the anaphase-promoting complex; a paper-source default "
+            "of choice for QC stress-tests."
+        ),
         "mitosis · APC/C",
     ),
     (

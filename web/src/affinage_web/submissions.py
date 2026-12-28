@@ -2,6 +2,7 @@
 
 Separate from the read-only affinage.db. Lives on the Railway /data volume.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -12,8 +13,19 @@ from pathlib import Path
 
 from affinage_web.doi import ResolvedDOI
 
-_COLS = ["id", "gene", "submitter", "doi", "reason", "title", "citation",
-         "year", "created_at", "hidden", "ip_hash"]
+_COLS = [
+    "id",
+    "gene",
+    "submitter",
+    "doi",
+    "reason",
+    "title",
+    "citation",
+    "year",
+    "created_at",
+    "hidden",
+    "ip_hash",
+]
 
 
 class DuplicateError(Exception):
@@ -71,13 +83,21 @@ def init_db(path: Path | None = None) -> None:
                  year INTEGER, created_at TEXT NOT NULL,
                  hidden INTEGER NOT NULL DEFAULT 0, ip_hash TEXT)"""
         )
-        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_gene_doi "
-                     "ON missed_literature(gene, doi)")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_gene_doi ON missed_literature(gene, doi)"
+        )
         conn.commit()
 
 
-def add(gene: str, submitter: str, reason: str, resolved: ResolvedDOI,
-        ip_hash_val: str, *, path: Path | None = None) -> dict:
+def add(
+    gene: str,
+    submitter: str,
+    reason: str,
+    resolved: ResolvedDOI,
+    ip_hash_val: str,
+    *,
+    path: Path | None = None,
+) -> dict:
     init_db(path)
     now = datetime.now(timezone.utc).isoformat()
     with _conn(path) as conn:
@@ -87,14 +107,24 @@ def add(gene: str, submitter: str, reason: str, resolved: ResolvedDOI,
                    (gene, submitter, doi, reason, title, citation, year,
                     created_at, hidden, ip_hash)
                    VALUES (?,?,?,?,?,?,?,?,0,?)""",
-                (gene, submitter, resolved.doi, reason, resolved.title,
-                 resolved.citation, resolved.year, now, ip_hash_val),
+                (
+                    gene,
+                    submitter,
+                    resolved.doi,
+                    reason,
+                    resolved.title,
+                    resolved.citation,
+                    resolved.year,
+                    now,
+                    ip_hash_val,
+                ),
             )
             conn.commit()
         except sqlite3.IntegrityError:
             raise DuplicateError("That paper has already been submitted for this gene.")
-        row = conn.execute("SELECT * FROM missed_literature WHERE id=?",
-                           (cur.lastrowid,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM missed_literature WHERE id=?", (cur.lastrowid,)
+        ).fetchone()
         return dict(row)
 
 
@@ -102,8 +132,8 @@ def list_for_gene(gene: str, *, path: Path | None = None) -> list[dict]:
     init_db(path)
     with _conn(path) as conn:
         rows = conn.execute(
-            "SELECT * FROM missed_literature WHERE gene=? AND hidden=0 "
-            "ORDER BY id DESC", (gene,)).fetchall()
+            "SELECT * FROM missed_literature WHERE gene=? AND hidden=0 ORDER BY id DESC", (gene,)
+        ).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -113,7 +143,8 @@ def recent_count(ip_hash_val: str, *, path: Path | None = None) -> int:
     with _conn(path) as conn:
         return conn.execute(
             "SELECT COUNT(*) FROM missed_literature WHERE ip_hash=? AND created_at>=?",
-            (ip_hash_val, cutoff)).fetchone()[0]
+            (ip_hash_val, cutoff),
+        ).fetchone()[0]
 
 
 def recent_count_global(*, path: Path | None = None) -> int:
@@ -121,13 +152,12 @@ def recent_count_global(*, path: Path | None = None) -> int:
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     with _conn(path) as conn:
         return conn.execute(
-            "SELECT COUNT(*) FROM missed_literature WHERE created_at>=?",
-            (cutoff,)).fetchone()[0]
+            "SELECT COUNT(*) FROM missed_literature WHERE created_at>=?", (cutoff,)
+        ).fetchone()[0]
 
 
 def hide(submission_id: int, *, path: Path | None = None) -> bool:
     with _conn(path) as conn:
-        cur = conn.execute("UPDATE missed_literature SET hidden=1 WHERE id=?",
-                           (submission_id,))
+        cur = conn.execute("UPDATE missed_literature SET hidden=1 WHERE id=?", (submission_id,))
         conn.commit()
         return cur.rowcount > 0

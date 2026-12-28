@@ -67,7 +67,8 @@ Gene: {gene}
 ### Annotation 2 (UniProt)
 {uniprot_text}
 
-Decompose ONLY concrete molecular/cellular mechanism claims (exclude clinical/disease/prognosis mentions and vague filler). Return ONE JSON object:
+Decompose ONLY concrete molecular/cellular mechanism claims (exclude
+clinical/disease/prognosis mentions and vague filler). Return ONE JSON object:
 {{
   "n_mech_affinage": <int>,
   "n_mech_uniprot": <int>,
@@ -221,14 +222,21 @@ class QwenVLLMJudge:
             msgs = [{"role": "system", "content": system}, {"role": "user", "content": u}]
             try:
                 p = self.tokenizer.apply_chat_template(
-                    msgs, tokenize=False, add_generation_prompt=True, enable_thinking=self.enable_thinking
+                    msgs,
+                    tokenize=False,
+                    add_generation_prompt=True,
+                    enable_thinking=self.enable_thinking,
                 )
             except TypeError:
-                p = self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+                p = self.tokenizer.apply_chat_template(
+                    msgs, tokenize=False, add_generation_prompt=True
+                )
             prompts.append(p)
         return prompts
 
-    def _generate(self, system: str, users: list[str], max_tokens: int, use_lora: bool = False) -> list[str]:
+    def _generate(
+        self, system: str, users: list[str], max_tokens: int, use_lora: bool = False
+    ) -> list[str]:
         from vllm import SamplingParams
 
         prompts = self._format_prompts(system, users)
@@ -263,7 +271,9 @@ class QwenVLLMJudge:
             for instr, ra, rb in zip(instructions, responses_A, responses_B)
         ]
         max_tok = 1024 if self.enable_thinking else 320
-        raw_texts = self._generate(PAIRWISE_SYSTEM, users, max_tokens=max_tok, use_lora=bool(self.lora_path))
+        raw_texts = self._generate(
+            PAIRWISE_SYSTEM, users, max_tokens=max_tok, use_lora=bool(self.lora_path)
+        )
         feedbacks: list[str] = []
         scores: list[str] = []
         for raw in raw_texts:
@@ -284,7 +294,7 @@ class QwenVLLMJudge:
         rubric: str,
         reference_answers: list[str],
     ) -> tuple[list[str], list[int]]:
-        """Grade single claims against cited reference abstracts; returns (feedbacks, scores 1-5)."""
+        """Grade single claims against cited reference abstracts; returns (feedbacks, 1-5)."""
         cap = self.max_chars_per_text
         users = [
             FAITHFULNESS_USER_TMPL.format(

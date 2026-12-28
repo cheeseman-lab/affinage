@@ -660,8 +660,12 @@ def test_r5_recall_miss_fires_on_experimental_uniprot_with_ontarget_corpus():
     # UniProt not experimental (homology / curator) -> correct decline, no fire
     assert (
         r5_recall_miss(
-            "G", n_discoveries=0, n_ontarget_titles=3, uniprot_pmid_in_corpus=1,
-            uniprot_chars=400, uniprot_experimental=False,
+            "G",
+            n_discoveries=0,
+            n_ontarget_titles=3,
+            uniprot_pmid_in_corpus=1,
+            uniprot_chars=400,
+            uniprot_experimental=False,
         )
         is None
     )
@@ -673,8 +677,12 @@ def test_r5_recall_miss_fires_on_experimental_uniprot_with_ontarget_corpus():
     # thin UniProt FUNCTION -> no fire
     assert (
         r5_recall_miss(
-            "G", n_discoveries=0, n_ontarget_titles=3, uniprot_pmid_in_corpus=1,
-            uniprot_chars=30, uniprot_experimental=True,
+            "G",
+            n_discoveries=0,
+            n_ontarget_titles=3,
+            uniprot_pmid_in_corpus=1,
+            uniprot_chars=30,
+            uniprot_experimental=True,
         )
         is None
     )

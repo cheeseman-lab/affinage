@@ -222,9 +222,7 @@ def detect_flags(
                     )
         uniprot_func_pmids: dict[str, set[str]] = {}
         try:
-            for r in ccon.execute(
-                "SELECT gene, function_text FROM gene_uniprot"
-            ).fetchall():
+            for r in ccon.execute("SELECT gene, function_text FROM gene_uniprot").fetchall():
                 if r["function_text"]:
                     uniprot_func_pmids[r["gene"]] = set(
                         re.findall(r"PubMed:(\d+)", r["function_text"])
@@ -350,7 +348,10 @@ def detect_flags(
                         1
                         for t in corpus_titles.get(gene, [])
                         if any(
-                            re.search(r"(?<![A-Z0-9])" + re.escape(a) + r"(?![A-Z0-9])", (t or "").upper())
+                            re.search(
+                                r"(?<![A-Z0-9])" + re.escape(a) + r"(?![A-Z0-9])",
+                                (t or "").upper(),
+                            )
                             for a in {gene.upper(), *(x.upper() for x in gene_aliases)}
                             if len(a) >= 3
                         )

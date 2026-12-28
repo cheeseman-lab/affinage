@@ -51,10 +51,12 @@ where = ["."]
 include = ["affinage*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "web/src"]
+addopts = ["--basetemp=./tmp/pytest"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["web/src/affinage_web/prompts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]

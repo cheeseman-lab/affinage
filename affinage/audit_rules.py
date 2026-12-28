@@ -557,8 +557,11 @@ def r5_recall_miss(
     if not uniprot_experimental:
         return None
     if n_ontarget_titles >= 2 or uniprot_pmid_in_corpus >= 1:
-        ev = (f"{n_ontarget_titles} on-target corpus titles" if n_ontarget_titles >= 2
-              else f"{uniprot_pmid_in_corpus} UniProt-cited PMID(s) in corpus")
+        ev = (
+            f"{n_ontarget_titles} on-target corpus titles"
+            if n_ontarget_titles >= 2
+            else f"{uniprot_pmid_in_corpus} UniProt-cited PMID(s) in corpus"
+        )
         return Flag(
             rule="R5",
             subtype="recall_miss",
