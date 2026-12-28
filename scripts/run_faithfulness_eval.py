@@ -1,12 +1,12 @@
-"""Run claim-level faithfulness scoring with Prometheus-8x7b.
+"""Run claim-level faithfulness scoring with a local Qwen3-14B vLLM judge.
 
 For each gene: decompose the narrative into cited claims (affinage.eval_faithfulness),
 pull each claim's cited abstract from the corpus the model actually read, and have
-Prometheus score 1-5 whether the abstract supports the claim. Deterministic
+Qwen3-14B score 1-5 whether the abstract supports the claim. Deterministic
 verdicts (UNCITED synthesis sentences, ABSTRACT_MISSING) are counted without the
 judge. Writes per-claim scores + an aggregate faithfulness rate.
 
-GPU only — runs under scripts/eval_prometheus.sbatch (mode `faithfulness`).
+GPU only — runs under scripts/eval_qwen_faithfulness.sbatch.
 This runner is **cohort-scale only** — per-claim Prometheus scoring is too
 expensive for genome-wide use.
 
@@ -34,6 +34,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+from typing import Any
 
 from affinage.db import DB_PATH
 from affinage.eval.cohort import read_narratives, sample_cohort
@@ -55,7 +56,9 @@ from affinage.eval_faithfulness import (
     split_claims,
 )
 
-DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
+from affinage.eval_qwen import DEFAULT_QWEN_MODEL, QwenVLLMJudge
+
+DEFAULT_MODEL = DEFAULT_QWEN_MODEL
 
 # Faithfulness rubric (claim vs its cited abstract). Built into a Prometheus
 # SCORE_RUBRIC at runtime. Prometheus emits on its native 1-5 head, but the rubric
@@ -147,20 +150,18 @@ def _iter_judgeable(
 
 
 def _build_score_rubric() -> str:
-    from prometheus_eval.prompts import SCORE_RUBRIC_TEMPLATE
-
-    return SCORE_RUBRIC_TEMPLATE.format(
-        criteria=_CRITERIA,
-        score1_description=_SCORE_DESCS[1],
-        score2_description=_SCORE_DESCS[2],
-        score3_description=_SCORE_DESCS[3],
-        score4_description=_SCORE_DESCS[4],
-        score5_description=_SCORE_DESCS[5],
+    return (
+        f"[{_CRITERIA}]\n"
+        f"Score 1: {_SCORE_DESCS[1]}\n"
+        f"Score 2: {_SCORE_DESCS[2]}\n"
+        f"Score 3: {_SCORE_DESCS[3]}\n"
+        f"Score 4: {_SCORE_DESCS[4]}\n"
+        f"Score 5: {_SCORE_DESCS[5]}"
     )
 
 
 def run_faithfulness(
-    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    judge: Any,
     db: Path,
     prep_dir: Path,
     out: Path,
@@ -288,7 +289,7 @@ def main() -> None:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
+    ap.add_argument("--tensor-parallel", type=int, default=1)
     ap.add_argument("--db", type=Path, default=DB_PATH)
     ap.add_argument("--prep-dir", type=Path, default=PREP_DIR)
     ap.add_argument("--out", type=Path, default=Path("results/faithfulness_eval"))
@@ -296,12 +297,7 @@ def main() -> None:
 
     limit = None if args.all else (args.limit or None)
 
-    from prometheus_eval import PrometheusEval
-    from prometheus_eval.prompts import ABSOLUTE_PROMPT
-    from prometheus_eval.vllm import VLLM
-
-    model = VLLM(model=args.model, tensor_parallel_size=args.tensor_parallel)
-    judge = PrometheusEval(model=model, absolute_grade_template=ABSOLUTE_PROMPT)
+    judge = QwenVLLMJudge(model=args.model, tensor_parallel_size=args.tensor_parallel)
     run_faithfulness(judge, args.db, args.prep_dir, args.out, limit=limit, seed=args.seed)
 
 

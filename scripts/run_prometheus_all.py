@@ -66,7 +66,9 @@ from affinage.bucket_manifest import (
     winning_vs_comparison_name as _winning_vs_name,
 )
 
-DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
+from affinage.eval_qwen import DEFAULT_QWEN_MODEL, QwenVLLMJudge
+
+DEFAULT_MODEL = DEFAULT_QWEN_MODEL
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -231,21 +233,21 @@ def _is_done(comp: FaithfulnessComparison | PairwiseComparison) -> bool:
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Run the full Prometheus eval matrix with a single VLLM load."
+        description="Run the full Qwen3-14B eval matrix with a single vLLM load."
     )
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
-    ap.add_argument(
-        "--quantization",
-        default=None,
-        help="vLLM quantization method (e.g. fp8) to shrink the judge for smaller "
-        "GPUs; None = full bf16. Forwarded to the underlying vllm.LLM.",
-    )
+    ap.add_argument("--tensor-parallel", type=int, default=1)
     ap.add_argument(
         "--gpu-memory-utilization",
         type=float,
-        default=None,
+        default=0.90,
         help="vLLM gpu_memory_utilization override (e.g. 0.95 on tight VRAM).",
+    )
+    ap.add_argument(
+        "--lora-path",
+        type=Path,
+        default=None,
+        help="Optional PEFT LoRA adapter path for author-aligned pairwise judging.",
     )
     ap.add_argument("--limit", type=int, default=500, help="sample N genes per comparison")
     ap.add_argument("--seed", type=int, default=0)
@@ -302,27 +304,12 @@ def main() -> None:
         print(f"  {c.name}")
     print()
 
-    # -- SINGLE model + judge load (GPU) --------------------------------------
-    # Imported lazily so this file can be imported (and tested) without the
-    # eval stack installed on the head node.
-    from prometheus_eval import PrometheusEval
-    from prometheus_eval.prompts import ABSOLUTE_PROMPT, RELATIVE_PROMPT
-    from prometheus_eval.vllm import VLLM
-
-    vllm_kwargs: dict[str, Any] = {"tensor_parallel_size": args.tensor_parallel}
-    if args.quantization:
-        vllm_kwargs["quantization"] = args.quantization
-    if args.gpu_memory_utilization is not None:
-        vllm_kwargs["gpu_memory_utilization"] = args.gpu_memory_utilization
-    print(
-        f"Loading VLLM model: {args.model} (tensor_parallel={args.tensor_parallel}"
-        f"{', quant=' + args.quantization if args.quantization else ''}) …"
-    )
-    model = VLLM(model=args.model, **vllm_kwargs)
-    judge = PrometheusEval(
-        model=model,
-        absolute_grade_template=ABSOLUTE_PROMPT,
-        relative_grade_template=RELATIVE_PROMPT,
+    print(f"Loading Qwen3 vLLM judge: {args.model} (tensor_parallel={args.tensor_parallel}) …")
+    judge = QwenVLLMJudge(
+        model=args.model,
+        tensor_parallel_size=args.tensor_parallel,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+        lora_path=str(args.lora_path) if args.lora_path else None,
     )
     print("Model loaded.  Judge is shared across all comparisons.\n")
     # -------------------------------------------------------------------------

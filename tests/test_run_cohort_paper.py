@@ -57,7 +57,7 @@ def test_eval_is_sbatch_and_async():
     plan = rcp.build_plan()
     ev = next(s for s in plan if s.phase == "eval")
     assert ev.argv[0] == "sbatch"
-    assert "eval_prometheus_all_a6000.sbatch" in ev.argv[1]
+    assert "eval_qwen_all.sbatch" in ev.argv[1]
 
 
 def test_aggregate_is_cohort_target():

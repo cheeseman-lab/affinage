@@ -1,13 +1,12 @@
-"""Run the Affinage-vs-opponent pairwise head-to-head with Prometheus-8x7b.
+"""Run the Affinage-vs-opponent pairwise and mechanistic evaluation with Qwen3.
 
 Loads a cohort of genes that have BOTH a real Affinage narrative and an
 opponent text (UniProt function comment or baseline narrative), judges each pair
-in both orderings (blind + position-swapped) via Prometheus relative grading,
+in both orderings (blind + position-swapped) via Qwen3 (vLLM with prefix caching),
 adjudicates with the swap-robust rule in affinage.eval_pairwise, and writes
 per-gene verdicts + an aggregate win/tie/loss.
 
-GPU only — runs under scripts/eval_prometheus.sbatch (A100 x2, tensor-parallel).
-The model is loaded from the in-repo cache (HF_HOME=.cache/huggingface).
+GPU only — runs under scripts/eval_qwen_pairwise.sbatch (single L40S / 48 GB GPU).
 
 Two intended invocation patterns:
 
@@ -15,26 +14,12 @@ Two intended invocation patterns:
         python scripts/run_pairwise_eval.py --db results/100_gene.db \\
             --reference uniprot --reference-db results/affinage.db \\
             --out results/cohort/pairwise_vs_uniprot
-                                                       ^ (where gene_uniprot lives)
 
-  (b) Cohort variant vs cohort variant — for ablation comparisons:
-        python scripts/run_pairwise_eval.py --db results/ablation/SS.db \\
-            --reference baseline --reference-db results/ablation/SO.db \\
-            --out results/ablation/pairwise_SS_vs_SO
-        (compares SS narrative vs SO narrative; uses gene_mechanistic_narrative on both sides)
-
-    python scripts/run_pairwise_eval.py --limit 500            # sampled run
-    python scripts/run_pairwise_eval.py --all                  # full cohort
-
-    # candidate vs UniProt
-    python scripts/run_pairwise_eval.py --db results/100_gene.db \
-        --reference uniprot --reference-db results/affinage.db \
-        --out results/cohort/pairwise_vs_uniprot
-
-    # candidate vs baseline narrative
-    python scripts/run_pairwise_eval.py --db results/100_gene.db \
-        --reference baseline --reference-db results/affinage.db \
-        --out results/cohort/pairwise_vs_baseline
+  (b) Length-matched control or mechanism-only claim decomposition:
+        python scripts/run_pairwise_eval.py --all --chunk-size 500 \\
+            --length-match --out results/pairwise_lenmatch
+        python scripts/run_pairwise_eval.py --all --chunk-size 500 \\
+            --mechanistic --out results/pairwise_mech
 """
 
 from __future__ import annotations
@@ -57,9 +42,10 @@ from affinage.eval_pairwise import (
     aggregate,
     build_pairs,
 )
+from affinage.eval_qwen import DEFAULT_QWEN_MODEL, length_match_pair
 from affinage.uniprot_text import load_uniprot_function_text
 
-DEFAULT_MODEL = "prometheus-eval/prometheus-8x7b-v2.0"
+DEFAULT_MODEL = DEFAULT_QWEN_MODEL
 
 
 def _load_uniprot_text(uni_path: Path) -> dict[str, str]:
@@ -195,7 +181,7 @@ def _write_outputs(out: Path, results: list[dict]) -> dict:
 
 
 def run_pairwise(
-    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    judge,
     db: Path,
     out: Path,
     reference: str = "uniprot",
@@ -205,6 +191,7 @@ def run_pairwise(
     uniprot_db: Path | None = None,
     chunk_size: int = 0,
     genes_subset: set[str] | None = None,
+    length_match: bool = False,
 ) -> dict:
     """Score pairwise comparisons for all genes in *db* using a pre-built *judge*.
 
@@ -231,6 +218,8 @@ def run_pairwise(
     cohort = load_cohort(db, reference, ref_db, limit, seed, uniprot_db=uniprot_db)
     if genes_subset is not None:
         cohort = [t for t in cohort if t[0] in genes_subset]
+    if length_match:
+        cohort = [(g, *length_match_pair(aff, opp)) for g, aff, opp in cohort]
     if not cohort:
         if reference == "baseline":
             raise ValueError(
@@ -285,7 +274,10 @@ def main() -> None:
     ap.add_argument("--all", action="store_true", help="use the full cohort")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
+    ap.add_argument("--tensor-parallel", type=int, default=1)
+    ap.add_argument("--lora-path", type=str, default=None, help="optional PEFT LoRA adapter directory for pairwise grading")
+    ap.add_argument("--length-match", action="store_true", help="trim longer text at sentence boundaries to match word count")
+    ap.add_argument("--mechanistic", action="store_true", help="also write mechanism-only claim decomposition (mechanistic_claims.jsonl)")
     ap.add_argument("--db", type=Path, default=DB_PATH)
     ap.add_argument("--reference", choices=["uniprot", "baseline"], default="uniprot")
     ap.add_argument("--reference-db", type=Path, default=None)
@@ -310,14 +302,15 @@ def main() -> None:
         subset = {ln.strip() for ln in args.gene_file.read_text().splitlines() if ln.strip()}
         limit = None  # score every gene in the subset
 
-    # Prometheus batched relative grading (GPU). Imported here so the module
-    # imports without the eval stack installed (e.g. on the head node).
-    from prometheus_eval import PrometheusEval
-    from prometheus_eval.prompts import RELATIVE_PROMPT
-    from prometheus_eval.vllm import VLLM
+    # Local Qwen3 vLLM judge (GPU). Imported lazily so the module imports
+    # cleanly on login/CPU nodes without vLLM installed.
+    from affinage.eval_qwen import QwenVLLMJudge
 
-    model = VLLM(model=args.model, tensor_parallel_size=args.tensor_parallel)
-    judge = PrometheusEval(model=model, relative_grade_template=RELATIVE_PROMPT)
+    judge = QwenVLLMJudge(
+        model=args.model,
+        tensor_parallel_size=args.tensor_parallel,
+        lora_path=args.lora_path,
+    )
 
     try:
         run_pairwise(
@@ -330,7 +323,21 @@ def main() -> None:
             seed=args.seed,
             chunk_size=args.chunk_size,
             genes_subset=subset,
+            length_match=args.length_match,
         )
+        if args.mechanistic:
+            ref_db = args.reference_db if args.reference_db is not None else args.db
+            cohort = load_cohort(args.db, args.reference, ref_db, limit, args.seed)
+            if subset is not None:
+                cohort = [t for t in cohort if t[0] in subset]
+            mech_path = args.out / "mechanistic_claims.jsonl"
+            args.out.mkdir(parents=True, exist_ok=True)
+            step = args.chunk_size or len(cohort)
+            with mech_path.open("w") as f:
+                for i0 in range(0, len(cohort), max(1, step)):
+                    for row in judge.audit_mechanistic_claims(cohort[i0 : i0 + step]):
+                        f.write(json.dumps(row) + "\n")
+            print(f"wrote -> {mech_path}")
     except ValueError as exc:
         sys.exit(str(exc))
 

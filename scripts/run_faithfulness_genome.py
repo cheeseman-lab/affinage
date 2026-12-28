@@ -1,22 +1,16 @@
-"""Genome-scale claim-level faithfulness scoring with Prometheus-8x7b.
+"""Genome-scale claim-level faithfulness scoring with a local Qwen3-14B vLLM judge.
 
 The cohort runner (scripts/run_faithfulness_eval.py :: run_faithfulness) scores a
 whole DB in a single monolithic batch with no checkpointing — fine for 100–500
-genes, but a ~19k-gene genome run is a multi-hour job that must survive
-preemption/requeue. This runner wraps the *exact* cohort scoring logic
-(imported from run_faithfulness_eval — no reimplementation, so verdicts stay
-identical) in a sorted, chunked, resumable loop, mirroring run_pairwise's
---chunk-size design: sort genes, recover already-scored genes from the on-disk
-checkpoint, judge the rest one chunk at a time, and rewrite all outputs after
-every chunk.
+genes, but a ~19k-gene genome run must survive preemption/requeue. This runner
+wraps the *exact* cohort scoring logic (imported from run_faithfulness_eval — no
+reimplementation, so verdicts stay identical) in a sorted, chunked, resumable
+loop, mirroring run_pairwise's --chunk-size design: sort genes, recover
+already-scored genes from the on-disk checkpoint, judge the rest one chunk at a
+time, and rewrite all outputs after every chunk.
 
-The per-gene granularity matters: chunking by gene (not by claim) keeps each
-gene's deterministic verdicts and the two-pass per-citation re-score intact
-within a chunk, and lets resume skip only fully-scored genes.
-
-GPU only — runs under scripts/eval_prometheus_genome_faith.sbatch (A100 x2,
-bf16, tensor-parallel=2), the same judge config as the genome pairwise job so
-the faithfulness numbers are directly comparable.
+GPU only — runs under scripts/eval_qwen_faithfulness.sbatch (single L40S/A6000,
+bf16, Qwen/Qwen3-14B).
 
     python scripts/run_faithfulness_genome.py --all --chunk-size 2000
     python scripts/run_faithfulness_genome.py --limit 200 --chunk-size 100   # smoke
@@ -29,6 +23,7 @@ import csv
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from run_faithfulness_eval import (
     _INSTRUCTION,
@@ -46,6 +41,7 @@ from affinage.eval_faithfulness import (
     UNSUPPORTED,
     _verdict_for_score,
 )
+from affinage.eval_qwen import QwenVLLMJudge
 
 # Deterministic-verdict keys accumulated across chunks (match _iter_judgeable's det).
 _DET_KEYS = ("uncited", "abstract_missing", "confabulated", "gap_statement")
@@ -58,7 +54,7 @@ def load_genes(db_path: Path) -> list[tuple[str, str]]:
 
 
 def _score_chunk(
-    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    judge: Any,
     chunk: list[tuple[str, str]],
     prep_dir: Path,
     score_rubric: str,
@@ -180,7 +176,7 @@ def _load_checkpoint(out: Path) -> tuple[list[dict], dict, int, set[str]]:
 
 
 def run_genome_faithfulness(
-    judge: "PrometheusEval",  # type: ignore[name-defined]  # noqa: F821
+    judge: Any,
     db: Path,
     prep_dir: Path,
     out: Path,
@@ -241,9 +237,8 @@ def main() -> None:
     ap.add_argument("--all", action="store_true", help="score every gene in the DB")
     ap.add_argument("--chunk-size", type=int, default=2000, help="genes per checkpoint")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--tensor-parallel", type=int, default=2)
-    ap.add_argument("--quantization", default=None, help="vLLM quant (e.g. fp8); None = bf16")
-    ap.add_argument("--gpu-memory-utilization", type=float, default=None)
+    ap.add_argument("--tensor-parallel", type=int, default=1)
+    ap.add_argument("--gpu-memory-utilization", type=float, default=0.90)
     ap.add_argument("--db", type=Path, default=DB_PATH)
     ap.add_argument("--prep-dir", type=Path, default=PREP_DIR)
     ap.add_argument("--out", type=Path, default=Path("results/genome/faithfulness_genome"))
@@ -261,17 +256,11 @@ def main() -> None:
         subset = {ln.strip() for ln in args.gene_file.read_text().splitlines() if ln.strip()}
         limit = None  # score every gene in the subset
 
-    from prometheus_eval import PrometheusEval
-    from prometheus_eval.prompts import ABSOLUTE_PROMPT
-    from prometheus_eval.vllm import VLLM
-
-    vllm_kwargs: dict = {"tensor_parallel_size": args.tensor_parallel}
-    if args.quantization:
-        vllm_kwargs["quantization"] = args.quantization
-    if args.gpu_memory_utilization is not None:
-        vllm_kwargs["gpu_memory_utilization"] = args.gpu_memory_utilization
-    model = VLLM(model=args.model, **vllm_kwargs)
-    judge = PrometheusEval(model=model, absolute_grade_template=ABSOLUTE_PROMPT)
+    judge = QwenVLLMJudge(
+        model=args.model,
+        tensor_parallel_size=args.tensor_parallel,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+    )
 
     try:
         run_genome_faithfulness(
